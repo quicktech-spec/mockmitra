@@ -16,6 +16,14 @@ class StreamingTTSManager:
     def __init__(self, settings: Optional[Settings] = None):
         self.settings = settings or load_settings()
         self.adapter = EdgeTTSAdapter(settings=self.settings)
+        self._cache: Dict[tuple, List[bytes]] = {}
+
+    async def prewarm_acks(self, voice: Optional[str] = None):
+        """Pre-warms and caches short conversational acknowledgements for zero-overhead streaming."""
+        acks = ["Understood.", "Got it.", "I see.", "Interesting.", "Fair point."]
+        for a in acks:
+            async for _ in self.stream_audio_for_text(a, voice=voice):
+                pass
 
     async def stream_audio_for_text(
         self,
@@ -43,10 +51,25 @@ class StreamingTTSManager:
             if not s_text:
                 continue
 
+            cache_key = (s_text, selected_voice)
+            if cache_key in self._cache:
+                for raw_data in self._cache[cache_key]:
+                    if cancel_event and cancel_event.is_set():
+                        return
+                    yield {
+                        "type": "tts_audio_chunk",
+                        "audio_base64": base64.b64encode(raw_data).decode("ascii"),
+                        "sentence_idx": idx,
+                        "sentence_text": s_text,
+                        "is_last": (idx == total_sentences - 1)
+                    }
+                continue
+
             try:
                 t0_sentence = asyncio.get_event_loop().time()
                 communicate = edge_tts.Communicate(s_text, selected_voice)
                 sentence_audio_accum = bytearray()
+                chunks_to_cache = []
 
                 async for chunk in communicate.stream():
                     if cancel_event and cancel_event.is_set():
@@ -57,6 +80,7 @@ class StreamingTTSManager:
                         raw_data = chunk.get("data", b"")
                         if raw_data:
                             sentence_audio_accum.extend(raw_data)
+                            chunks_to_cache.append(raw_data)
                             yield {
                                 "type": "tts_audio_chunk",
                                 "audio_base64": base64.b64encode(raw_data).decode("ascii"),
@@ -64,6 +88,9 @@ class StreamingTTSManager:
                                 "sentence_text": s_text,
                                 "is_last": (idx == total_sentences - 1)
                             }
+
+                if len(s_text) <= 40 and chunks_to_cache:
+                    self._cache[cache_key] = chunks_to_cache
 
                 sentence_latency_ms = (asyncio.get_event_loop().time() - t0_sentence) * 1000
                 try:

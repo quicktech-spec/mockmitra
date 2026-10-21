@@ -25,7 +25,7 @@ class MultiProviderLLMClient:
     def groq_client(self):
         if self._groq_client is None:
             from groq import Groq
-            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=6.0)
+            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=6.0, max_retries=0)
         return self._groq_client
 
     @property

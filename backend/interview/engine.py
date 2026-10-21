@@ -59,6 +59,9 @@ class InterviewEngine:
         self.evaluator = PerAnswerEvaluator(settings=self.settings)
         self.decision_engine = DecisionEngine(settings=self.settings)
 
+        self.difficulty_pools = {1: [], 2: [], 3: []}
+        self.asked_questions = set()
+
         # Plan / Question Bank initialization
         self.plan: Optional[InterviewPlan] = interview_plan
         if self.plan is not None:
@@ -96,6 +99,13 @@ class InterviewEngine:
         self.history: List[Dict[str, str]] = []
         self.decisions_history: List[Dict[str, Any]] = []
 
+        if self.plan is not None:
+            planned = self.plan.questions[1:-1] if len(self.plan.questions) > 2 else self.plan.questions[1:]
+            for q in planned:
+                diff = getattr(q, "difficulty", 2)
+                diff = max(1, min(3, diff))
+                self.difficulty_pools[diff].append(q.text)
+
         # Last turn metadata
         self.last_decision: Optional[DecisionOutput] = None
         self.last_overhead_ms: float = 0.0
@@ -112,9 +122,14 @@ class InterviewEngine:
         with open(yaml_path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
 
-        level_data = data.get("levels", {}).get(self.level)
+        levels_data = data.get("levels", {})
+        self.difficulty_pools[1] = list(levels_data.get("fresher", {}).get("main_questions", []))
+        self.difficulty_pools[2] = list(levels_data.get("1-3 years", {}).get("main_questions", []))
+        self.difficulty_pools[3] = list(levels_data.get("senior", {}).get("main_questions", []))
+
+        level_data = levels_data.get(self.level)
         if not level_data:
-            level_data = data.get("levels", {}).get("fresher", {})
+            level_data = levels_data.get("fresher", {})
 
         self.warm_up_text = level_data.get("warm_up", "Welcome. Please introduce yourself and your background.")
         bank_questions = level_data.get("main_questions", [])
@@ -153,8 +168,34 @@ class InterviewEngine:
         """Starts interview with warm-up question."""
         self.state = "warm_up"
         self.last_interviewer_question = self.warm_up_text
+        self.asked_questions.add(self.warm_up_text)
         self._save_turn_to_db("interviewer", self.warm_up_text, self.state)
         return self.warm_up_text
+
+    def _pick_adaptive_main_question(self) -> str:
+        """Picks the next unasked question matching current_difficulty, or nearest available."""
+        target_diff = max(1, min(3, self.current_difficulty))
+        pool = self.difficulty_pools.get(target_diff, [])
+        for q in pool:
+            q_text = q.text if hasattr(q, "text") else str(q)
+            if q_text not in self.asked_questions:
+                self.asked_questions.add(q_text)
+                return q_text
+        
+        fallback_order = [2, 1, 3] if target_diff == 2 else ([2, 3] if target_diff == 1 else [2, 1])
+        for alt_diff in fallback_order:
+            for q in self.difficulty_pools.get(alt_diff, []):
+                q_text = q.text if hasattr(q, "text") else str(q)
+                if q_text not in self.asked_questions:
+                    self.asked_questions.add(q_text)
+                    return q_text
+                    
+        for q_text in self.main_questions:
+            if q_text not in self.asked_questions:
+                self.asked_questions.add(q_text)
+                return q_text
+                
+        return self.main_questions[self.current_question_idx % len(self.main_questions)]
 
     def _is_awkward_case(self, text: str) -> Optional[str]:
         """Classifies awkward user input cases."""
@@ -317,7 +358,7 @@ class InterviewEngine:
             self.state = "main_question"
             self.current_question_idx = 0
             self.current_followup_count = 0
-            next_q = self.main_questions[0]
+            next_q = self._pick_adaptive_main_question()
             ack = "Theek hai." if self.language == "hi" else "Got it."
             reply = f"{ack} {next_q}"
             self.last_interviewer_question = next_q
@@ -414,9 +455,10 @@ class InterviewEngine:
         self.current_question_idx += 1
         self.current_followup_count = 0
 
-        if self.current_question_idx < len(self.main_questions):
+        total_allowed = len(self.main_questions) if self.main_questions else 4
+        if self.current_question_idx < total_allowed:
             self.state = "main_question"
-            next_q = self.main_questions[self.current_question_idx]
+            next_q = self._pick_adaptive_main_question()
             base_ack = prefix or ("Got it." if self.language == "en" else "Theek hai.")
             reply = f"{base_ack} {next_q}"
             self.last_interviewer_question = next_q
