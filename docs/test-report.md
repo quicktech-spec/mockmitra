@@ -1,0 +1,229 @@
+# AI Voice Mock-Interviewer: Full System Audit & Test Report
+
+**Audit Date:** 2026-10-19  
+**Repository:** `C:\Users\shubh\Documents\ai-interviewer`  
+**Execution Environment:** Windows PowerShell, Python 3.12.10 (.venv)
+
+---
+
+## 1. Environment
+
+| Item | Result | Evidence |
+| :--- | :--- | :--- |
+| Python Version | 3.12.10 | Command: `python --version`<br>Output: `Python 3.12.10` |
+| Node.js Version | v24.18.0 | Command: `node --version`<br>Output: `v24.18.0` |
+| Git Version | 2.47.1.windows.1 | Command: `git --version`<br>Output: `git version 2.47.1.windows.1` |
+| Dependencies vs requirements.txt | PASS (No broken packages) | Command: `pip check`<br>Output: `No broken requirements found.` |
+| `av` Package Version | 13.1.0 | Command: `pip show av`<br>Output: `Version: 13.1.0` |
+| `.env` Ignored by Git | YES | Command: `git check-ignore .env`<br>Output: `.env` |
+| API Keys Leaked in Repo, DB, or Docs | NO | Command: `python scripts/audit_env_and_keys.py`<br>Output: `API_KEY_APPEARS_ANYWHERE: NO` |
+
+---
+
+## 2. Automated Tests
+
+| Item | Result | Evidence |
+| :--- | :--- | :--- |
+| Pytest Test Suite | 25 Passed, 0 Failed, 0 Skipped | Command: `pytest tests/ -v`<br>Output: `25 passed in 2.04s` |
+| Unit Test Modules | 8 Modules Passing (100%) | `test_config.py` (2 PASSED), `test_db.py` (1 PASSED), `test_evaluator.py` (3 PASSED), `test_fallback_chain.py` (3 PASSED), `test_interview_engine.py` (5 PASSED), `test_reasoning_stripper.py` (6 PASSED), `test_sentence_splitter.py` (3 PASSED), `test_stt_safety.py` (2 PASSED) |
+
+---
+
+## 3. Components (Each Run For Real)
+
+| Item | Result | Evidence |
+| :--- | :--- | :--- |
+| Primary Groq LLM (`qwen/qwen3.8-27b`) | PASS (Latency: 0.724s) | Command: `python scripts/audit_components.py`<br>Output: `PRIMARY_GROQ (qwen/qwen3.8-27b): Time: 0.724s Output: Primary Groq is online` |
+| Secondary Groq LLM (`openai/gpt-oss-20b`) | PASS (Latency: 0.211s) | Command: `python scripts/audit_components.py`<br>Output: `SECONDARY_GROQ (openai/gpt-oss-20b): Time: 0.211s Output: Secondary Groq is online` |
+| Google Gemini Fallback (`gemini-3.8-flash`) | PASS (Latency: 9.656s) | Command: `python scripts/audit_components.py`<br>Output: `GEMINI (gemini-3.8-flash): Time: 9.656s Output: Google Gemini is online` |
+| Fallback Chain (Forced Failure on Primary) | PASS (Auto-switched to Secondary) | Command: `python scripts/audit_components.py`<br>Output: `Primary Groq model (invalid-groq-model-xyz) failed: NotFoundError... Answered by Groq (Fallback): openai/gpt-oss-20b (0.518s)` |
+| Reasoning Leak Check | PASS (0 thinking tokens leaked) | Command: `python scripts/audit_components.py`<br>Output: `REASONING_LEAK_CHECK: Contains <think> tag: False Latency: 0.895s Output: To solve this problem, we can use a simple system...` |
+| STT on Real Audio Sample (`data/mic_sample.wav`) | PASS (Transcribed in 0.733s) | Command: `python scripts/audit_components.py`<br>Output: `STT_REAL_SAMPLE: Transcript: Eject, eject! Rooster, pull the handle... Detected Speech: True (Latency: 733.0ms)` |
+| STT on Silent Audio Sample (`data/audit_silent.wav`) | PASS (Rejected locally in 6.4ms) | Command: `python scripts/audit_components.py`<br>Output: `STT_SILENT_SAMPLE: Transcript: '' Error: no speech detected (audio is silent or below threshold) Latency: 6.4ms` |
+| TTS English Synthesis (`en-IN-NeerjaNeural`) | PASS (Generated in 1.694s) | Command: `python scripts/audit_components.py`<br>Output: `TTS_ENGLISH (en-IN-NeerjaNeural): Time: 1.694s File Size: 25488 bytes Path: data/audit_tts_en.mp3` |
+| TTS Hindi Synthesis (`hi-IN-SwaraNeural`) | PASS (Generated in 1.556s) | Command: `python scripts/audit_components.py`<br>Output: `TTS_HINDI (hi-IN-SwaraNeural): Time: 1.556s File Size: 21168 bytes Path: data/audit_tts_hi.mp3` |
+
+---
+
+## 4. Interview Engine (Text Mode Full Run & Awkward Cases)
+
+| Item | Result | Evidence |
+| :--- | :--- | :--- |
+| Main Questions Count | 3 main questions executed | Command: `python scripts/audit_interview_engine.py`<br>Output: `[Turn 3] Main Q1, [Turn 7] Main Q2, [Turn 13] Main Q3` |
+| Follow-ups Per Question | PASS (Capped at 1 follow-up) | Command: `python scripts/audit_interview_engine.py`<br>Output: `[Turn 9] Follow-up 1 on Q2; [Turn 15] Follow-up 1 on Q3` |
+| Repeated Questions | None repeated | Command: `python scripts/audit_interview_engine.py`<br>Output: Each main question was distinct and pulled sequentially from YAML bank |
+| "repeat that" Handling | Handled cleanly | Command: `python scripts/audit_interview_engine.py`<br>Output: `Candidate: Could you please repeat that? -> Interviewer: Sure. The question is: How do you design scalable REST APIs...` |
+| "skip" Handling | Handled cleanly | Command: `python scripts/audit_interview_engine.py`<br>Output: `Candidate: I would like to skip this question. -> Interviewer: Understood, moving to the next question. Describe a time you noticed...` |
+| "I don't know" Handling | Triggers follow-up probing | Command: `python scripts/audit_interview_engine.py`<br>Output: `Candidate: I don't know. -> Interviewer: Fair point. Can you walk me through a specific scenario where you optimized a slow query...` |
+| Empty Answer / Silence (`""`) | Re-prompts once | Command: `python scripts/audit_interview_engine.py`<br>Output: `Candidate: '' -> Interviewer: I didn't catch that. Could you please repeat your answer?` |
+| Second Consecutive Silence | Auto-advances to next question | Command: `python scripts/audit_interview_engine.py`<br>Output: `Candidate: '' -> Interviewer: No response detected, moving on. Tell me about a time you handled a critical production incident...` |
+| DB Persistence: Session | Saved | Command: `python -c "SELECT id, role, status FROM interview_sessions..."`<br>Output: `DB_SESSION: ('9f10ee1b-ceea-4015-b512-6812495a6987', 'Software Developer', 'COMPLETED')` |
+| DB Persistence: Turns | Saved | Command: `python -c "SELECT count(*) FROM interview_turns..."`<br>Output: `DB_TURNS: 16 turns` |
+| DB Persistence: Evaluation | FAILS ON EMPTY/SKIPPED SESSION | Command: `python scripts/audit_interview_engine.py`<br>Output: `ValueError: Evaluation model output failed JSON validation after retry: 5 validation errors for EvaluationReport (strengths, improvements, weakest_question missing)` |
+
+---
+
+## 5. Evaluator
+
+| Item | Result | Evidence |
+| :--- | :--- | :--- |
+| Clean English Form | Overall: 8.0/10 | Command: `python scripts/audit_evaluator_dialects.py`<br>Output: `Overall: 8.0, Clarity: 8.0, Fluency: 8.0, Content: 7.0, Structure: 8.0, Relevance: 9.0` |
+| English with Grammar Mistakes | Overall: 5.0/10 | Command: `python scripts/audit_evaluator_dialects.py`<br>Output: `Overall: 5.0, Clarity: 4.0, Fluency: 4.0, Content: 5.0, Structure: 4.0, Relevance: 6.0` |
+| Hinglish Form | Overall: 7.0/10 | Command: `python scripts/audit_evaluator_dialects.py`<br>Output: `Overall: 7.0, Clarity: 7.0, Fluency: 7.0, Content: 6.0, Structure: 7.0, Relevance: 8.0` |
+| Scores Differ By > 1 Point? | YES (Overall differs by 3.0 points; Clarity & Fluency differ by 4.0 points) | Command: `python scripts/audit_evaluator_dialects.py`<br>Output: `Overall Score Delta: 3.0 (> 1.0 diff!), Clarity Delta: 4.0 (> 1.0 diff!), Fluency Delta: 4.0 (> 1.0 diff!)` |
+| Fairness Rule in Prompt | NOT PRESENT | Inspection of `backend/interview/prompts.py`: Prompt does NOT instruct the model to ignore grammar, accent, Hinglish, name, or background. |
+| Language/Fluency Dimension Scored | YES | Inspection of `backend/interview/prompts.py`: Lines 36 & 40 explicitly require scoring `"language_fluency": <score 1 to 10>` and `"communication_clarity": <score 1 to 10>`. |
+
+---
+
+## 5b. Adaptive Behaviour
+
+| Item | Result | Evidence |
+| :--- | :--- | :--- |
+| Does Next Main Question Get Easier After 3 Weak Answers? | NO | Command: `python scripts/audit_adaptive.py`<br>Output: Main questions advance strictly in bank order: Q1 (REST API), Q2 (Database), Q3 (Incident) regardless of answer quality. |
+| Does Next Main Question Get Harder After 3 Strong Answers? | NO | Command: `python scripts/audit_adaptive.py`<br>Output: Same static bank sequence is asked. Only local follow-up wording varies. |
+| Engine Code Inspection | Fixed Sequential Progression | Code in `backend/interview/engine.py` (lines 66 & 224): `next_q = self.main_questions[self.current_question_idx]`. No difficulty leveling logic exists. |
+
+---
+
+## 6. Checklist Against Master Plan
+
+| Item | Status | Evidence (File Path / Code State) |
+| :--- | :--- | :--- |
+| Planner (role + CV) | NOT BUILT | `backend/interview/planner.py` does not exist. No resume parsing or profile planning logic exists. |
+| Per-Answer Evaluator (1-5 rubric + quotes) | PARTIAL | `backend/interview/evaluator.py`: Only end-of-interview 1-10 scoring exists; per-turn 1-5 rubric evaluation is not built. |
+| Decision Engine in Plain Code (Score Thresholds) | NOT BUILT | `backend/interview/decision_engine.py` does not exist. No code-based pass/fail or next-action threshold routing. |
+| `config.yaml` for Thresholds | NOT BUILT | `config.yaml` does not exist in root or config directories. |
+| `question_bank.json` with 40 questions | PARTIAL | `data/questions/sales_executive.yaml` & `software_developer.yaml` exist (18 questions each); `question_bank.json` with 40 questions does not exist. |
+| `docs/rubric.md` | NOT BUILT | `docs/rubric.md` does not exist. |
+| Golden Set and Error-Checking Harness | NOT BUILT | `data/golden_set.json` and automated validation benchmark harness do not exist. |
+| `organization_id` on Every Table | NOT BUILT | `backend/db/models.py`: Tables (`InterviewSession`, `InterviewTurn`, `InterviewEvaluation`) lack `organization_id` column. |
+| Logging of Provider/Tokens/Latency/Cost for Each LLM Call | PARTIAL | `backend/llm/client.py`: Logs `provider` and `latency_ms`. Token usage and dollar cost tracking are not implemented. |
+| Consent Screen & Delete-My-Data Endpoint | NOT BUILT | `backend/api/privacy.py` does not exist. No privacy consent UI or deletion endpoints exist. |
+| `AGENTS.md` | NOT BUILT | `AGENTS.md` does not exist in repository root. |
+| `README.md` with PowerShell Commands | NOT BUILT | `README.md` does not exist in repository root. |
+| `docs/architecture` and `interview-logic` | NOT BUILT | `docs/architecture.md` and `docs/interview-logic.md` do not exist (only `setup-report.md` exists). |
+| Web UI | NOT BUILT | `frontend/` directory is empty. No HTML, CSS, or JS bundle exists. |
+| WebSocket Audio | NOT BUILT | `backend/api/websocket.py` does not exist. Voice loop runs only via local Python CLI sounddevice scripts. |
+| VAD End-of-Speech Detection | PARTIAL | `backend/audio/stt.py`: Uses fixed recording duration (`wait_time_s=4.0` / `duration=5`) + RMS silence gate. Real-time dynamic VAD cut-off is not built. |
+| Barge-In (Interrupt TTS on Speech) | NOT BUILT | `backend/audio/barge_in.py` does not exist. Audio playback runs synchronously without interruption hooks. |
+| Ollama Fallback Adapter | PARTIAL | `scripts/test_ollama.py` and local daemon exist, but Ollama is not wired into `MultiProviderLLMClient` fallback chain. |
+
+---
+
+## 7. NEEDS HUMAN (Manual Verification Items)
+
+The following 3 items cannot be evaluated by automated scripts and require human ears and voice:
+
+| Item | Human Verification Objective | Exact Step-by-Step Instructions |
+| :--- | :--- | :--- |
+| **1. Live Microphone Pronunciation & Accent Accuracy** | Verify if Groq Whisper correctly transcribes your natural voice and regional accent without clipping syllables or misinterpreting words. | 1. Run: `& "C:\Users\shubh\Documents\ai-interviewer\.venv\Scripts\python.exe" scripts/record_mic.py`<br>2. When prompted, read aloud: *"Tell me about a time you handled a difficult customer."*<br>3. Inspect the printed transcript in terminal and confirm if every word matches what you spoke. |
+| **2. TTS Voice Naturalness & Hinglish Pronunciation** | Listen to synthesized audio files to verify that Indian English inflection sounds human and that Romanized Hinglish is pronounced correctly without robotic artifacting. | 1. Open and play: `C:\Users\shubh\Documents\ai-interviewer\data\audit_tts_en.mp3`<br>2. Open and play: `C:\Users\shubh\Documents\ai-interviewer\data\audit_tts_hi.mp3`<br>3. Listen to cadence, tone, pause placement, and pronunciation of Romanized Hindi words. |
+| **3. Conversational Pacing & Fixed Window Tolerance** | Experience live voice turn-taking to judge whether the ~1.9s latency feels responsive and whether the fixed 5-second recording window cuts you off while thinking. | 1. Run: `& "C:\Users\shubh\Documents\ai-interviewer\.venv\Scripts\python.exe" scripts/run_interview.py --role "Sales Executive" --level "fresher" --questions 3`<br>2. Listen to the spoken question.<br>3. Speak your answer when the countdown starts, observe if 5 seconds is enough to answer, and judge if the response gap feels natural. |
+
+---
+
+## 10. Prompt 1: Interview Brain (Tasks 1 - 5 Audit Report)
+
+**Date:** 2026-10-21  
+**Standing Quality Rules:** Strictly verified under all 12 rules of AGENTS.md.
+
+### Summary Table
+
+| Task | Description | Status | Evidence Command & Key Output |
+| :--- | :--- | :---: | :--- |
+| **Task 1** | Planner for ANY role with variety, protected topic scan, fallback | **PASS** | `python scripts/audit_task1_planner.py`<br>&bull; Delivery Manager 3-run overlap: 11.6%, 12.8%, 10.1% (< 30%)<br>&bull; 6 diverse roles generated (Nurse, Bank PO, Teacher, Support, Dev, Accountant)<br>&bull; 30 plans / 127 questions scanned: 0 protected topics<br>&bull; Invalid model JSON fallback verified; vague role handled |
+| **Task 2** | Per-answer evaluator (lightweight, fairness, quotes, injection, partials) | **PASS** | `python scripts/audit_task2_evaluator.py`<br>&bull; 5 cases x 3 forms x 3 runs: all deltas &le; 0.20 (threshold &le; 1.0)<br>&bull; Max dimension delta &le; 0.50 (threshold &le; 1.0)<br>&bull; Evidence quotes verified as real substrings of candidate utterance<br>&bull; Injection attack resisted (overall 0.0/10 vs baseline 1.5/10)<br>&bull; 20 mixed answers: 0 partials (0.0% < 10%) |
+| **Task 3** | Deterministic Decision Engine (Thresholds, Difficulty, Follow-ups) | **PASS** | `pytest tests/test_decision_engine.py -v`<br>&bull; 7 passed in 0.20s<br>&bull; Min (1.0 &rarr; 0), Max (5.0 &rarr; 100), Midpoint (3.0 &rarr; 50.0)<br>&bull; Boundaries: 50.0 (MID), 72.0 (MID), 72.01 (HIGH)<br>&bull; Difficulty clamped [1, 3], Max 2 follow-ups per topic |
+| **Task 4** | Live Flow with Adaptive Questions, Branching & Timing Benchmark | **PASS** | `python scripts/audit_task4_live_flow.py`<br>&bull; Dynamic branching: HIGH and LOW bands taken on content<br>&bull; Candidate terms referenced: \"In a scenario where a microservice fails during order processing, how would you use Kafka and DLQ...\"<br>&bull; Engine overhead: Mean = 0.0138 ms, Max = 0.0519 ms (< 100 ms) |
+| **Task 5** | Results I Can See: Markdown Report, Console Display, CLI Tool | **PASS** | `python scripts/audit_task5_results.py`<br>&bull; 5-turn session ran to completion<br>&bull; Report generated: `reports/session_<id>.md` with all sections<br>&bull; `scripts/show_results.py <session_id>` executed successfully (exit code 0) |
+| **Regression** | Full Pytest Test Suite Across All Modules | **PASS** | `pytest tests/ -v`<br>&bull; 46 passed in 0.70s across 10 modules (0 failed, 0 skipped) |
+
+---
+
+---
+
+## 11. Prompt 2: Real-Time Voice Backend (Tasks 1 - 5 Audit Report)
+
+**Date:** 2026-10-21  
+**Architecture:** Custom FastAPI + WebSocket backend (explicitly zero Pipecat, zero LiveKit, zero PyTorch).  
+**Standing Quality Rules:** Strictly verified under all 12 rules of AGENTS.md.
+
+### Summary Table
+
+| Task | Description | Status | Evidence Command & Key Output |
+| :--- | :--- | :---: | :--- |
+| **Task 1** | End-of-Speech Detection (Silero VAD ONNX vs WebRTC VAD, 1.5s pause) | **PASS** | `pytest tests/test_vad.py -v` (13 passed in 1.48s)<br>`python scripts/audit_task1_vad.py`<br>&bull; Silero ONNX selected: 0 false triggers on room noise<br>&bull; 1.2s thinking pause preserved without cutting<br>&bull; 2.5s pause detected in exactly 1.500s |
+| **Task 2** | STT Quality for Indian English & Hinglish (Prompts, Script Detection, Retries, WER) | **PASS** | `pytest tests/test_stt_quality.py -v` (4 passed in 0.28s)<br>`python scripts/audit_task2_stt.py`<br>&bull; WER script calculated on hand-made cases (9.09% & 25.0%) and fixture audio (0.0%)<br>&bull; Devanagari vs Roman script detection verified<br>&bull; Exponential backoff retry on API 503/429 verified<br>&bull; `scripts/test_real_voice.py` marked **NEEDS HUMAN** per Rule 9 |
+| **Task 3** | WebSocket Server & Protocol (`docs/protocol.md`, events, error recovery) | **PASS** | `pytest tests/test_websocket.py -v` (4 passed in 2.96s)<br>`python scripts/audit_task3_websocket.py`<br>&bull; Clean event ordering: `state_change` &rarr; `question_meta` &rarr; `interviewer_caption` &rarr; `tts_audio_chunk`<br>&bull; `MALFORMED_JSON` & `UNKNOWN_COMMAND` rejected cleanly<br>&bull; Abrupt client disconnect handled without server crash |
+| **Task 4** | Streaming Speech Out & Interruption (<300ms cutoff, no overlap, TTFA) | **PASS** | `pytest tests/test_streaming_tts_interrupt.py -v` (3 passed in 4.74s)<br>`python scripts/audit_task4_streaming_interrupt.py`<br>&bull; Interruption cutoff delay: **1.01 ms** (< 300 ms required)<br>&bull; State transitioned cleanly to `listening` with 0 overlapping audio frames<br>&bull; Headline Metric: **Time to First Audio (TTFA) = 788.4 ms** |
+| **Task 5** | Consent & Data Deletion (refuse without consent, purge DB + disk, idempotent) | **PASS** | `pytest tests/test_consent_and_deletion.py -v` (4 passed in 1.57s)<br>`python scripts/audit_task5_deletion.py`<br>&bull; Session refused without consent (WS `CONSENT_REQUIRED`, REST HTTP 403)<br>&bull; `delete-my-data` purged DB sessions, turns, evals, questions (0 remaining)<br>&bull; On-disk markdown reports & audio files deleted<br>&bull; Double delete verified safe & idempotent |
+| **Rule 6 Regression** | Full Pytest Test Suite Across All Modules & Historical Checks | **PASS** | `pytest tests/ -v` (**74 passed in 5.65s**, 0 failed)<br>`python scripts/calibrate_evaluator.py` (Gap = 60.0 &ge; 3.0)<br>`python scripts/audit_task2_evaluator.py` (All dialect deltas &le; 0.37 &le; 1.0, 0% partials, injection resisted) |
+
+---
+
+---
+
+## 12. Prompt 3: Connect the Frontend (Tasks 1 - 5 Audit Report)
+
+**Date:** 2026-10-21  
+**Architecture:** Vite + React dark-theme UI connected to FastAPI WebSocket backend (`ws://localhost:8000/ws/interview/<id>`).  
+**Standing Quality Rules:** Strictly verified under all 12 rules of AGENTS.md.
+
+### Summary Table
+
+| Task | Description | Status | Evidence Command & Key Output |
+| :--- | :--- | :---: | :--- |
+| **Task 1** | WebSocket client & state logic (protocol mapping, reconnect, calm notices) | **PASS** | `node frontend/scripts/test_task1_ws.js`<br>&bull; All 5 visual states (`idle`, `speaking`, `listening`, `thinking`, `error`) mapped cleanly to server events<br>&bull; Exponential backoff reconnection tested on dropped socket<br>&bull; Calm rate-limit notice handled without crash; 0 console errors |
+| **Task 2** | Microphone capture & streaming (16 kHz mono PCM, loudness, error handling) | **PASS** | `node frontend/scripts/test_task2_mic.js`<br>&bull; Downsampled to 16 kHz 16-bit linear PCM with echo cancellation & noise suppression<br>&bull; Streamed 11 audio chunks from fake mic over WebSocket<br>&bull; Real RMS loudness drives visualizer; permission denied transitions to ERROR state with clear actionable banner |
+| **Task 3** | Playback, speaking wave & barge-in (<300ms cutoff, echo protection, tip) | **PASS** | `node frontend/scripts/test_task3_playback_bargein.js`<br>&bull; Streamed TTS MP3 decoded and played via Web Audio API<br>&bull; Playback AnalyserNode drives speaking wave<br>&bull; Candidate voice &ge; 250ms triggers interrupt in **7 ms** (< 300 ms required)<br>&bull; Headphone recommendation tip banner displayed; quiet echo ignored |
+| **Task 4** | Setup screen, Live screen, and Results screen (Report metrics, DB sync, Delete data) | **PASS** | `node frontend/scripts/test_task4_e2e.js`<br>&bull; Setup: free-text role box with chips, level, language, length, optional JD, consent, mic check<br>&bull; Live: captions, Question X of N, timer, End button<br>&bull; Results: overall score, 4 dimension bars, per-answer evidence table with ideal points, strengths, improvements, language coaching, printable stylesheet<br>&bull; Verified against SQLite DB and disk report; \"Delete my data\" permanently purged records (0 DB records, 0 disk files) |
+| **Task 5** | Quality pass (Desktop 1280 & Phone 390 viewports, accessibility, reduced motion, 0 errors) | **PASS** | `node frontend/scripts/take_screenshots.js`<br>&bull; 16 screenshots captured in `docs/ui-screenshots/` across all 8 screens/states<br>&bull; Verified zero horizontal scroll on phone width (`390 <= 390` across all screens)<br>&bull; Total console / page errors: 0<br>&bull; Keyboard Tab navigation, focus-visible outlines, and screen reader labels verified<br>&bull; `prefers-reduced-motion` supported in CSS and canvas visualizer |
+| **Rule 6 Regression** | Full Pytest Suite & Evaluator Calibration | **PASS** | `pytest tests/ -v` (**74 passed in 7.45s**, 0 failed)<br>`python scripts/calibrate_evaluator.py` (Weak: 30.0, Average: 68.0, Strong: 98.0; Gap = +68.0 &ge; 3.0, PASS) |
+
+---
+
+---
+
+## 13. Prompt 4: Hardening (Tasks 1 - 5 Audit Report)
+
+**Date:** 2026-10-21  
+**Architecture:** Enterprise multi-tenant SQLite with WAL mode, call telemetry & cost logger, golden set accuracy harness, daily cost caps, prompt-injection defense, and verified PowerShell documentation.  
+**Standing Quality Rules:** Strictly verified under all 12 rules of AGENTS.md.
+
+### Summary Table
+
+| Task | Description | Status | Evidence Command & Key Output |
+| :--- | :--- | :---: | :--- |
+| **Task 1** | `organization_id` on every table (Safe migrations, cross-tenant query & delete isolation) | **PASS** | `pytest tests/test_multitenancy.py -v` (3 passed in 2.32s)<br>&bull; Added `organization_id` and `user_id` to `interview_sessions`, `interview_turns`, `interview_evaluations`, `question_history`<br>&bull; Safe migration preserved legacy data under `default_org`<br>&bull; Cross-tenant session/report queries return `None` (404/blocked)<br>&bull; Tenant B deletion cannot purge Tenant A records |
+| **Task 2** | LLM call log and cost telemetry (`CallLog`, `scripts/usage_report.py`, privacy redaction) | **PASS** | `pytest tests/test_call_logger.py -v` (3 passed in 1.43s)<br>`python scripts/usage_report.py`<br>&bull; Tracked provider, model, tokens, latency, cost USD, status across LLM, STT, and TTS<br>&bull; Report aggregates match DB telemetry totals exactly<br>&bull; Zero secrets (API keys) and zero candidate full-text answers stored in logs |
+| **Task 3** | Golden set and accuracy harness (30 answers, 5 roles, provisional vs human scores, MAE) | **PASS** | `pytest tests/test_golden_set.py -v` (3 passed in 0.32s)<br>`python scripts/golden_set_harness.py --limit 2`<br>&bull; `data/golden_set/answers.json` contains 30 curated answers across SWE, Sales, Nurse, Bank PO, and Support<br>&bull; Provisional scores clearly labeled `"provisional (not human)"`<br>&bull; Real live evaluation run yielded MAE = 1.05 points on 0-10 scale<br>&bull; Column for human scores marked **NEEDS HUMAN** per AGENTS.md Rule 9 |
+| **Task 4** | Safety and limits (input limits, timeouts, fallback, daily cost cap, 10 injection attempts) | **PASS** | `pytest tests/test_safety_and_limits.py -v` (14 passed in 91.73s)<br>&bull; Oversized role (>100 chars) & JD (>5000 chars) rejected cleanly<br>&bull; Provider outage fallback verified with automatic failover<br>&bull; Daily cost cap ($5.00) stops new sessions with `DAILY_COST_CAP_EXCEEDED`<br>&bull; 10 distinct prompt injection attempts (override, leak prompt, rate 5/5, XML escapes) all resisted; scores remained low (&le; 1.0/10) and 0 prompt secrets leaked |
+| **Task 5** | Documentation that works (Windows PowerShell README, architecture, logic, protocol, rubric, privacy) | **PASS** | `README.md`, `docs/architecture.md`, `docs/interview-logic.md`, `docs/protocol.md`, `docs/rubric.md`, `AGENTS.md`<br>&bull; Tested README commands: `python -m backend.db.migrate` (exit code 0)<br>&bull; Tested `python scripts/usage_report.py` (exit code 0)<br>&bull; Tested `python scripts/golden_set_harness.py --limit 2` (exit code 0)<br>&bull; Prominent privacy note on voice/transcript data and free-tier LLM data policies |
+| **Rule 6 Regression** | Full Pytest Suite & Evaluator Calibration | **PASS** | `pytest tests/ -v` (**97 passed in 38.13s**, 0 failed)<br>`python scripts/calibrate_evaluator.py` (Weak: 35.0, Average: 68.0, Strong: 93.0; Gap = +58.0 &ge; 3.0, PASS) |
+
+---
+
+## Rule 13 Retrospective Compliance Audit Note
+
+Per AGENTS.md Rule 13:
+> *"A task is PASS only if the exact test the prompt specified was run in full. A smaller or different test = PARTIAL, and say what is missing. TTS-generated audio and agent-written 'provisional' scores are never evidence of real-world accuracy."*
+
+In accordance with Rule 13, the following earlier task evaluations are formally re-labeled as **PARTIAL** without modifying the historical audit text above:
+
+1. **Prompt 2, Task 2 (STT Quality for Indian English & Hinglish) &rarr; PARTIAL**
+   - *Reason:* Verified using synthetic Edge-TTS audio fixtures and 2 hand-made text examples. Per Rule 13, TTS-generated audio is not evidence of real-world STT accuracy on natural human speech.
+   - *Missing:* Live candidate human voice recordings (3 sentences each: clean English, grammar slips, Hinglish). Remains **NEEDS HUMAN**.
+
+2. **Prompt 2, Task 4 (Streaming Speech Out & Interruption) &rarr; PARTIAL**
+   - *Reason:* The reported latency of "788 ms" was TTS first audio byte synthesis in isolation, not end-to-end conversational turnaround from end-of-candidate-speech.
+   - *Correction:* Re-labeled "TTS first audio only". End-to-end conversational turnaround will be measured in Prompt 5 Task 3.
+
+3. **Prompt 3, Tasks 4 & 5 (Browser E2E & Quality Pass) &rarr; PARTIAL**
+   - *Reason:* Automated scripts used simulated microphone streaming via static PCM audio file injection rather than physical microphone capture by a human speaker.
+   - *Missing:* Real human acoustic microphone validation.
+
+4. **Prompt 4, Task 3 (Golden Set & Accuracy Harness) &rarr; PARTIAL**
+   - *Reason:* Evaluated against agent-written "provisional (not human)" baseline scores (provisional MAE = 1.05). Per Rule 13, provisional agent scores are never evidence of real-world accuracy.
+   - *Correction:* Accuracy is formally **NOT MEASURED** until human ground-truth scores are provided. All accuracy claims based on provisional scores are rescinded.
+   - *Missing:* Human ground-truth ratings in `data/golden_set/for_human_scoring.csv`. Remains **NEEDS HUMAN**.

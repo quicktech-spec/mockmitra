@@ -1,0 +1,230 @@
+import time
+import logging
+from typing import List, Dict, Any, Optional, Generator, Tuple
+from dataclasses import dataclass
+from backend.config import Settings, load_settings
+from backend.llm.reasoning import strip_reasoning
+from backend.db.call_logger import log_call
+
+logger = logging.getLogger("ai_interviewer.llm")
+
+@dataclass
+class LLMResponse:
+    content: str
+    provider: str
+    model: str
+    latency_ms: float
+
+class MultiProviderLLMClient:
+    def __init__(self, settings: Optional[Settings] = None):
+        self.settings = settings or load_settings()
+        self._groq_client = None
+        self._gemini_client = None
+
+    @property
+    def groq_client(self):
+        if self._groq_client is None:
+            from groq import Groq
+            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=6.0)
+        return self._groq_client
+
+    @property
+    def gemini_client(self):
+        if self._gemini_client is None and self.settings.gemini_api_key:
+            from google import genai
+            from google.genai import types
+            timeout_ms = int(getattr(self.settings, "gemini_timeout_s", 3.0) * 1000)
+            self._gemini_client = genai.Client(
+                api_key=self.settings.gemini_api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms)
+            )
+        return self._gemini_client
+
+    def _call_groq(self, model: str, messages: List[Dict[str, str]], temperature: float = 0.3, max_tokens: int = 350) -> str:
+        """Calls Groq with reasoning_format='hidden' to suppress thinking tokens at the API level."""
+        t0 = time.perf_counter()
+        try:
+            try:
+                resp = self.groq_client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    reasoning_format="hidden",
+                )
+            except TypeError:
+                # Fallback if reasoning_format parameter is not accepted by older endpoints
+                resp = self.groq_client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            content = resp.choices[0].message.content or ""
+            latency_ms = (time.perf_counter() - t0) * 1000
+            p_tok = getattr(getattr(resp, "usage", None), "prompt_tokens", 0) or 0
+            c_tok = getattr(getattr(resp, "usage", None), "completion_tokens", 0) or 0
+            log_call(
+                call_type="llm",
+                provider="groq",
+                model=model,
+                input_tokens=p_tok,
+                output_tokens=c_tok,
+                latency_ms=latency_ms,
+                status="success"
+            )
+            return content
+        except Exception as e:
+            latency_ms = (time.perf_counter() - t0) * 1000
+            log_call(
+                call_type="llm",
+                provider="groq",
+                model=model,
+                latency_ms=latency_ms,
+                status="rate_limited" if "429" in str(e) else "error",
+                error_message=str(e)
+            )
+            raise
+
+    def _call_gemini(self, model: str, prompt: str) -> str:
+        """Calls Google Gemini as a secondary fallback."""
+        if not self.gemini_client:
+            raise ValueError("GEMINI_API_KEY is not configured for fallback.")
+
+        t0 = time.perf_counter()
+        try:
+            response = self.gemini_client.models.generate_content(
+                model=model,
+                contents=prompt
+            )
+            content = response.text or ""
+            latency_ms = (time.perf_counter() - t0) * 1000
+            p_tok = getattr(getattr(response, "usage_metadata", None), "prompt_token_count", 0) or 0
+            c_tok = getattr(getattr(response, "usage_metadata", None), "candidates_token_count", 0) or 0
+            log_call(
+                call_type="llm",
+                provider="gemini",
+                model=model,
+                input_tokens=p_tok,
+                output_tokens=c_tok,
+                latency_ms=latency_ms,
+                status="success"
+            )
+            return content
+        except Exception as e:
+            latency_ms = (time.perf_counter() - t0) * 1000
+            log_call(
+                call_type="llm",
+                provider="gemini",
+                model=model,
+                latency_ms=latency_ms,
+                status="rate_limited" if "429" in str(e) else "error",
+                error_message=str(e)
+            )
+            raise
+
+    def generate(self, messages: List[Dict[str, str]], temperature: float = 0.3) -> LLMResponse:
+        """
+        Executes non-streaming generation following the fallback chain:
+        1. Primary Groq model (e.g. qwen/qwen3.8-27b)
+        2. Fallback Groq model (e.g. openai/gpt-oss-20b)
+        3. Fallback Gemini model (e.g. gemini-3.8-flash)
+        """
+        errors = []
+
+        # 1. Primary Groq Model
+        primary_model = self.settings.live_chat_model
+        t0 = time.perf_counter()
+        try:
+            raw_reply = self._call_groq(primary_model, messages, temperature)
+            clean_reply = strip_reasoning(raw_reply)
+            if not clean_reply.strip():
+                raise ValueError(f"Empty response from {primary_model}")
+            latency = (time.perf_counter() - t0) * 1000
+            logger.info("Answered by primary Groq model: %s (%.1f ms)", primary_model, latency)
+            return LLMResponse(content=clean_reply, provider="Groq", model=primary_model, latency_ms=latency)
+        except Exception as e:
+            err_msg = f"Primary Groq model ({primary_model}) failed: {type(e).__name__} - {e}"
+            logger.warning(err_msg)
+            errors.append(err_msg)
+
+        # 2. Secondary Groq Model
+        fallback_groq_model = self.settings.fallback_chat_model
+        t0 = time.perf_counter()
+        try:
+            logger.info("Falling back to secondary Groq model: %s", fallback_groq_model)
+            raw_reply = self._call_groq(fallback_groq_model, messages, temperature)
+            clean_reply = strip_reasoning(raw_reply)
+            if not clean_reply.strip():
+                raise ValueError(f"Empty response from {fallback_groq_model}")
+            latency = (time.perf_counter() - t0) * 1000
+            logger.info("Answered by fallback Groq model: %s (%.1f ms)", fallback_groq_model, latency)
+            return LLMResponse(content=clean_reply, provider="Groq (Fallback)", model=fallback_groq_model, latency_ms=latency)
+        except Exception as e:
+            err_msg = f"Secondary Groq model ({fallback_groq_model}) failed: {type(e).__name__} - {e}"
+            logger.warning(err_msg)
+            errors.append(err_msg)
+
+        # 3. Gemini Fallback
+        gemini_model = self.settings.gemini_fallback_model
+        t0 = time.perf_counter()
+        try:
+            logger.info("Falling back to Google Gemini model: %s", gemini_model)
+            full_prompt = "\n".join([f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}" for m in messages])
+            raw_reply = self._call_gemini(gemini_model, full_prompt)
+            clean_reply = strip_reasoning(raw_reply)
+            latency = (time.perf_counter() - t0) * 1000
+            logger.info("Answered by Google Gemini model: %s (%.1f ms)", gemini_model, latency)
+            return LLMResponse(content=clean_reply, provider="Google Gemini", model=gemini_model, latency_ms=latency)
+        except Exception as e:
+            err_msg = f"Gemini fallback model ({gemini_model}) failed: {type(e).__name__} - {e}"
+            logger.warning(err_msg)
+            errors.append(err_msg)
+
+        raise RuntimeError(f"All LLM providers in fallback chain failed: {'; '.join(errors)}")
+
+    def generate_stream(
+        self,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.3,
+        max_tokens: int = 100
+    ) -> Generator[str, None, None]:
+        """
+        Streams token chunks from primary Groq model with reasoning suppressed.
+        Falls back to secondary Groq or Gemini if streaming encounters an error.
+        """
+        try:
+            stream = self.groq_client.chat.completions.create(
+                model=self.settings.live_chat_model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True,
+                reasoning_format="hidden"
+            )
+            for chunk in stream:
+                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+            return
+        except Exception as e:
+            logger.warning("Streaming from primary %s failed: %s. Trying fallback...", self.settings.live_chat_model, e)
+
+        try:
+            stream = self.groq_client.chat.completions.create(
+                model=self.settings.fallback_chat_model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True,
+                reasoning_format="hidden"
+            )
+            for chunk in stream:
+                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+            return
+        except Exception as e:
+            logger.warning("Streaming from secondary %s failed: %s. Falling back to non-streaming.", self.settings.fallback_chat_model, e)
+
+        # Fallback to non-streaming response if streaming fails
+        resp = self.generate(messages, temperature=temperature)
+        yield resp.content

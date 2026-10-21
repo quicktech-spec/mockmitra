@@ -1,0 +1,118 @@
+# AI Mock-Interviewer
+
+Real-time, voice-first AI interview simulation and objective candidate evaluation platform designed for Indian English and Hinglish speakers across arbitrary job roles.
+
+---
+
+> [!CAUTION]
+> ### PRIVACY NOTICE & DATA HANDLING
+> **Candidate voice streams, audio recordings, speech-to-text transcripts, and evaluation results constitute personal data.**
+> - When using public or free tiers of external LLM / STT APIs (such as Groq or Gemini free tiers), submitted prompts and transcripts may be logged or retained by the provider subject to their terms of service.
+> - **Use test, synthetic, or non-sensitive candidate data only** until an enterprise-grade paid provider (with data zero-retention / BAA agreements) or an on-premise self-hosted model deployment is configured.
+> - Candidate consent is mandatory prior to commencing any interview session.
+> - Full cascading deletion (`delete_data` WebSocket command or DELETE endpoint) immediately purges candidate session transcripts, turns, evaluations, and generated markdown reports from the database.
+
+---
+
+## 1. Quickstart Guide (Windows PowerShell)
+
+Follow these exact Windows PowerShell commands to set up, configure, and launch the platform.
+
+### Prerequisites
+* Windows 10/11 with PowerShell 5.1 or PowerShell 7+
+* Python 3.11 or 3.12 installed and added to `PATH`
+* Node.js v18+ and npm installed and added to `PATH`
+* A valid Groq API key (`gsk_...`) and optional Gemini API key
+
+### Step 1: Navigate to Repository & Create Virtual Environment
+Open PowerShell:
+```powershell
+Set-Location "C:\Users\shubh\Documents\ai-interviewer"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+### Step 2: Install Python Dependencies
+```powershell
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### Step 3: Configure Environment Variables
+Copy `.env.example` to `.env` and configure your API keys:
+```powershell
+Copy-Item .env.example .env
+```
+Open `.env` in your text editor and ensure:
+```env
+GROQ_API_KEY=gsk_your_groq_api_key_here
+GEMINI_API_KEY=AIzaSy_your_gemini_api_key_here
+```
+
+### Step 4: Run Database Migrations
+Initialize the multi-tenant SQLite database and apply schema migrations:
+```powershell
+python -m backend.db.migrate
+```
+
+### Step 5: Start the Backend Server
+Launch the FastAPI WebSocket and HTTP server on port 8000:
+```powershell
+python -m uvicorn backend.server:app --host 127.0.0.1 --port 8000 --reload
+```
+*Backend runs at `http://127.0.0.1:8000`. WebSocket endpoint is at `ws://127.0.0.1:8000/ws/interview/{session_id}`.*
+
+### Step 6: Start the Frontend Client
+In a second PowerShell window, install dependencies and start the Vite dev server:
+```powershell
+Set-Location "C:\Users\shubh\Documents\ai-interviewer\frontend"
+npm install
+npm run dev
+```
+*Frontend opens at `http://localhost:5173/`.*
+
+---
+
+## 2. Running Verification & Quality Tests
+
+Per the project standing rules in [AGENTS.md](AGENTS.md), all capabilities must be verified with automated test suites.
+
+### Run Full Test Suite
+```powershell
+Set-Location "C:\Users\shubh\Documents\ai-interviewer"
+.\.venv\Scripts\Activate.ps1
+pytest tests/ -v
+```
+
+### Run Telemetry & Cost Usage Report
+View token consumption, call counts, latencies, and estimated USD cost across providers:
+```powershell
+python scripts/usage_report.py
+```
+To filter by specific organization:
+```powershell
+python scripts/usage_report.py --org default_org
+```
+
+### Run Golden Set Accuracy Harness
+Run benchmark evaluations against the 30 curated golden set answers:
+```powershell
+python scripts/golden_set_harness.py --limit 5
+```
+
+### Run Calibration & Bias Benchmark
+Verify that scoring is strictly content-based and invariant across standard English, broken grammar, and Hinglish:
+```powershell
+python scripts/calibrate_evaluator.py
+```
+
+---
+
+## 3. Project Documentation Links
+
+* [AGENTS.md](AGENTS.md) — Standing Project Rules & Quality Standards
+* [docs/architecture.md](docs/architecture.md) — High-level architecture, VAD, STT, LLM, and TTS design
+* [docs/interview-logic.md](docs/interview-logic.md) — Interview planning, adaptive branching, and fairness guards
+* [docs/protocol.md](docs/protocol.md) — Real-time WebSocket protocol and message specifications
+* [docs/rubric.md](docs/rubric.md) — 4-dimension objective scoring rubric and language coaching guidelines
+* [docs/test-report.md](docs/test-report.md) — Cumulative test execution log and verification reports

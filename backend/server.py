@@ -1,0 +1,211 @@
+import os
+import sys
+import logging
+from typing import Optional, List
+from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
+from backend.config import load_settings
+from backend.db.database import (
+    init_db,
+    delete_session_data,
+    get_session_by_id,
+    list_sessions_for_org,
+    get_session_turns,
+    get_session_evaluation
+)
+from backend.ws_handler import InterviewWebSocketHandler
+
+# Initialize DB tables and run safe migrations on startup
+init_db()
+
+settings = load_settings()
+app = FastAPI(
+    title="AI Voice Mock-Interviewer Real-Time Backend",
+    version="2.1.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class StartSessionRequest(BaseModel):
+    role: str = "Software Developer"
+    level: str = "1-3 years"
+    language: str = "English"
+    length: str = "5 minutes"
+    jd: Optional[str] = None
+    consent: bool = Field(..., description="Explicit user consent flag")
+    organization_id: str = Field(default="default_org", description="Tenant organization ID")
+    user_id: str = Field(default="default_user", description="Tenant user ID")
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "vad_backend": settings.vad_backend,
+        "stt_model": settings.stt_model,
+        "live_chat_model": settings.live_chat_model
+    }
+
+@app.post("/api/session/start")
+def start_session_rest(req: StartSessionRequest):
+    if not req.consent:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Session rejected: user consent is required before processing voice data."
+        )
+
+    # Input length limits
+    if len(req.role) > settings.max_role_length:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Target role exceeds maximum allowed length of {settings.max_role_length} characters."
+        )
+    if req.jd and len(req.jd) > settings.max_jd_length:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Job description exceeds maximum allowed length of {settings.max_jd_length} characters."
+        )
+
+    # Daily Cost Cap Check
+    from backend.db.call_logger import get_today_cost
+    today_spend = get_today_cost()
+    if today_spend >= settings.daily_cost_cap_usd:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Daily cost limit reached (${today_spend:.2f} / ${settings.daily_cost_cap_usd:.2f}). New sessions are temporarily suspended."
+        )
+
+    import uuid
+    session_id = f"sess_{uuid.uuid4().hex[:12]}"
+    return {
+        "session_id": session_id,
+        "role": req.role,
+        "level": req.level,
+        "organization_id": req.organization_id,
+        "user_id": req.user_id,
+        "ws_url": f"/ws/interview/{session_id}"
+    }
+
+@app.get("/api/sessions")
+def list_sessions(
+    org_id: str = Query("default_org", alias="org_id", description="Organization ID filter")
+):
+    """Lists sessions filtered strictly by organization_id."""
+    sessions = list_sessions_for_org(org_id)
+    return {
+        "organization_id": org_id,
+        "count": len(sessions),
+        "sessions": [
+            {
+                "id": s.id,
+                "role": s.role,
+                "level": s.level,
+                "language": s.language,
+                "status": s.status,
+                "start_time": s.start_time.isoformat() if s.start_time else None,
+                "end_time": s.end_time.isoformat() if s.end_time else None,
+                "organization_id": s.organization_id,
+                "user_id": s.user_id
+            }
+            for s in sessions
+        ]
+    }
+
+@app.get("/api/session/{session_id}")
+def get_session_detail(
+    session_id: str,
+    org_id: Optional[str] = Query(None, alias="org_id", description="Organization ID filter")
+):
+    """Retrieves session details, turns, and evaluation scoped to the organization."""
+    sess = get_session_by_id(session_id, organization_id=org_id)
+    if not sess:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Session '{session_id}' not found or access denied for organization."
+        )
+    turns = get_session_turns(session_id, organization_id=org_id)
+    eval_rec = get_session_evaluation(session_id, organization_id=org_id)
+
+    return {
+        "id": sess.id,
+        "organization_id": sess.organization_id,
+        "user_id": sess.user_id,
+        "role": sess.role,
+        "level": sess.level,
+        "language": sess.language,
+        "status": sess.status,
+        "start_time": sess.start_time.isoformat() if sess.start_time else None,
+        "turns_count": len(turns),
+        "evaluation": {
+            "scores": eval_rec.scores if eval_rec else None,
+            "strengths": eval_rec.strengths if eval_rec else None,
+            "improvements": eval_rec.improvements if eval_rec else None,
+        } if eval_rec else None
+    }
+
+@app.get("/api/session/{session_id}/report")
+def get_session_report(
+    session_id: str,
+    org_id: Optional[str] = Query(None, alias="org_id", description="Organization ID filter")
+):
+    """Retrieves markdown evaluation report, enforcing organization scoping."""
+    sess = get_session_by_id(session_id, organization_id=org_id)
+    if not sess:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Session '{session_id}' not found or access denied."
+        )
+
+    report_path = os.path.join(BASE_DIR, "reports", f"session_{session_id}.md")
+    if not os.path.exists(report_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Report markdown file not found on disk."
+        )
+
+    with open(report_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    return {
+        "session_id": session_id,
+        "organization_id": sess.organization_id,
+        "report_markdown": content
+    }
+
+@app.delete("/api/session/{session_id}")
+def delete_session_rest(
+    session_id: str,
+    org_id: Optional[str] = Query(None, alias="org_id", description="Organization ID filter")
+):
+    res = delete_session_data(session_id, organization_id=org_id)
+    if "error" in res:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=res["error"]
+        )
+    return {
+        "status": "success",
+        "message": f"Data for session '{session_id}' has been permanently deleted.",
+        "details": res
+    }
+
+@app.websocket("/ws/interview/{session_id}")
+async def websocket_interview_endpoint(websocket: WebSocket, session_id: str):
+    await websocket.accept()
+    handler = InterviewWebSocketHandler(websocket, session_id=session_id, settings=settings)
+    await handler.run()
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("backend.server:app", host="0.0.0.0", port=8000, reload=True)

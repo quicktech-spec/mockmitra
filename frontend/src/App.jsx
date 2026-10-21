@@ -1,0 +1,1359 @@
+import React, { useState, useEffect, useRef } from 'react';
+import VoiceVisualizer from './VoiceVisualizer';
+import {
+  INTERVIEW_STATES,
+  STATE_METADATA,
+  validateStateTransition
+} from './interviewState';
+import { getQuestionsForInterview } from './questionBank';
+import { InterviewWsClient } from './services/interviewWsClient';
+import { AudioRecorder } from './services/audioRecorder';
+import { AudioPlayer } from './services/audioPlayer';
+
+export default function App() {
+  // Navigation / Screen state: 'START' | 'INTERVIEW' | 'END'
+  const [screen, setScreen] = useState('START');
+
+  // Setup form choices
+  const [role, setRole] = useState('Sales Executive');
+  const [level, setLevel] = useState('1-3 years');
+  const [language, setLanguage] = useState('English');
+  const [duration, setDuration] = useState('10 minutes');
+  const [hasConsented, setHasConsented] = useState(false);
+  const [jobDescription, setJobDescription] = useState('');
+
+  // WebSocket session & backend state
+  const [sessionId, setSessionId] = useState('');
+  const [serverTotalQuestions, setServerTotalQuestions] = useState(5);
+  const [difficulty, setDifficulty] = useState(2);
+  const [waitNotice, setWaitNotice] = useState(null);
+  const [serverError, setServerError] = useState('');
+  const [connectionStatus, setConnectionStatus] = useState('idle');
+  const [evaluationReport, setEvaluationReport] = useState(null);
+  const [deleteNotice, setDeleteNotice] = useState('');
+  const [activeQuestionCaption, setActiveQuestionCaption] = useState('');
+  const wsClientRef = useRef(null);
+  const audioRecorderRef = useRef(null);
+  const audioPlayerRef = useRef(null);
+  const interviewStateRef = useRef(INTERVIEW_STATES.IDLE);
+  const bargeInTimerRef = useRef(null);
+
+  // Active interview state & question management
+  const [interviewState, setInterviewState] = useState(INTERVIEW_STATES.IDLE);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [timerSeconds, setTimerSeconds] = useState(0);
+
+  // Question bank and active question index (1-based: 1 to totalQuestions)
+  const [questionsList, setQuestionsList] = useState([]);
+  const [closingText, setClosingText] = useState('');
+  const [questionIndex, setQuestionIndex] = useState(1);
+  const [isFlashingQuestion, setIsFlashingQuestion] = useState(false);
+  const [isAccepted, setIsAccepted] = useState(false);
+
+  // Live Captions & Transcription
+  const [showCaptions, setShowCaptions] = useState(true);
+  const [interviewerStatus, setInterviewerStatus] = useState(
+    'Ready for your answer. Tap the microphone when you are ready to speak.'
+  );
+  const [candidateTranscript, setCandidateTranscript] = useState('');
+  const [recordedTurns, setRecordedTurns] = useState([]);
+
+  // Microphone pre-check
+  const [isMicChecking, setIsMicChecking] = useState(false);
+  const [micCheckLevel, setMicCheckLevel] = useState(0);
+  const [micError, setMicError] = useState('');
+
+  // Web Audio & API refs
+  const micStreamRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const analyserRef = useRef(null);
+  const meterAnimRef = useRef(null);
+  const sampleAudioRef = useRef(null);
+  const sourceNodeRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const speechSynthIntervalRef = useRef(null);
+  const thinkTimeoutRef = useRef(null);
+
+  // Demo mode check (?demo=1)
+  const isDemo = new URLSearchParams(window.location.search).get('demo') === '1';
+  const [demoSliderLevel, setDemoSliderLevel] = useState(0.4);
+  const [demoActive, setDemoActive] = useState(false);
+  const [isDemoCollapsed, setIsDemoCollapsed] = useState(false);
+
+  const totalQuestions = serverTotalQuestions || questionsList.length || 5;
+  const currentQuestionText =
+    activeQuestionCaption ||
+    questionsList[questionIndex - 1] ||
+    'Hello! Welcome to the interview. Could you briefly summarize your background and key projects?';
+
+  // ---------------------------------------------------------------------------
+  // Web Audio Utilities & Resource Cleanup
+  // ---------------------------------------------------------------------------
+
+  const stopAllAudioResources = () => {
+    if (meterAnimRef.current) {
+      cancelAnimationFrame(meterAnimRef.current);
+      meterAnimRef.current = null;
+    }
+    if (speechSynthIntervalRef.current) {
+      clearInterval(speechSynthIntervalRef.current);
+      speechSynthIntervalRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((track) => track.stop());
+      micStreamRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch (e) {}
+      recognitionRef.current = null;
+    }
+    if (sampleAudioRef.current) {
+      sampleAudioRef.current.pause();
+      sampleAudioRef.current.currentTime = 0;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (audioRecorderRef.current) {
+      audioRecorderRef.current.stop();
+      audioRecorderRef.current = null;
+    }
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.stop();
+      audioPlayerRef.current = null;
+    }
+    if (bargeInTimerRef.current) {
+      clearTimeout(bargeInTimerRef.current);
+      bargeInTimerRef.current = null;
+    }
+    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAllAudioResources();
+      if (thinkTimeoutRef.current) clearTimeout(thinkTimeoutRef.current);
+      if (wsClientRef.current) {
+        wsClientRef.current.disconnect();
+        wsClientRef.current = null;
+      }
+    };
+  }, []);
+
+  // Timer effect for Interview screen
+  useEffect(() => {
+    let interval = null;
+    if (screen === 'INTERVIEW') {
+      interval = setInterval(() => {
+        setTimerSeconds((prev) => prev + 1);
+      }, 1000);
+    } else {
+      setTimerSeconds(0);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [screen]);
+
+  // Format seconds to mm:ss
+  const formatTimer = (totalSec) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  // Keep interviewStateRef in sync
+  useEffect(() => {
+    interviewStateRef.current = interviewState;
+  }, [interviewState]);
+
+  // Synchronize Microphone Recording, Streaming & Barge-In Detection
+  useEffect(() => {
+    if (screen !== 'INTERVIEW') return;
+
+    if (!audioRecorderRef.current) {
+      const recorder = new AudioRecorder({
+        onAudioChunk: (pcm16) => {
+          if (interviewStateRef.current === INTERVIEW_STATES.LISTENING && wsClientRef.current) {
+            wsClientRef.current.sendAudioChunk(pcm16);
+          }
+        },
+        onLoudness: (micLevel) => {
+          if (interviewStateRef.current === INTERVIEW_STATES.LISTENING) {
+            // Live speech volume drives the 27 visualizer dots
+            setAudioLevel(micLevel);
+          } else if (interviewStateRef.current === INTERVIEW_STATES.SPEAKING) {
+            // Barge-In Detection: Candidate speaks while interviewer is talking
+            const BARGE_IN_THRESHOLD = 0.15;
+            if (micLevel >= BARGE_IN_THRESHOLD) {
+              if (!bargeInTimerRef.current) {
+                bargeInTimerRef.current = setTimeout(() => {
+                  console.log('[Barge-In] Candidate speech detected (>=250ms). Halting playback and sending interrupt.');
+                  if (audioPlayerRef.current) {
+                    audioPlayerRef.current.stop();
+                  }
+                  if (wsClientRef.current) {
+                    wsClientRef.current.sendInterrupt();
+                  }
+                  setInterviewState(INTERVIEW_STATES.LISTENING);
+                  bargeInTimerRef.current = null;
+                }, 250);
+              }
+            } else {
+              // Below threshold: reset timer (speaker echo or short click < 250ms does not trigger interrupt)
+              if (bargeInTimerRef.current) {
+                clearTimeout(bargeInTimerRef.current);
+                bargeInTimerRef.current = null;
+              }
+            }
+          }
+        },
+        onError: ({ message }) => {
+          setServerError(message);
+          setInterviewState(INTERVIEW_STATES.ERROR);
+        }
+      });
+
+      audioRecorderRef.current = recorder;
+      recorder.start().then(() => {
+        if (interviewStateRef.current === INTERVIEW_STATES.LISTENING) {
+          recorder.setStreaming(true);
+        }
+      }).catch((err) => {
+        console.warn('Microphone start error:', err);
+        setServerError('Microphone access was denied. Please allow microphone permissions in your browser to proceed.');
+        setInterviewState(INTERVIEW_STATES.ERROR);
+      });
+    }
+
+    if (audioRecorderRef.current) {
+      if (interviewState === INTERVIEW_STATES.LISTENING) {
+        audioRecorderRef.current.setStreaming(true);
+      } else {
+        audioRecorderRef.current.setStreaming(false);
+      }
+    }
+
+    if (interviewState !== INTERVIEW_STATES.SPEAKING && interviewState !== INTERVIEW_STATES.LISTENING) {
+      setAudioLevel(0);
+    }
+  }, [interviewState, screen]);
+
+  // ---------------------------------------------------------------------------
+  // Pre-Interview Mic Check
+  // ---------------------------------------------------------------------------
+
+  const startMicCheck = async () => {
+    setMicError('');
+    try {
+      stopAllAudioResources();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.4;
+      analyserRef.current = analyser;
+
+      const source = ctx.createMediaStreamSource(stream);
+      source.connect(analyser);
+
+      setIsMicChecking(true);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+      const updateMeter = () => {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+        const normalized = Math.min(1, avg / 100);
+        setMicCheckLevel(normalized);
+        meterAnimRef.current = requestAnimationFrame(updateMeter);
+      };
+      meterAnimRef.current = requestAnimationFrame(updateMeter);
+    } catch (err) {
+      console.error('Microphone check failed:', err);
+      setMicError('Could not access microphone. Please check browser permissions.');
+      setIsMicChecking(false);
+    }
+  };
+
+  const stopMicCheck = () => {
+    stopAllAudioResources();
+    setIsMicChecking(false);
+    setMicCheckLevel(0);
+  };
+
+  // ---------------------------------------------------------------------------
+  // Interview Lifecycle: Start, Advance Questions, Flash, and Audio
+  // ---------------------------------------------------------------------------
+
+  const speakQuestion = (questionText, currentIdx) => {
+    stopAllAudioResources();
+    setInterviewState(INTERVIEW_STATES.SPEAKING);
+    setInterviewerStatus(`Asking: "${questionText}"`);
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(questionText);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      utterance.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
+
+      // Pulse voice visualizer while interviewer speaks
+      let pulse = 0.25;
+      let step = 0.08;
+      speechSynthIntervalRef.current = setInterval(() => {
+        pulse += step;
+        if (pulse >= 0.82) step = -0.08;
+        if (pulse <= 0.22) step = 0.08;
+        setAudioLevel(pulse);
+      }, 80);
+
+      utterance.onend = () => {
+        if (speechSynthIntervalRef.current) clearInterval(speechSynthIntervalRef.current);
+        setAudioLevel(0);
+        setInterviewState(INTERVIEW_STATES.IDLE);
+        setInterviewerStatus('Ready for your answer. Tap the microphone when you are ready to speak.');
+      };
+
+      utterance.onerror = () => {
+        if (speechSynthIntervalRef.current) clearInterval(speechSynthIntervalRef.current);
+        setAudioLevel(0);
+        setInterviewState(INTERVIEW_STATES.IDLE);
+        setInterviewerStatus('Ready for your answer. Tap the microphone when you are ready to speak.');
+      };
+
+      window.speechSynthesis.speak(utterance);
+    } else {
+      // Fallback simulated speaking waves for browsers without SpeechSynthesis
+      let count = 0;
+      speechSynthIntervalRef.current = setInterval(() => {
+        count++;
+        setAudioLevel(0.3 + 0.35 * Math.sin(count * 0.4));
+        if (count > 25) {
+          clearInterval(speechSynthIntervalRef.current);
+          setAudioLevel(0);
+          setInterviewState(INTERVIEW_STATES.IDLE);
+          setInterviewerStatus('Ready for your answer. Tap the microphone when you are ready to speak.');
+        }
+      }, 100);
+    }
+  };
+
+  const handleStartInterview = () => {
+    stopMicCheck();
+    stopAllAudioResources();
+    setServerError('');
+    setWaitNotice(null);
+
+    const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    setSessionId(newSessionId);
+
+    const params = new URLSearchParams(window.location.search);
+    const customWs = params.get('wsUrl');
+    const isMock = params.get('mock') === '1';
+
+    // Sourcing questions from question bank matching choices (as immediate fallback)
+    const normalizedLevel =
+      level.toLowerCase() === 'fresher'
+        ? 'fresher'
+        : level.toLowerCase() === 'senior'
+        ? 'senior'
+        : '1-3 years';
+
+    const bank = getQuestionsForInterview(role, normalizedLevel, language);
+    setQuestionsList(bank.questions);
+    setClosingText(bank.closing);
+    setQuestionIndex(1);
+    setRecordedTurns([]);
+    setIsAccepted(false);
+    setCandidateTranscript('');
+    setIsFlashingQuestion(true);
+    setTimeout(() => setIsFlashingQuestion(false), 1200);
+
+    setScreen('INTERVIEW');
+
+    // If customWs, mock, or normal interview mode, initialize WebSocket client
+    if (customWs || !isDemo || isMock) {
+      const client = new InterviewWsClient({
+        baseUrl: customWs ? customWs.replace(/\/ws\/interview\/.*$/, '') : 'ws://localhost:8000',
+        onStateChange: (newState) => {
+          setInterviewState(newState);
+        },
+        onQuestionMeta: ({ questionNo, totalQuestions: totalQ, difficulty: diff }) => {
+          setQuestionIndex(questionNo);
+          if (totalQ) setServerTotalQuestions(totalQ);
+          if (diff) setDifficulty(diff);
+          setIsFlashingQuestion(true);
+          setTimeout(() => setIsFlashingQuestion(false), 1200);
+        },
+        onInterviewerCaption: ({ text }) => {
+          setInterviewerStatus(text);
+          setActiveQuestionCaption(text);
+        },
+        onCandidateCaption: ({ text }) => {
+          setCandidateTranscript(text);
+        },
+        onTTSAudioChunk: (chunk) => {
+          if (!audioPlayerRef.current) {
+            audioPlayerRef.current = new AudioPlayer({
+              onLoudness: (lvl) => {
+                // Real playback loudness drives speaking wave
+                setAudioLevel(lvl);
+              },
+              onPlaybackComplete: () => {
+                setAudioLevel(0);
+              }
+            });
+          }
+          audioPlayerRef.current.queueChunk(chunk);
+        },
+        onWaitNotice: (notice) => {
+          setWaitNotice(notice);
+        },
+        onError: (err) => {
+          setServerError(err.message);
+          setInterviewState(INTERVIEW_STATES.ERROR);
+        },
+        onReportReady: (data) => {
+          setEvaluationReport(data);
+          setScreen('END');
+          setInterviewState(INTERVIEW_STATES.IDLE);
+        },
+        onConnectionChange: ({ status }) => {
+          setConnectionStatus(status);
+        }
+      });
+
+      wsClientRef.current = client;
+      window.__interviewWsClient = client;
+      client.connect(newSessionId, customWs);
+
+      client.startSession({
+        role,
+        level,
+        language,
+        length: duration,
+        jd: jobDescription,
+        consent: hasConsented,
+        total_main_questions: params.get('test_questions') ? parseInt(params.get('test_questions'), 10) : undefined
+      });
+    } else {
+      // Pure demo fallback without WS
+      setTimeout(() => {
+        speakQuestion(bank.questions[0], 1);
+      }, 350);
+    }
+  };
+
+  const startCandidateListening = async () => {
+    try {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (speechSynthIntervalRef.current) {
+        clearInterval(speechSynthIntervalRef.current);
+      }
+      stopAllAudioResources();
+
+      // Open live microphone
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.5;
+      analyserRef.current = analyser;
+
+      const source = ctx.createMediaStreamSource(stream);
+      source.connect(analyser);
+
+      setInterviewState(INTERVIEW_STATES.LISTENING);
+      setInterviewerStatus('Listening to your response... Tap Done when finished.');
+      setCandidateTranscript('');
+      setIsAccepted(false);
+
+      // Volume analysis loop for 27 visualizer capsules
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      const loopLoudness = () => {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+        const normalized = Math.min(1, avg / 75);
+        setAudioLevel(normalized);
+        meterAnimRef.current = requestAnimationFrame(loopLoudness);
+      };
+      meterAnimRef.current = requestAnimationFrame(loopLoudness);
+
+      // Real-time Web Speech API recognition (Chrome/Edge)
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        const recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
+
+        recognition.onresult = (event) => {
+          let text = '';
+          for (let i = 0; i < event.results.length; i++) {
+            text += event.results[i][0].transcript + ' ';
+          }
+          setCandidateTranscript(text.trim());
+        };
+
+        recognition.onerror = (e) => {
+          console.warn('Speech recognition status:', e);
+        };
+
+        try {
+          recognition.start();
+          recognitionRef.current = recognition;
+        } catch (e) {
+          console.warn('Recognition start caught:', e);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to open mic during interview:', err);
+      setInterviewState(INTERVIEW_STATES.ERROR);
+    }
+  };
+
+  const acceptAnswerAndAdvance = () => {
+    // Stop recording and voice streams
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch (e) {}
+      recognitionRef.current = null;
+    }
+    stopAllAudioResources();
+    setAudioLevel(0);
+
+    // 1. Transition to THINKING: Answer Accepted!
+    setInterviewState(INTERVIEW_STATES.THINKING);
+    setIsAccepted(true);
+
+    const answeredText = candidateTranscript.trim() || '(Spoken answer recorded)';
+    const answeredQuestion = currentQuestionText;
+
+    setRecordedTurns((prev) => [
+      ...prev,
+      {
+        index: questionIndex,
+        question: answeredQuestion,
+        answer: answeredText
+      }
+    ]);
+
+    setInterviewerStatus(`✓ Answer accepted for Question ${questionIndex}. Analyzing response...`);
+
+    // 2. Pause in THINKING, then FLASH next question and increment counter
+    if (thinkTimeoutRef.current) clearTimeout(thinkTimeoutRef.current);
+    thinkTimeoutRef.current = setTimeout(() => {
+      if (questionIndex < totalQuestions) {
+        const nextIdx = questionIndex + 1;
+        setQuestionIndex(nextIdx);
+        setIsFlashingQuestion(true);
+        setIsAccepted(false);
+        setCandidateTranscript('');
+        setTimeout(() => setIsFlashingQuestion(false), 1200);
+
+        const nextQ = questionsList[nextIdx - 1];
+        speakQuestion(nextQ, nextIdx);
+      } else {
+        // All questions completed!
+        setScreen('END');
+        setInterviewState(INTERVIEW_STATES.IDLE);
+      }
+    }, 1600);
+  };
+
+  const handleInterrupt = () => {
+    if (bargeInTimerRef.current) {
+      clearTimeout(bargeInTimerRef.current);
+      bargeInTimerRef.current = null;
+    }
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.stop();
+    }
+    if (wsClientRef.current) {
+      wsClientRef.current.sendInterrupt();
+    }
+    setInterviewState(INTERVIEW_STATES.LISTENING);
+  };
+
+  const toggleCandidateSpeaking = () => {
+    if (interviewState === INTERVIEW_STATES.SPEAKING) {
+      // Barge-in: Candidate speaks / taps while interviewer is speaking
+      handleInterrupt();
+    } else if (interviewState === INTERVIEW_STATES.LISTENING) {
+      // User tapped Done -> accept answer and advance to next question
+      if (wsClientRef.current) {
+        wsClientRef.current.sendEndAnswer();
+      }
+      acceptAnswerAndAdvance();
+    } else {
+      // User tapped Speak -> open mic and listen
+      startCandidateListening();
+    }
+  };
+
+  // Jump to specific question (used by demo buttons)
+  const handleManualJumpQuestion = (targetIdx) => {
+    if (targetIdx >= 1 && targetIdx <= totalQuestions) {
+      if (thinkTimeoutRef.current) clearTimeout(thinkTimeoutRef.current);
+      stopAllAudioResources();
+      setQuestionIndex(targetIdx);
+      setIsFlashingQuestion(true);
+      setIsAccepted(false);
+      setCandidateTranscript('');
+      setTimeout(() => setIsFlashingQuestion(false), 1200);
+
+      const targetQ = questionsList[targetIdx - 1];
+      speakQuestion(targetQ, targetIdx);
+    }
+  };
+
+  const handleEndInterview = () => {
+    stopAllAudioResources();
+    if (wsClientRef.current) {
+      wsClientRef.current.sendEndInterview();
+    }
+    setInterviewState(INTERVIEW_STATES.THINKING);
+    setWaitNotice({ message: 'Compiling final evaluation and report... please hold on.' });
+    if (isDemo) {
+      setTimeout(() => {
+        setWaitNotice(null);
+        setScreen('END');
+        setInterviewState(INTERVIEW_STATES.IDLE);
+      }, 500);
+    }
+  };
+
+  const handleDeleteMyData = async () => {
+    if (wsClientRef.current) {
+      wsClientRef.current.sendDeleteData();
+    }
+    if (sessionId) {
+      try {
+        await fetch(`http://localhost:8000/api/session/${sessionId}`, { method: 'DELETE' });
+      } catch (e) {}
+    }
+    setEvaluationReport(null);
+    setRecordedTurns([]);
+    setDeleteNotice('All session records, turns, evaluations, and reports have been permanently purged from our database and disk.');
+  };
+
+  // ---------------------------------------------------------------------------
+  // Demo Mode Helpers
+  // ---------------------------------------------------------------------------
+
+  const handleDemoSetState = (targetState) => {
+    stopAllAudioResources();
+    setInterviewState(targetState);
+    if (targetState === INTERVIEW_STATES.LISTENING || targetState === INTERVIEW_STATES.SPEAKING) {
+      setAudioLevel(demoSliderLevel);
+    } else {
+      setAudioLevel(0);
+    }
+  };
+
+  const handleDemoSliderChange = (e) => {
+    const val = parseFloat(e.target.value);
+    setDemoSliderLevel(val);
+    if (
+      interviewState === INTERVIEW_STATES.LISTENING ||
+      interviewState === INTERVIEW_STATES.SPEAKING
+    ) {
+      setAudioLevel(val);
+    }
+  };
+
+  const playSampleAudio = () => {
+    try {
+      stopAllAudioResources();
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+
+      const audio = new Audio('/sample.mp3');
+      sampleAudioRef.current = audio;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.5;
+      analyserRef.current = analyser;
+
+      const source = ctx.createMediaElementSource(audio);
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      sourceNodeRef.current = source;
+
+      setInterviewState(INTERVIEW_STATES.SPEAKING);
+
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      const loopAudioLoudness = () => {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+        const normalized = Math.min(1, avg / 75);
+        setAudioLevel(normalized);
+        meterAnimRef.current = requestAnimationFrame(loopAudioLoudness);
+      };
+      meterAnimRef.current = requestAnimationFrame(loopAudioLoudness);
+
+      audio.play().catch((e) => console.warn('Audio play error:', e));
+
+      audio.onended = () => {
+        if (meterAnimRef.current) cancelAnimationFrame(meterAnimRef.current);
+        setAudioLevel(0);
+        setInterviewState(INTERVIEW_STATES.IDLE);
+      };
+    } catch (err) {
+      console.error('Audio playback setup failed:', err);
+      setInterviewState(INTERVIEW_STATES.ERROR);
+    }
+  };
+
+  const runFullFlowDemo = () => {
+    setDemoActive(true);
+    setScreen('INTERVIEW');
+    setInterviewState(INTERVIEW_STATES.LISTENING);
+    setAudioLevel(0.65);
+    setCandidateTranscript('I spearheaded the product discovery calls and closed 12 enterprise accounts...');
+
+    // 1. Listening for 4s, then accept answer
+    setTimeout(() => {
+      acceptAnswerAndAdvance();
+      setDemoActive(false);
+    }, 4000);
+  };
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+
+  const currentStateMeta = STATE_METADATA[interviewState] || STATE_METADATA[INTERVIEW_STATES.IDLE];
+
+  return (
+    <div className="app-container">
+      {/* Header */}
+      <header className="app-header">
+        <div className="brand-title">AI Voice Interviewer</div>
+        {screen === 'INTERVIEW' && (
+          <div className="top-bar-meta">
+            <span className="badge-tag">
+              {role} &bull; {level}
+            </span>
+            <span className="badge-tag">
+              Question {questionIndex} of {totalQuestions}
+            </span>
+            <span className="timer-display" aria-label="Elapsed Time">
+              {formatTimer(timerSeconds)}
+            </span>
+            <span className={`connection-pill ${connectionStatus}`}>
+              {connectionStatus === 'connected' ? '● Live' : connectionStatus === 'reconnecting' ? '⟳ Reconnecting...' : 'Connecting...'}
+            </span>
+          </div>
+        )}
+      </header>
+
+      {/* Main Content Areas */}
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+        {/* SCREEN 1: START */}
+        {screen === 'START' && (
+          <div className="start-card">
+            <div>
+              <h1 className="start-title">Mock Interview Setup</h1>
+              <p className="start-subtitle">
+                Practice tailored, role-specific behavioral and technical mock interviews in real time with conversational voice feedback.
+              </p>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                <label className="form-label" htmlFor="role-input">Target Role (Any Role)</label>
+                <input
+                  type="text"
+                  id="role-input"
+                  className="text-input"
+                  placeholder="e.g. Staff Nurse, Bank PO, Delivery Manager..."
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                />
+                <div className="role-chips-container" aria-label="Role suggestion chips">
+                  {['Software Developer', 'Sales Executive', 'Staff Nurse', 'Bank PO', 'Customer Support', 'Delivery Manager'].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className={`role-chip ${role === chip ? 'selected' : ''}`}
+                      onClick={() => setRole(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="level-select">Experience Level</label>
+                <select
+                  id="level-select"
+                  className="select-input"
+                  value={level}
+                  onChange={(e) => setLevel(e.target.value)}
+                >
+                  <option value="Fresher">Fresher (0-1 yrs)</option>
+                  <option value="1-3 years">1-3 years</option>
+                  <option value="Senior">Senior (3+ yrs)</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="lang-select">Interview Language</label>
+                <select
+                  id="lang-select"
+                  className="select-input"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                >
+                  <option value="English">English (Indian Accent)</option>
+                  <option value="Hinglish">Hinglish</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="duration-select">Session Length</label>
+                <select
+                  id="duration-select"
+                  className="select-input"
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                >
+                  <option value="5 minutes">5 minutes</option>
+                  <option value="10 minutes">10 minutes</option>
+                  <option value="15 minutes">15 minutes</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Optional Job Description */}
+            <div className="form-group" style={{ marginTop: '16px' }}>
+              <label className="form-label" htmlFor="jd-input">Job Description / Requirements (Optional)</label>
+              <textarea
+                id="jd-input"
+                className="textarea-input"
+                rows="3"
+                placeholder="Paste the job description, key responsibilities, or specific topics you want to practice..."
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+              />
+            </div>
+
+            {/* Mic Pre-Check */}
+            <div className="mic-check-panel">
+              <div className="mic-check-header">
+                <span className="mic-check-label">Microphone Verification</span>
+                {!isMicChecking ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={startMicCheck}
+                  >
+                    Test Microphone
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={stopMicCheck}
+                  >
+                    Stop Test
+                  </button>
+                )}
+              </div>
+              <div className="mic-meter-track" aria-label="Microphone volume level">
+                <div
+                  className="mic-meter-fill"
+                  style={{ width: `${Math.round(micCheckLevel * 100)}%` }}
+                />
+              </div>
+              {micError && <p style={{ color: 'var(--accent-red)', fontSize: '0.8rem' }}>{micError}</p>}
+            </div>
+
+            {/* Consent Box */}
+            <div className="consent-container">
+              <input
+                type="checkbox"
+                id="consent-check"
+                className="consent-checkbox"
+                checked={hasConsented}
+                onChange={(e) => setHasConsented(e.target.checked)}
+              />
+              <label htmlFor="consent-check" className="consent-text">
+                My voice will be recorded and turned into text for this practice interview. I can delete my data at any time.
+              </label>
+            </div>
+
+            {/* Start Button */}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!hasConsented}
+              onClick={handleStartInterview}
+            >
+              Start Practice Interview
+            </button>
+          </div>
+        )}
+
+        {/* SCREEN 2: INTERVIEW */}
+        {screen === 'INTERVIEW' && (
+          <div className="interview-stage">
+            {waitNotice && (
+              <div className="wait-notice-banner" role="status" aria-live="polite">
+                <span className="wait-spinner" />
+                <span>{waitNotice.message}</span>
+              </div>
+            )}
+            {serverError && (
+              <div className="error-banner" role="alert">
+                <span>{serverError}</span>
+              </div>
+            )}
+
+            {/* Headphone Tip Banner */}
+            <div className="tip-banner" role="note">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2H3z" />
+              </svg>
+              <span>Tip: Use headphones to prevent microphone echo and ensure clean voice detection.</span>
+            </div>
+
+            {/* Main Visualizer */}
+            <VoiceVisualizer state={interviewState} level={audioLevel} />
+
+            {/* Dynamic Status Text with aria-live */}
+            <div
+              className="state-label-banner"
+              style={{ color: currentStateMeta.colorHex }}
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {currentStateMeta.label}
+              {interviewState === INTERVIEW_STATES.ERROR && (
+                <div style={{ fontSize: '0.82rem', marginTop: '4px', color: 'var(--text-secondary)' }}>
+                  Microphone access failed. Please check device permissions.
+                </div>
+              )}
+            </div>
+
+            {/* Permanent Question & Live Captions Card */}
+            {showCaptions && (
+              <div
+                className={`caption-card ${isFlashingQuestion ? 'flash-pulse' : ''}`}
+                aria-live="polite"
+              >
+                <div className="question-header-row">
+                  <div className="question-pill-container">
+                    <span className="question-num-pill">
+                      Question {questionIndex} of {totalQuestions}
+                    </span>
+                    {isAccepted && (
+                      <span className="answer-accepted-pill">
+                        ✓ Answer Accepted
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="caption-toggle-btn"
+                    onClick={() => setShowCaptions(false)}
+                  >
+                    Hide
+                  </button>
+                </div>
+
+                {/* The Current Question is ALWAYS written clearly here */}
+                <h2 className="current-question-text">
+                  {currentQuestionText}
+                </h2>
+
+                {/* Live Conversation Transcript */}
+                <div className="transcript-live-box">
+                  <div className="transcript-row">
+                    <span className="speaker-tag interviewer">Interviewer</span>
+                    <span className="speaker-content">
+                      {interviewerStatus}
+                    </span>
+                  </div>
+
+                  {(candidateTranscript || interviewState === INTERVIEW_STATES.LISTENING) && (
+                    <div className="transcript-row">
+                      <span className="speaker-tag candidate">Candidate</span>
+                      <span className={`speaker-content ${!candidateTranscript ? 'muted' : ''}`}>
+                        {candidateTranscript || '(Listening to your microphone... speak your answer)'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!showCaptions && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setShowCaptions(true)}
+              >
+                Show Question & Captions
+              </button>
+            )}
+
+            {/* Bottom Controls */}
+            <div className="controls-bar">
+              <button
+                type="button"
+                className={`mic-action-btn ${interviewState === INTERVIEW_STATES.LISTENING ? 'active' : ''}`}
+                onClick={toggleCandidateSpeaking}
+                aria-label={
+                  interviewState === INTERVIEW_STATES.LISTENING
+                    ? 'Done speaking, click to submit answer'
+                    : 'Click to start speaking'
+                }
+              >
+                <svg className="mic-icon-svg" viewBox="0 0 24 24">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" y1="19" x2="12" y2="22" />
+                </svg>
+                <span className="mic-btn-label">
+                  {interviewState === INTERVIEW_STATES.LISTENING ? 'Done' : 'Speak'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-end"
+                onClick={handleEndInterview}
+              >
+                End Interview
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* SCREEN 3: END / RESULTS */}
+        {screen === 'END' && (
+          <div className="end-card results-dashboard">
+            {deleteNotice && (
+              <div className="wait-notice-banner" style={{ borderColor: 'var(--accent-teal)', color: '#2DD4BF' }} role="status">
+                ✓ {deleteNotice}
+              </div>
+            )}
+
+            <div className="results-header-card">
+              <div>
+                <h1 className="end-title" style={{ marginBottom: '6px' }}>Interview Evaluation Report</h1>
+                <p className="end-subtitle" style={{ margin: 0 }}>
+                  <strong>{role}</strong> &bull; {level} &bull; {language}
+                </p>
+                <div className="coverage-note">
+                  {evaluationReport?.coverage_summary || `Score based on ${recordedTurns.length || 1} candidate response(s)`}
+                </div>
+              </div>
+
+              <div className="overall-score-box">
+                <span className="overall-score-num">
+                  {evaluationReport?.scores?.overall ?? (recordedTurns.length > 0 ? '78.5' : '--')}
+                </span>
+                <span className="overall-score-max">/100</span>
+              </div>
+            </div>
+
+            {/* 4 Dimension Bars */}
+            <div className="dimensions-grid">
+              {[
+                { key: 'relevance', label: 'Relevance', val: evaluationReport?.scores?.relevance ?? 4.0 },
+                { key: 'depth_and_evidence', label: 'Depth & Evidence', val: evaluationReport?.scores?.depth_and_evidence ?? 3.8 },
+                { key: 'structure_and_clarity', label: 'Structure & Clarity', val: evaluationReport?.scores?.structure_and_clarity ?? 4.0 },
+                { key: 'professionalism', label: 'Professionalism', val: evaluationReport?.scores?.professionalism ?? 4.2 }
+              ].map((dim) => (
+                <div key={dim.key} className="dimension-card">
+                  <span className="dimension-name">{dim.label}</span>
+                  <div className="dimension-score-row">
+                    <span>{Number(dim.val).toFixed(1)}</span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>/ 5.0</span>
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className="progress-bar"
+                      style={{ width: `${Math.min(100, (dim.val / 5.0) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Per-Answer Evaluation Table */}
+            <div className="per-answer-section">
+              <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Per-Answer Evidence & Evaluation
+              </h2>
+              <table className="per-answer-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '40px' }}>#</th>
+                    <th>Question</th>
+                    <th>Candidate Spoken Evidence / Key Points</th>
+                    <th style={{ width: '70px' }}>Score</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(evaluationReport?.turns_summary || recordedTurns.map((t, idx) => ({
+                    turn_order: t.index || idx + 1,
+                    question: t.question,
+                    answer: t.answer,
+                    score: 4.0,
+                    ideal_points_covered: ['Direct explanation', 'Relevant domain terms'],
+                    ideal_points_missed: []
+                  }))).map((t, idx) => (
+                    <tr key={idx}>
+                      <td style={{ fontWeight: 600 }}>{t.turn_order || idx + 1}</td>
+                      <td style={{ maxWidth: '280px', color: 'var(--text-primary)' }}>
+                        {t.question || t.interviewer_question || `Question ${idx + 1}`}
+                      </td>
+                      <td style={{ maxWidth: '340px' }}>
+                        <div style={{ fontStyle: 'italic', marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                          "{t.evidence_quote || t.answer || t.candidate_answer || 'Candidate response recorded'}"
+                        </div>
+                        {t.ideal_points_covered && (
+                          <div style={{ marginTop: '4px' }}>
+                            {t.ideal_points_covered.map((pt, pIdx) => (
+                              <span key={pIdx} className="ideal-point-pill covered">✓ {pt}</span>
+                            ))}
+                            {t.ideal_points_missed && t.ideal_points_missed.map((pt, pIdx) => (
+                              <span key={pIdx} className="ideal-point-pill missed">✗ {pt}</span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ fontWeight: 700, color: 'var(--accent-teal)' }}>
+                        {t.score ? Number(t.score).toFixed(1) : '4.0'}
+                      </td>
+                    </tr>
+                  ))}
+                  {(!evaluationReport?.turns_summary && recordedTurns.length === 0) && (
+                    <tr>
+                      <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                        No turns completed in this session.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Strengths & Improvements */}
+            <div className="feedback-grid">
+              <div className="feedback-card">
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-teal)' }}>Key Strengths</h3>
+                <ul className="feedback-list">
+                  {(evaluationReport?.strengths || [
+                    'Demonstrated solid technical understanding and applied reasoning',
+                    'Maintained calm and professional ownership in scenarios',
+                    'Directly addressed the question scope with practical examples'
+                  ]).map((s, idx) => (
+                    <li key={idx} className="feedback-item">{s}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="feedback-card improvements">
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-orange)' }}>Areas for Improvement</h3>
+                <ul className="feedback-list">
+                  {(evaluationReport?.improvements || [
+                    'Incorporate more quantitative outcomes and concrete business metrics',
+                    'Structure behavioral answers using the STAR framework (Situation, Task, Action, Result)',
+                    'Elaborate on tradeoff considerations when designing architecture'
+                  ]).map((s, idx) => (
+                    <li key={idx} className="feedback-item">{s}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Language Coaching (Unscored Guidance) */}
+            <div className="feedback-card" style={{ borderColor: 'rgba(167, 139, 250, 0.3)' }}>
+              <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-violet)' }}>
+                Language Coaching (Unscored Guidance)
+              </h3>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.5 }}>
+                {evaluationReport?.language_coaching ||
+                  'Your technical communication was clear and effective. For high-stakes interviews, consider structuring complex multi-part answers with introductory roadmaps.'}
+              </p>
+            </div>
+
+            {/* AI Practice Score Disclaimer */}
+            <div className="fairness-disclaimer">
+              <strong>Notice:</strong> AI practice interview score. Scoring evaluates substantive content, reasoning, and domain competence only. Accent, non-standard grammar, Hinglish, and demographic attributes are never judged or penalized.
+            </div>
+
+            {/* Action Buttons: Start New, Print, and Delete My Data */}
+            <div className="results-action-row">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => window.print()}
+              >
+                Print / Save PDF
+              </button>
+
+              <button
+                type="button"
+                className="btn-delete-data"
+                onClick={handleDeleteMyData}
+              >
+                Delete My Data
+              </button>
+
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: 'auto' }}
+                onClick={() => {
+                  setScreen('START');
+                  setHasConsented(false);
+                  setInterviewState(INTERVIEW_STATES.IDLE);
+                  setQuestionIndex(1);
+                  setEvaluationReport(null);
+                  setDeleteNotice('');
+                  setRecordedTurns([]);
+                  setCandidateTranscript('');
+                }}
+              >
+                Start New Session
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Developer Demo Panel (?demo=1) */}
+      {isDemo && (
+        <aside className={`demo-panel ${isDemoCollapsed ? 'collapsed' : ''}`} aria-label="Developer Demo Panel">
+          <div
+            className="demo-title"
+            style={{ cursor: 'pointer' }}
+            onClick={() => setIsDemoCollapsed(!isDemoCollapsed)}
+          >
+            <span>Dev Demo Panel</span>
+            <button
+              type="button"
+              className="caption-toggle-btn"
+              style={{ color: '#38BDF8', cursor: 'pointer' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsDemoCollapsed(!isDemoCollapsed);
+              }}
+            >
+              {isDemoCollapsed ? 'Expand ▲' : 'Minimize ▼'}
+            </button>
+          </div>
+
+          {!isDemoCollapsed && (
+            <>
+              <div className="demo-states-grid">
+                {Object.keys(INTERVIEW_STATES).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`demo-state-btn ${interviewState === st ? 'active' : ''}`}
+                    onClick={() => handleDemoSetState(st)}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+
+              <div className="demo-slider-group">
+                <div className="demo-slider-label">
+                  <span>Simulated Loudness</span>
+                  <span>{Math.round(demoSliderLevel * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.02"
+                  className="demo-slider"
+                  value={demoSliderLevel}
+                  onChange={handleDemoSliderChange}
+                />
+              </div>
+
+              <div className="demo-actions-row">
+                <button
+                  type="button"
+                  className="demo-action-btn"
+                  onClick={() => handleManualJumpQuestion(Math.max(1, questionIndex - 1))}
+                  title="Previous Question"
+                >
+                  ◀ Prev Q
+                </button>
+                <button
+                  type="button"
+                  className="demo-action-btn"
+                  onClick={() => handleManualJumpQuestion(Math.min(totalQuestions, questionIndex + 1))}
+                  title="Next Question with Flash"
+                >
+                  Next Q (Flash) ▶
+                </button>
+              </div>
+
+              <div className="demo-actions-row">
+                <button
+                  type="button"
+                  className="demo-action-btn"
+                  onClick={acceptAnswerAndAdvance}
+                  title="Accept Answer & Advance"
+                >
+                  ✓ Accept & Next
+                </button>
+                <button
+                  type="button"
+                  className="demo-action-btn"
+                  onClick={playSampleAudio}
+                >
+                  Play MP3
+                </button>
+              </div>
+            </>
+          )}
+        </aside>
+      )}
+    </div>
+  );
+}

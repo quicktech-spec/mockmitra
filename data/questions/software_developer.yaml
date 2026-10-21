@@ -1,0 +1,36 @@
+role: "Software Developer"
+description: "Interview question bank for Software Developer / Engineering roles across multiple seniority levels."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your technical interview! To begin, please introduce yourself and tell me about your primary programming languages and academic projects."
+    main_questions:
+      - "Can you explain the core concepts of Object-Oriented Programming and how you've applied them in a recent project?"
+      - "What is the difference between a process and a thread, and when would you use multithreading?"
+      - "Walk me through how a web browser resolves an address and displays a page when you type a URL."
+      - "Tell me about a challenging bug you encountered in your code and how you methodically debugged it."
+      - "How do you explain the difference between a relational SQL database and a NoSQL database to someone non-technical?"
+      - "Describe a team project you worked on. How did you resolve differences in opinion regarding technical implementation?"
+    closing: "Thank you for answering all the technical questions today. That concludes our interview session. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities."
+    main_questions:
+      - "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?"
+      - "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?"
+      - "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?"
+      - "How do you handle ambiguous or rapidly changing requirements from product stakeholders during an active sprint?"
+      - "Walk me through how you conduct code reviews and what specific code quality or architectural patterns you look for."
+      - "Can you discuss the architectural tradeoffs between microservices and a well-structured modular monolith in your experience?"
+    closing: "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your experience in leading engineering initiatives, architectural design, and system scalability."
+    main_questions:
+      - "How do you approach designing distributed systems for high availability, fault tolerance, and eventual consistency?"
+      - "Tell me about a major architectural migration you spearheaded. How did you minimize downtime and manage technical debt?"
+      - "How do you establish engineering standards, test automation rigor, and CI/CD pipelines across cross-functional teams?"
+      - "Describe a scenario where you had to make a tough architectural tradeoff under tight business constraints."
+      - "How do you mentor and elevate mid-level engineers while aligning technical roadmaps with executive business objectives?"
+      - "What is your philosophy on observability, distributed tracing, and capacity planning for mission-critical services?"
+    closing: "Thank you for the deep technical conversation. That completes our senior engineering interview. Best of luck!"

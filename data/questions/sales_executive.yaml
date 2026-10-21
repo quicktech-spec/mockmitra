@@ -1,0 +1,36 @@
+role: "Sales Executive"
+description: "Interview question bank for Sales Executive roles across multiple seniority levels."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your interview. To start, please introduce yourself and tell me what draws you to a career in sales."
+    main_questions:
+      - "What approach would you take to pitch our product or service to a potential client who has never heard of us?"
+      - "How do you handle rejection when a prospective customer says 'No' immediately after your initial greeting?"
+      - "Can you describe a situation where you had to persuade someone to agree with your point of view?"
+      - "How do you prioritize your daily tasks when you have multiple leads to follow up on simultaneously?"
+      - "Tell me about a time you worked towards achieving a challenging target, academic or personal."
+      - "If a customer asks about a product feature that we do not currently support, how would you respond?"
+    closing: "Thank you for answering all the questions. That concludes our interview session today. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Hello! Welcome to the interview. Could you briefly summarize your sales background and the typical deal sizes you've managed?"
+    main_questions:
+      - "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?"
+      - "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?"
+      - "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing."
+      - "How do you manage your pipeline to ensure you consistently meet or exceed your monthly quotas?"
+      - "Share an example where you successfully negotiated terms and closed a deal without giving steep discounts."
+      - "When a high-value lead goes completely cold after a demo, what specific steps do you take to re-engage them?"
+    closing: "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please give an overview of your enterprise sales experience, quota attainment, and the industries you've serviced."
+    main_questions:
+      - "How do you approach multi-stakeholder enterprise sales cycles where procurement, IT, and executive sponsors have conflicting priorities?"
+      - "Tell me about the largest or most complex deal you led. What was your strategy from discovery to contracting?"
+      - "How do you mentor junior account executives and establish predictable forecasting across a territory?"
+      - "Describe a scenario where a major client threatened to churn due to service disruption. How did you turn the situation around?"
+      - "What methodologies (e.g. MEDDPICC, Challenger) do you actively use to qualify enterprise opportunities early?"
+      - "How do you align sales strategy with product and marketing teams to expand market share in competitive segments?"
+    closing: "Thank you for sharing your enterprise sales insights. That brings us to the end of our interview. Best of luck!"

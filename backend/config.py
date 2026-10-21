@@ -1,0 +1,144 @@
+import os
+import yaml
+from typing import Optional, Dict
+from pydantic import BaseModel, Field
+from dotenv import dotenv_values, load_dotenv
+
+class Settings(BaseModel):
+    groq_api_key: str = Field(..., description="Groq Cloud API Key")
+    gemini_api_key: str = Field(default="", description="Google Gemini API Key")
+    live_chat_model: str = Field(default="qwen/qwen3.8-27b", description="Primary conversational chat model")
+    fallback_chat_model: str = Field(default="openai/gpt-oss-20b", description="Secondary Groq chat fallback")
+    gemini_fallback_model: str = Field(default="gemini-3.8-flash", description="Gemini fallback chat model")
+    per_answer_model: str = Field(default="qwen/qwen3.8-27b", description="Fast per-answer scoring model")
+    evaluation_model: str = Field(default="openai/gpt-oss-120b", description="Evaluation and scoring model")
+    planner_model: str = Field(default="qwen/qwen3.8-27b", description="Plan generation model")
+    stt_model: str = Field(default="whisper-large-v3-turbo", description="Speech-to-text model")
+    tts_voice_en: str = Field(default="en-IN-NeerjaNeural", description="English TTS voice")
+    tts_voice_hi: str = Field(default="hi-IN-SwaraNeural", description="Hindi/Hinglish TTS voice")
+    gemini_timeout_s: float = Field(default=10.0, description="Gemini call timeout in seconds")
+    t_low: float = Field(default=50.0, description="Decision engine low threshold")
+    t_high: float = Field(default=72.0, description="Decision engine high threshold")
+    vad_backend: str = Field(default="silero_onnx", description="VAD engine: silero_onnx or webrtcvad")
+    vad_silence_after_speech_s: float = Field(default=1.5, description="Silence after speech to trigger end-of-speech")
+    vad_min_speech_duration_s: float = Field(default=0.3, description="Minimum speech duration to count as an utterance")
+    vad_max_answer_duration_s: float = Field(default=120.0, description="Maximum recording duration before hard stop")
+    vad_speech_threshold: float = Field(default=0.5, description="Silero speech probability threshold")
+    max_role_length: int = Field(default=100, description="Max allowed characters for target role")
+    max_jd_length: int = Field(default=5000, description="Max allowed characters for job description")
+    max_candidate_answer_chars: int = Field(default=2500, description="Max allowed characters for candidate answer")
+    max_audio_duration_seconds: float = Field(default=120.0, description="Max audio recording duration in seconds")
+    daily_cost_cap_usd: float = Field(default=5.0, description="Max daily spend limit across all models in USD")
+    groq_timeout_s: float = Field(default=12.0, description="Groq API timeout in seconds")
+    edge_tts_timeout_s: float = Field(default=10.0, description="Edge-TTS timeout in seconds")
+    weights: Dict[str, float] = Field(
+        default_factory=lambda: {
+            "relevance": 0.30,
+            "depth_and_evidence": 0.30,
+            "structure_and_clarity": 0.20,
+            "professionalism": 0.20
+        },
+        description="Scoring dimension weights"
+    )
+
+    @property
+    def scoring_weights(self) -> Dict[str, float]:
+        return self.weights
+
+    @scoring_weights.setter
+    def scoring_weights(self, val: Dict[str, float]):
+        self.weights = val
+
+def load_settings(env_path: Optional[str] = None) -> Settings:
+    """
+    Loads configuration settings.
+    Non-secret settings and thresholds are loaded from config.yaml.
+    Secrets (API keys) are loaded strictly from .env per AGENTS.md rule 10.
+    """
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    config_yaml_path = os.path.join(base_dir, "config.yaml")
+
+    yaml_data = {}
+    if os.path.exists(config_yaml_path):
+        try:
+            with open(config_yaml_path, "r", encoding="utf-8") as f:
+                yaml_data = yaml.safe_load(f) or {}
+        except Exception as e:
+            yaml_data = {}
+
+    models_cfg = yaml_data.get("models", {})
+    thresholds_cfg = yaml_data.get("thresholds", {})
+    vad_cfg = yaml_data.get("vad", {})
+    limits_cfg = yaml_data.get("limits", {})
+    weights_cfg = yaml_data.get("scoring_weights", {
+        "relevance": 0.30,
+        "depth_and_evidence": 0.30,
+        "structure_and_clarity": 0.20,
+        "professionalism": 0.20
+    })
+
+    if env_path:
+        env_dict = dotenv_values(env_path)
+        groq_key = (env_dict.get("GROQ_API_KEY") or "").strip()
+        gemini_key = (env_dict.get("GEMINI_API_KEY") or "").strip()
+        live_chat = (env_dict.get("LIVE_CHAT_MODEL") or models_cfg.get("live_chat_model") or "qwen/qwen3.8-27b").strip()
+        fallback_chat = (env_dict.get("FALLBACK_CHAT_MODEL") or models_cfg.get("fallback_chat_model") or "openai/gpt-oss-20b").strip()
+        gemini_fallback = (env_dict.get("GEMINI_FALLBACK_MODEL") or models_cfg.get("gemini_fallback_model") or "gemini-3.8-flash").strip()
+        per_answer = (env_dict.get("PER_ANSWER_MODEL") or models_cfg.get("per_answer_model") or "qwen/qwen3.8-27b").strip()
+        eval_model = (env_dict.get("EVALUATION_MODEL") or models_cfg.get("evaluation_model") or "openai/gpt-oss-120b").strip()
+        planner_model = (env_dict.get("PLANNER_MODEL") or models_cfg.get("planner_model") or "qwen/qwen3.8-27b").strip()
+        stt = (env_dict.get("STT_MODEL") or models_cfg.get("stt_model") or "whisper-large-v3-turbo").strip()
+        tts_en = (env_dict.get("TTS_VOICE_EN") or models_cfg.get("tts_voice_en") or "en-IN-NeerjaNeural").strip()
+        tts_hi = (env_dict.get("TTS_VOICE_HI") or models_cfg.get("tts_voice_hi") or "hi-IN-SwaraNeural").strip()
+        gemini_timeout = float(env_dict.get("GEMINI_TIMEOUT_S") or models_cfg.get("gemini_timeout_s") or 3.0)
+    else:
+        default_env = os.path.join(base_dir, ".env")
+        load_dotenv(default_env, override=False)
+        groq_key = os.getenv("GROQ_API_KEY", "").strip()
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        live_chat = os.getenv("LIVE_CHAT_MODEL", models_cfg.get("live_chat_model") or "qwen/qwen3.8-27b").strip()
+        fallback_chat = os.getenv("FALLBACK_CHAT_MODEL", models_cfg.get("fallback_chat_model") or "openai/gpt-oss-20b").strip()
+        gemini_fallback = os.getenv("GEMINI_FALLBACK_MODEL", models_cfg.get("gemini_fallback_model") or "gemini-3.8-flash").strip()
+        per_answer = os.getenv("PER_ANSWER_MODEL", models_cfg.get("per_answer_model") or "qwen/qwen3.8-27b").strip()
+        eval_model = os.getenv("EVALUATION_MODEL", models_cfg.get("evaluation_model") or "openai/gpt-oss-120b").strip()
+        planner_model = os.getenv("PLANNER_MODEL", models_cfg.get("planner_model") or "qwen/qwen3.8-27b").strip()
+        stt = os.getenv("STT_MODEL", models_cfg.get("stt_model") or "whisper-large-v3-turbo").strip()
+        tts_en = os.getenv("TTS_VOICE_EN", models_cfg.get("tts_voice_en") or "en-IN-NeerjaNeural").strip()
+        tts_hi = os.getenv("TTS_VOICE_HI", models_cfg.get("tts_voice_hi") or "hi-IN-SwaraNeural").strip()
+        gemini_timeout = float(os.getenv("GEMINI_TIMEOUT_S", str(models_cfg.get("gemini_timeout_s") or 3.0)).strip())
+
+    if not groq_key:
+        raise ValueError("GROQ_API_KEY is missing or empty. Please set it in your .env file.")
+
+    t_low = float(thresholds_cfg.get("t_low", 50.0))
+    t_high = float(thresholds_cfg.get("t_high", 72.0))
+
+    return Settings(
+        groq_api_key=groq_key,
+        gemini_api_key=gemini_key,
+        live_chat_model=live_chat,
+        fallback_chat_model=fallback_chat,
+        gemini_fallback_model=gemini_fallback,
+        per_answer_model=per_answer,
+        evaluation_model=eval_model,
+        planner_model=planner_model,
+        stt_model=stt,
+        tts_voice_en=tts_en,
+        tts_voice_hi=tts_hi,
+        gemini_timeout_s=gemini_timeout,
+        t_low=t_low,
+        t_high=t_high,
+        vad_backend=str(vad_cfg.get("backend", "silero_onnx")),
+        vad_silence_after_speech_s=float(vad_cfg.get("silence_after_speech_s", 1.5)),
+        vad_min_speech_duration_s=float(vad_cfg.get("min_speech_duration_s", 0.3)),
+        vad_max_answer_duration_s=float(vad_cfg.get("max_answer_duration_s", 120.0)),
+        vad_speech_threshold=float(vad_cfg.get("speech_threshold", 0.5)),
+        max_role_length=int(limits_cfg.get("max_role_length", 100)),
+        max_jd_length=int(limits_cfg.get("max_jd_length", 5000)),
+        max_candidate_answer_chars=int(limits_cfg.get("max_candidate_answer_chars", 2500)),
+        max_audio_duration_seconds=float(limits_cfg.get("max_audio_duration_seconds", 120.0)),
+        daily_cost_cap_usd=float(limits_cfg.get("daily_cost_cap_usd", 5.0)),
+        groq_timeout_s=float(limits_cfg.get("groq_timeout_s", 12.0)),
+        edge_tts_timeout_s=float(limits_cfg.get("edge_tts_timeout_s", 10.0)),
+        weights=weights_cfg,
+    )

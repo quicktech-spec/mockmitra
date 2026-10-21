@@ -1,0 +1,54 @@
+# config.yaml: Central application configuration, models, weights, and thresholds
+# Secrets (API keys) live ONLY in .env per AGENTS.md rule 10.
+
+models:
+  live_chat_model: "qwen/qwen3.8-27b"
+  fallback_chat_model: "openai/gpt-oss-20b"
+  gemini_fallback_model: "gemini-3.5-flash-lite"
+  per_answer_model: "gemini-3.5-flash-lite"
+  evaluation_model: "openai/gpt-oss-120b"
+  planner_model: "qwen/qwen3.8-27b"
+  stt_model: "whisper-large-v3-turbo"
+  tts_voice_en: "en-IN-NeerjaNeural"
+  tts_voice_hi: "hi-IN-SwaraNeural"
+  gemini_timeout_s: 10.0
+
+scoring_weights:
+  relevance: 0.30
+  depth_and_evidence: 0.30
+  structure_and_clarity: 0.20
+  professionalism: 0.20
+
+thresholds:
+  t_low: 50.0
+  t_high: 72.0
+
+vad:
+  backend: "silero_onnx"
+  silence_after_speech_s: 1.5
+  min_speech_duration_s: 0.3
+  max_answer_duration_s: 120.0
+  sample_rate: 16000
+  speech_threshold: 0.5
+
+duration_questions:
+  "5 minutes":
+    min: 4
+    max: 5
+  "10 minutes":
+    min: 6
+    max: 8
+  "15 minutes":
+    min: 9
+    max: 12
+
+limits:
+  max_role_length: 100
+  max_jd_length: 5000
+  max_candidate_answer_chars: 2500
+  max_audio_duration_seconds: 120.0
+  daily_cost_cap_usd: 5.0
+  groq_timeout_s: 12.0
+  gemini_timeout_s: 10.0
+  edge_tts_timeout_s: 10.0
+

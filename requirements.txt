@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+websockets
+sqlalchemy
+pydantic
+python-dotenv
+pyyaml
+httpx
+numpy
+soundfile
+sounddevice
+pytest
+groq
+google-genai
+faster-whisper
+av==13.1.0
+edge-tts
