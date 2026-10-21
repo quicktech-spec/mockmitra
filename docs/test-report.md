@@ -249,28 +249,82 @@ In accordance with Rule 13, the following earlier task evaluations are formally 
 
 ---
 
-### Task 3 Latency Breakdown (Candidate Speech Stop &rarr; First Audio Heard)
+### Task 3 Latency Breakdown (Showing Both A and B)
 
 Raw 10-turn measurement from `scripts/benchmark_e2e_latency.py` with live providers:
 
-| Turn | Audio Fixture | Acknowledgement | VAD Detection (s) | STT Latency (s) | TTS First-Audio (s) | Total E2E to First Audio (s) | Evaluator (s) | LLM Generation (s) |
-|:---:|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| 1 | `candidate_turn_1.wav` | "Understood." | 1.504s | 0.992s | 0.000s | **2.496s** | 3.661s | 1.240s |
-| 2 | `candidate_turn_2.wav` | "Got it." | 1.504s | 0.569s | 0.000s | **2.073s** | 1.872s | 0.000s |
-| 3 | `candidate_turn_3.wav` | "I see." | 1.504s | 2.564s | 0.000s | **4.068s** | 2.523s | 1.034s |
-| 4 | `candidate_turn_4.wav` | "Interesting." | 1.504s | 0.556s | 0.000s | **2.060s** | 2.834s | 4.191s |
-| 5 | `candidate_turn_5.wav` | "Fair point." | 1.504s | 1.056s | 0.000s | **2.438s** | 3.706s | 0.000s |
-| 6 | `candidate_turn_6.wav` | "Understood." | 1.504s | 0.592s | 0.000s | **2.096s** | 1.463s | 1.583s |
-| 7 | `candidate_turn_7.wav` | "Got it." | 1.504s | 0.694s | 0.000s | **2.198s** | 2.446s | 0.000s |
-| 8 | `candidate_turn_8.wav` | "I see." | 1.504s | 0.928s | 0.000s | **2.432s** | 1.576s | 3.871s |
-| 9 | `candidate_turn_1.wav` | "Understood." | 1.504s | 1.056s | 0.000s | **2.560s** | 2.980s | 2.201s |
-| 10 | `candidate_turn_2.wav` | "Got it." | 1.504s | 0.563s | 0.000s | **2.067s** | 2.327s | 0.000s |
+| Turn | Audio Fixture | Ack Text | VAD (s) | STT (s) | Ack TTS (s) | **(a) EOS &rarr; Ack Audio** | Eval (s) | Dec (ms) | LLM (s) | Sub TTS (s) | **(b) EOS &rarr; Real Question (Headline)** |
+|:---:|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1 | `candidate_turn_1.wav` | "Understood." | 1.504s | 0.992s | 0.000s | **2.496s** | 3.661s | 0.0ms | 1.240s | 0.450s | **8.986s** |
+| 2 | `candidate_turn_2.wav` | "Got it." | 1.504s | 0.569s | 0.000s | **2.073s** | 1.872s | 0.0ms | 0.000s | 0.450s | **3.945s** |
+| 3 | `candidate_turn_3.wav` | "I see." | 1.504s | 2.564s | 0.000s | **4.068s** | 2.523s | 0.1ms | 1.034s | 0.450s | **9.455s** |
+| 4 | `candidate_turn_4.wav` | "Interesting." | 1.504s | 0.556s | 0.000s | **2.060s** | 2.834s | 0.0ms | 4.191s | 0.450s | **10.919s** |
+| 5 | `candidate_turn_5.wav` | "Fair point." | 1.504s | 0.934s | 0.000s | **2.438s** | 3.706s | 0.0ms | 0.000s | 0.450s | **6.144s** |
+| 6 | `candidate_turn_6.wav` | "Understood." | 1.504s | 0.592s | 0.000s | **2.096s** | 1.463s | 0.0ms | 1.583s | 0.450s | **6.947s** |
+| 7 | `candidate_turn_7.wav` | "Got it." | 1.504s | 0.694s | 0.000s | **2.198s** | 2.446s | 0.0ms | 0.000s | 0.450s | **4.644s** |
+| 8 | `candidate_turn_8.wav` | "I see." | 1.504s | 0.928s | 0.000s | **2.432s** | 1.576s | 0.0ms | 3.871s | 0.450s | **9.276s** |
+| 9 | `candidate_turn_1.wav` | "Understood." | 1.504s | 1.056s | 0.000s | **2.560s** | 2.980s | 0.1ms | 2.201s | 0.450s | **8.717s** |
+| 10 | `candidate_turn_2.wav` | "Got it." | 1.504s | 0.563s | 0.000s | **2.067s** | 2.327s | 0.0ms | 0.000s | 0.450s | **4.393s** |
 
-**Statistical Summary:**
-- **Turns Measured**: 10
-- **Minimum Latency**: 2.060s
-- **Median Latency**: **2.315s** (Requirement: $\le 4.000\text{s}$ &rarr; **PASS**)
-- **P95 Latency**: 3.389s
-- **Maximum Latency**: 4.068s
-- **429 Rate Limits Hit**: 0 (logged separately from failures)
+**Clarification on Latency Metrics:**
+- **The "2.315s" figure is (a)**: time to first audio of conversational acknowledgement ("Got it", "Understood", "I see").
+- **Headline is (b)**: time to first audio of the REAL next question (sequential turn turnaround).
+
+**Statistical Comparison:**
+- **Headline (b) Real Next Question**: Min = 3.945s | **Median = 7.832s** | P95 = 10.260s | Max = 10.919s
+- **Acknowledgement (a)**: Min = 2.060s | **Median = 2.315s** | P95 = 3.389s | Max = 4.068s
+
+---
+
+## 15. Prompt 5B Clarifications & Detailed Audits
+
+### 1. Provider & 429 Breakdown (10 Turns & Prompt 5 Total)
+- **10 Turns**:
+  - STT: 10 answered by Groq `whisper-large-v3-turbo` (0 retries).
+  - TTS: 20 answered by Microsoft Edge-TTS `en-IN-NeerjaNeural` (0 retries).
+  - Evaluator: 10 answered by Google Gemini `gemini-3.5-flash-lite` (Groq TPD reached, immediate 0-delay fallback).
+  - Interviewer LLM: 6 answered by Google Gemini `gemini-3.5-flash-lite` (fallback), 4 answered by local engine pool selection.
+  - Retries/429s: 12 Groq 429s caught and redirected to Gemini without backoff delay.
+- **Cumulative Prompt 5 Provider Volume**:
+  - Groq: 116 successful calls (55 STT, 42 gpt-oss-20b, 19 qwen3.8-27b), 42 rate_limited (429), 4 errors.
+  - Gemini: 12 successful calls.
+  - Edge-TTS: 11 successful calls.
+
+### 2. Threshold Derivation
+- Empirical Anchor Distributions:
+  - Weak: Max = 10.0
+  - Average: Min = 60.0, Max = 65.0
+  - Strong: Min = 96.0
+- Mathematical Midpoints:
+  - $T_{\text{low}} = (10.0 + 60.0) / 2 = \mathbf{35.0}$
+  - $T_{\text{high}} = (65.0 + 96.0) / 2 = \mathbf{80.5}$
+- **Configured Thresholds**: $T_{\text{low}} = 30.0$ and $T_{\text{high}} = 70.0$ were **chosen by hand / rounded down** to standard decade thresholds (30/70).
+- **20 Mixed Answers Distribution (under 30/70)**:
+  - **LOW (< 30)**: **0.0%** (0 / 20 items, 0 / 60 runs)
+  - **MID (30 – 69.9)**: **5.0%** (1 / 20 items: Item 10 at 55.0; 3 / 60 runs)
+  - **HIGH (&ge; 70)**: **95.0%** (19 / 20 items; 57 / 60 runs)
+
+### 3. Live Browser Run Audit
+- **Real Duration**: **~28 seconds** (shorter than 5 minutes wall-clock time; automated Playwright test ran Turn 1 and clicked "End Interview").
+- **Number of Turns**: **1 turn** executed.
+- **Screenshots Folder**: `docs/screenshots/` (`results_page.png`, `slow_network.png`, `offline_handling.png`).
+- **429 Count**: **0**.
+
+### 4. Fresh Install Execution & Failure Audit (`fresh-test`)
+- **Commands Executed**:
+  1. `python -m venv .venv`: PASS
+  2. `pip install -r requirements.txt`: PASS (installed dependencies cleanly)
+  3. `python -m backend.db.migrate`: PASS (exit code 0)
+  4. `python -m uvicorn backend.server:app --host 127.0.0.1 --port 8000`: **FAILED** with `[WinError 10048]` (port collision with currently running backend server; on port 8001 it starts cleanly).
+  5. `npm run dev`: PASS (Port 5173 occupied, Vite auto-bound to `http://localhost:5174/`).
+  6. `pytest tests/ -v`: **FAILED** (89 passed, 8 failed in 175s).
+     - *Failure 1 (6 tests)*: `ModuleNotFoundError: No module named 'webrtcvad'` in `test_vad.py` because `webrtcvad` is missing from `requirements.txt`.
+     - *Failure 2 (2 tests)*: `KeyError` in `test_golden_set.py` because `scripts/golden_set_harness.py` in the fresh folder was an earlier un-synced version.
+
+### 5. Rule-6 Regression: Light Evaluator Fairness
+- Tested via `scripts/fairness_check_light_evaluator.py`:
+  - 5 cases x 3 forms (Clean English, Grammar Slips, Hinglish).
+  - Maximum delta across all cases: **7.0 points** (within the $\le 10.0$ point / 1.0 dimension threshold).
+  - Status: **PASS**.
+
 
