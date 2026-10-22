@@ -1,6 +1,7 @@
 import os
 import subprocess
 import json
+import uuid
 import pytest
 from backend.db.database import SessionLocal, init_db
 from backend.db.models import CallLog
@@ -11,7 +12,7 @@ init_db()
 
 def test_log_call_and_usage_report_totals_match():
     """Verifies that call logger persists telemetry and totals from usage_report match the database exactly."""
-    org_test = "test_usage_org_xyz"
+    org_test = f"test_usage_org_{uuid.uuid4().hex[:8]}"
 
     # Insert 3 simulated calls of different types
     log_call(

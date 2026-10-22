@@ -125,11 +125,16 @@ Synthesized speech audio chunks streamed sentence-by-sentence.
 ```json
 {
   "type": "tts_audio_chunk",
-  "audio_base64": "<base64_mp3_chunk>",
+  "turn_id": 1,
+  "question_id": "q_1",
+  "voice": "af_heart",
+  "audio_base64": "<base64_audio_chunk>",
   "sentence_idx": 0,
+  "sentence_text": "Welcome to your interview today.",
   "is_last": false
 }
 ```
+*Note on Audio Formats:* `audio_base64` carries standard 24 kHz 16-bit mono PCM WAV (when generated via Kokoro-ONNX local synthesis) or MP3 (when using cloud Edge-TTS fallback). Both formats are natively decoded by the browser client via Web Audio API `AudioContext.decodeAudioData(arrayBuffer)` with sub-millisecond decode latency and zero transcoding overhead.
 
 ### 3.6 `report_ready`
 Notifies client that final evaluation and markdown report have been compiled.

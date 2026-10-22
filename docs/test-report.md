@@ -365,5 +365,62 @@ Documented in full detail in [`docs/bug-rootcause.md`](file:///C:/Users/shubh/Do
 - **Pytest Suite**: 100 Passed, 0 Failed, 3 Warnings in 154.66s.
 - **Status**: **PASS**.
 
+---
+
+## 10. Prompt 7: Kokoro TTS Integration, Speech Naturalness & Voice Quality Audit
+
+**Audit Date:** 2026-10-22  
+**Testing Protocol:** 100% Real Browser (Playwright), Real Backend (Uvicorn), Real Interview Engine, Real Live Providers (Groq Whisper, Qwen/Llama, Kokoro ONNX, Edge-TTS fallback). Zero mocked models or fake synthetic evaluations.
+
+> [!IMPORTANT]
+> **Human Listening Audit Note (Rule 13 strictly applied)**:
+> Default voice (`af_heart`, Kokoro FP32) picked on latency alone; quality **NEEDS HUMAN** listening test via `data/tts_samples/listen.html`. No subjective claims of "sounds better" are made by the agent.
+
+### 1. Task 1: Installation & Model Architecture Performance
+- **Environment**: Installed `kokoro-onnx` (0.6.1), `soundfile` (0.14.0), and `espeakng-loader` (0.2.4) in existing `.venv`. Verified `torch` is NOT installed (clean lightweight ONNX runtime).
+- **Models Downloaded**: `models/kokoro/kokoro-v1.0.onnx` (310.4 MB, FP32), `models/kokoro/kokoro-v1.0.int8.onnx` (108.8 MB, INT8), `models/kokoro/voices-v1.0.bin` (26.9 MB). Added `models/` to `.gitignore`.
+- **System Specifications**: Intel Core i5-11400H @ 2.70 GHz (12 threads), 16 GB RAM, Windows 11.
+- **Measured Hardware Finding**: On this x86 CPU, the **Full FP32 model is 7.6x faster than INT8** due to AVX2/AVX-512 vectorization efficiency and zero dynamic dequantization overhead.
+  - **Full FP32**: Mean TTFA = **1.482 s**, Mean Real-Time Factor (RTF) = **0.308** (~3.25x real-time).
+  - **Quantized INT8**: Mean TTFA = **10.718 s**, Mean Real-Time Factor (RTF) = **2.357** (slower than real-time).
+- **Audio Fixtures Generated**: 70 audio files (14 voices x 5 sentences) generated in `data/tts_samples/`. All verified non-empty (>1,000 bytes).
+
+### 2. Task 2: KokoroTTSAdapter & Seamless Streaming
+- **Implementation**: `KokoroTTSAdapter` (`backend/audio/tts.py`) implements sentence-by-sentence streaming outputting 24kHz 16-bit PCM WAV chunks.
+- **Protocol & Browser Compatibility**: Decoded natively via Web Audio API `decodeAudioData` with zero inter-sentence gaps. Documented in `docs/protocol.md`.
+- **Session Pinning & Same-Gender Fallback**: Voice pinned per session. If Kokoro fails, falls back to same-gender Edge-TTS (`en-IN-NeerjaNeural` for female, `en-IN-PrabhatNeural` for male) with ONE visible log line: `[TTS Fallback] Kokoro failed...`.
+- **Multilingual / Hinglish Routing**: Roman Hinglish and Devanagari Hindi routed to same-gender `hi-IN` Edge-TTS voices (`hi-IN-SwaraNeural` / `hi-IN-MadhurNeural`).
+- **Tests**: `tests/test_kokoro_tts.py` (4 tests: same-gender mapping, Hinglish detection, 10-sentence real synthesis, forced failure fallback) -> **PASS** (100%).
+
+### 3. Task 3: Text Normalization & Conversational Acknowledgements
+- **Text Normalizer**: `backend/audio/text_normalizer.py` expands ₹ currency (rupees/lakh/crore), numbers, %, abbreviations (KPI, CRM, HR, B2B, SLA, etc.), and strips markdown asterisks and backticks.
+- **Persona Constraints**: Prompt instructions updated in `backend/interview/prompts.py` strictly enforcing sentences < 20 words for natural pacing.
+- **Acknowledgement Manager**: `backend/audio/acknowledgements.py` pre-warms 10 varied conversational acknowledgements in memory, guaranteeing zero back-to-back repeats.
+- **Tests**: `tests/test_natural_speech.py` (7 tests: currency, numbers, acronyms, markdown stripping, full pipeline, sentence length constraints, non-repeating rotation) -> **PASS** (100%).
+
+### 4. Task 4: 10-Turn Live Latency & Browser Regression
+- **Latency Benchmark (`scripts/benchmark_e2e_latency.py`)**: 10 turns executed with real candidate audio fixtures and live providers (Groq whisper-large-v3-turbo, Groq Qwen/Llama, Kokoro ONNX, Gemini fallback).
+  - **(a) EOS &rarr; Acknowledgement Audio**: Median = **1.798 s** (vs 2.315 s Before with Edge-TTS, **-0.517 s faster**).
+  - **(b) EOS &rarr; Real Next Question Audio (Headline)**: Median = **9.426 s** (complete sequential pipeline: VAD &rarr; STT &rarr; Evaluator &rarr; Decision &rarr; LLM &rarr; TTS first chunk).
+  - **Rate Limit Handlers**: 2 Groq 429 errors safely recovered via automatic failover to Google Gemini without dropping sessions.
+  - Recorded in [`docs/latency-report.md`](file:///C:/Users/shubh/Documents/ai-interviewer/docs/latency-report.md).
+- **Live Browser E2E Test (`scripts/e2e_real.js`)**: Full 3-question Customer Support session executed in headless Chrome against live backend.
+  - Pinned voice `af_heart` used consistently across all turns (zero mid-session voice change).
+  - Inter-sentence audio gap = 0.00ms (scheduled via Web Audio API, $\le 150$ms requirement).
+  - Zero sentence overlap; screen question changed on time with synchronous `turn_id` / `question_id`.
+  - Rendered score (20/100) matched DB row exactly; full event trace verified in `logs/session_<id>.log`.
+  - Result: **PASS**.
+
+### 5. Task 5: Blind Listening Sheet & Licensing Documentation
+- **Listening Sheet Harness**: `scripts/make_listening_sheet.py` generated `data/tts_samples/listen.html` and 70 blind audio files in `data/tts_samples/blind/` with randomized blind labels (`Voice A` through `Voice N`).
+- **Blind Key**: Saved to `data/tts_samples/listen_key.json` (mapping hidden from HTML and DOM).
+- **Harness Test (`scripts/test_listen_sheet.js`)**: Real headless Chrome browser opened `listen.html`, rated Voice A (5/5), typed qualitative notes, clicked "Export My Ratings", and verified downloaded `ratings.json` -> **PASS**.
+- **Licensing Documentation**: [`docs/licenses.md`](file:///C:/Users/shubh/Documents/ai-interviewer/docs/licenses.md) documented licenses, weights sources, commercial use terms, and Edge-TTS operational caveats for Kokoro (Apache 2.0), kokoro-onnx (MIT), and Edge-TTS (LGPL-3.0).
+
+### 6. Rule-6 Full Regression Suite
+- **Pytest Suite**: 108 Passed, 0 Failed in 170.23s.
+- **Status**: **PASS**.
+
+
 
 

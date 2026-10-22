@@ -16,6 +16,10 @@ class Settings(BaseModel):
     stt_model: str = Field(default="whisper-large-v3-turbo", description="Speech-to-text model")
     tts_voice_en: str = Field(default="en-IN-NeerjaNeural", description="English TTS voice")
     tts_voice_hi: str = Field(default="hi-IN-SwaraNeural", description="Hindi/Hinglish TTS voice")
+    tts_engine: str = Field(default="kokoro", description="TTS engine: kokoro or edge")
+    tts_voice: str = Field(default="af_heart", description="Default pinned TTS voice")
+    tts_speed: float = Field(default=1.0, description="TTS playback speed")
+    tts_model_type: str = Field(default="fp32", description="Kokoro model type: fp32 or int8")
     gemini_timeout_s: float = Field(default=10.0, description="Gemini call timeout in seconds")
     t_low: float = Field(default=50.0, description="Decision engine low threshold")
     t_high: float = Field(default=72.0, description="Decision engine high threshold")
@@ -77,6 +81,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         "professionalism": 0.20
     })
 
+    tts_cfg = yaml_data.get("tts", {})
     if env_path:
         env_dict = dotenv_values(env_path)
         groq_key = (env_dict.get("GROQ_API_KEY") or "").strip()
@@ -90,6 +95,10 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         stt = (env_dict.get("STT_MODEL") or models_cfg.get("stt_model") or "whisper-large-v3-turbo").strip()
         tts_en = (env_dict.get("TTS_VOICE_EN") or models_cfg.get("tts_voice_en") or "en-IN-NeerjaNeural").strip()
         tts_hi = (env_dict.get("TTS_VOICE_HI") or models_cfg.get("tts_voice_hi") or "hi-IN-SwaraNeural").strip()
+        tts_engine = (env_dict.get("TTS_ENGINE") or tts_cfg.get("engine") or "kokoro").strip()
+        tts_voice = (env_dict.get("TTS_VOICE") or tts_cfg.get("voice") or "af_heart").strip()
+        tts_speed = float(env_dict.get("TTS_SPEED") or tts_cfg.get("speed") or 1.0)
+        tts_model_type = (env_dict.get("TTS_MODEL_TYPE") or tts_cfg.get("model_type") or "fp32").strip()
         gemini_timeout = float(env_dict.get("GEMINI_TIMEOUT_S") or models_cfg.get("gemini_timeout_s") or 3.0)
     else:
         default_env = os.path.join(base_dir, ".env")
@@ -105,6 +114,10 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         stt = os.getenv("STT_MODEL", models_cfg.get("stt_model") or "whisper-large-v3-turbo").strip()
         tts_en = os.getenv("TTS_VOICE_EN", models_cfg.get("tts_voice_en") or "en-IN-NeerjaNeural").strip()
         tts_hi = os.getenv("TTS_VOICE_HI", models_cfg.get("tts_voice_hi") or "hi-IN-SwaraNeural").strip()
+        tts_engine = os.getenv("TTS_ENGINE", tts_cfg.get("engine") or "kokoro").strip()
+        tts_voice = os.getenv("TTS_VOICE", tts_cfg.get("voice") or "af_heart").strip()
+        tts_speed = float(os.getenv("TTS_SPEED", str(tts_cfg.get("speed") or 1.0)).strip())
+        tts_model_type = os.getenv("TTS_MODEL_TYPE", tts_cfg.get("model_type") or "fp32").strip()
         gemini_timeout = float(os.getenv("GEMINI_TIMEOUT_S", str(models_cfg.get("gemini_timeout_s") or 3.0)).strip())
 
     if not groq_key:
@@ -125,6 +138,10 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         stt_model=stt,
         tts_voice_en=tts_en,
         tts_voice_hi=tts_hi,
+        tts_engine=tts_engine,
+        tts_voice=tts_voice,
+        tts_speed=tts_speed,
+        tts_model_type=tts_model_type,
         gemini_timeout_s=gemini_timeout,
         t_low=t_low,
         t_high=t_high,

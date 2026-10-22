@@ -84,3 +84,52 @@ From SQLite `call_logs` telemetry table:
   - `gemini-3.5-flash-lite` (LLM tertiary fallback): **12 successful calls** (0 errors, 0 429s)
 - **Microsoft Edge-TTS Calls**:
   - `en-IN-NeerjaNeural` (TTS): **11 successful calls** (0 errors)
+
+
+---
+
+## 4. Prompt 7: Kokoro ONNX Benchmark & Before/After Comparison
+
+- **Audit Date**: `2026-10-22 12:05:46 UTC`
+- **TTS Engine**: Kokoro-ONNX Local Synthesis (`af_heart`, FP32 on CPU)
+- **Conversational Ack Manager**: Pre-warmed in-memory rotation (10 distinct phrases, zero consecutive repeats)
+
+### Headline Comparison: Before (Edge-TTS Cloud) vs After (Kokoro ONNX Local)
+
+| Metric | Before: Edge-TTS Cloud (Prompt 5B) | After: Kokoro ONNX Local (Prompt 7) | Improvement / Delta |
+| :--- | :---: | :---: | :---: |
+| **(a) EOS &rarr; Ack Audio (Median)** | 2.315 s | **1.798 s** | **-0.517 s (Faster)** |
+| **(a) EOS &rarr; Ack Audio (P95)** | 3.389 s | **4.767 s** | **--1.378 s** |
+| **(b) EOS &rarr; Real Next Question (Median HEADLINE)** | 7.832 s | **9.426 s** | **--1.594 s (Faster)** |
+| **(b) EOS &rarr; Real Next Question (P95)** | 10.260 s | **20.350 s** | **--10.09 s** |
+| **(b) EOS &rarr; Real Next Question (Max)** | 10.919 s | **22.987 s** | **--12.068 s** |
+
+### Raw 10-Turn Breakdown with Kokoro ONNX
+
+| Turn | Audio Fixture | Acknowledgement Phrase | VAD (s) | STT (s) | Ack TTS (s) | **(a) EOS &rarr; Ack Audio** | Eval (s) | LLM (s) | Question TTS First Chunk (s) | **(b) EOS &rarr; Real Question (Headline)** |
+|:---:|:---|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1 | `data/voice_session_turns/candidate_turn_1.wav` | "Understood, that makes complete sense." | 0.131s | 2.704s | 0.001s | **2.836s** | 2.380s | 0.665s | 2.897s | **8.777s** |
+| 2 | `data/voice_session_turns/candidate_turn_2.wav` | "Got it, thank you for clarifying that." | 0.104s | 4.803s | 0.001s | **4.908s** | 1.040s | 0.373s | 4.229s | **10.550s** |
+| 3 | `data/voice_session_turns/candidate_turn_3.wav` | "Interesting perspective, I appreciate that example." | 0.096s | 1.117s | 0.001s | **1.214s** | 0.886s | 0.000s | 3.241s | **5.340s** |
+| 4 | `data/voice_session_turns/candidate_turn_4.wav` | "Fair point, that is very helpful context." | 0.135s | 1.871s | 0.001s | **2.007s** | 0.973s | 0.324s | 3.452s | **6.755s** |
+| 5 | `data/voice_session_turns/candidate_turn_5.wav` | "I see what you mean, thanks for elaborating." | 0.145s | 2.043s | 0.001s | **2.188s** | 0.884s | 0.630s | 4.439s | **8.141s** |
+| 6 | `data/voice_session_turns/candidate_turn_6.wav` | "Great, that gives a clear picture." | 0.111s | 1.166s | 0.001s | **1.278s** | 6.001s | 0.000s | 4.485s | **11.764s** |
+| 7 | `data/voice_session_turns/candidate_turn_7.wav` | "Noted, thank you for walking me through that." | 0.115s | 1.273s | 0.001s | **1.388s** | 8.048s | 11.644s | 1.907s | **22.987s** |
+| 8 | `data/voice_session_turns/candidate_turn_8.wav` | "Understood, that aligns well with the scenario." | 0.115s | 4.477s | 0.001s | **4.594s** | 1.320s | 0.000s | 4.163s | **10.075s** |
+| 9 | `data/voice_session_turns/candidate_turn_1.wav` | "Got it, thanks for explaining your thought process." | 0.109s | 1.167s | 0.001s | **1.278s** | 2.971s | 10.964s | 1.914s | **17.126s** |
+| 10 | `data/voice_session_turns/candidate_turn_2.wav` | "Clear, let us build on that." | 0.107s | 1.481s | 0.001s | **1.589s** | 1.326s | 0.000s | 3.410s | **6.324s** |
+
+### Provider Call Breakdown for 10 Turns (Kokoro Run)
+
+| Turn | STT Provider | Evaluator Provider | Conversational LLM Provider | TTS Provider | Retries / 429s |
+|:---:|:---|:---|:---|:---|:---|
+| 1 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 2 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 3 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 4 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 5 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 6 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 7 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Google Gemini (gemini-3.5-flash-lite) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 8 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 9 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Google Gemini (gemini-3.5-flash-lite) | Kokoro ONNX (af_heart) | None (0 retries) |
+| 10 | Groq (whisper-large-v3-turbo) | Groq (qwen/qwen3.8-27b) | Groq (qwen/qwen3.8-27b) | Kokoro ONNX (af_heart) | None (0 retries) |

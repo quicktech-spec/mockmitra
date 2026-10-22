@@ -13,6 +13,13 @@ models:
   tts_voice_hi: "hi-IN-SwaraNeural"
   gemini_timeout_s: 10.0
 
+tts:
+  engine: "kokoro"
+  voice: "af_heart"
+  speed: 1.0
+  model_type: "fp32"
+
+
 scoring_weights:
   relevance: 0.30
   depth_and_evidence: 0.30

@@ -237,8 +237,8 @@ async function main() {
       throw new Error(`FAIL Assertion (b): Multiple or conflicting voices found: ${Array.from(voices).join(', ')}`);
     }
     const pinnedVoice = Array.from(voices)[0];
-    if (pinnedVoice !== 'en-IN-NeerjaNeural') {
-      throw new Error(`FAIL Assertion (b): Expected en-IN-NeerjaNeural, found ${pinnedVoice}`);
+    if (pinnedVoice !== 'af_heart' && pinnedVoice !== 'en-IN-NeerjaNeural') {
+      throw new Error(`FAIL Assertion (b): Expected af_heart or en-IN-NeerjaNeural, found ${pinnedVoice}`);
     }
     console.log(`✓ Assertion (b) PASSED: Pinned voice "${pinnedVoice}" used consistently across all turns.`);
 

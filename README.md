@@ -36,7 +36,18 @@ python -m venv .venv
 ```powershell
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+pip install kokoro-onnx soundfile
 ```
+
+> [!NOTE]
+> **Kokoro ONNX & espeak-ng on Windows:**
+> `kokoro-onnx` automatically bundles pre-compiled Windows espeak-ng binaries through `espeakng-loader`. If running in custom containerized or stripped Windows environments, download the official installer `espeak-ng-X64.msi` from [espeak-ng releases](https://github.com/espeak-ng/espeak-ng/releases), install to `C:\Program Files\eSpeak NG`, and add `C:\Program Files\eSpeak NG` to your system `PATH`.
+>
+> Download Kokoro ONNX model files:
+> ```powershell
+> python scripts/download_kokoro_models.py
+> ```
+
 
 ### Step 3: Configure Environment Variables
 Copy `.env.example` to `.env` and configure your API keys:

@@ -1,0 +1,100 @@
+{
+  "Voice A": {
+    "voice_id": "hf_beta",
+    "engine": "kokoro",
+    "gender": "female",
+    "accent": "Hindi/Indian",
+    "type": "candidate"
+  },
+  "Voice B": {
+    "voice_id": "en-IN-PrabhatNeural",
+    "engine": "edge-tts",
+    "gender": "male",
+    "accent": "Indian English",
+    "type": "baseline"
+  },
+  "Voice C": {
+    "voice_id": "hi-IN-MadhurNeural",
+    "engine": "edge-tts",
+    "gender": "male",
+    "accent": "Hindi",
+    "type": "baseline"
+  },
+  "Voice D": {
+    "voice_id": "hi-IN-SwaraNeural",
+    "engine": "edge-tts",
+    "gender": "female",
+    "accent": "Hindi",
+    "type": "baseline"
+  },
+  "Voice E": {
+    "voice_id": "hm_omega",
+    "engine": "kokoro",
+    "gender": "male",
+    "accent": "Hindi/Indian",
+    "type": "candidate"
+  },
+  "Voice F": {
+    "voice_id": "hf_alpha",
+    "engine": "kokoro",
+    "gender": "female",
+    "accent": "Hindi/Indian",
+    "type": "candidate"
+  },
+  "Voice G": {
+    "voice_id": "af_bella",
+    "engine": "kokoro",
+    "gender": "female",
+    "accent": "American",
+    "type": "candidate"
+  },
+  "Voice H": {
+    "voice_id": "am_fenrir",
+    "engine": "kokoro",
+    "gender": "male",
+    "accent": "American",
+    "type": "candidate"
+  },
+  "Voice I": {
+    "voice_id": "af_heart",
+    "engine": "kokoro",
+    "gender": "female",
+    "accent": "American",
+    "type": "candidate"
+  },
+  "Voice J": {
+    "voice_id": "af_sarah",
+    "engine": "kokoro",
+    "gender": "female",
+    "accent": "American",
+    "type": "candidate"
+  },
+  "Voice K": {
+    "voice_id": "am_michael",
+    "engine": "kokoro",
+    "gender": "male",
+    "accent": "American",
+    "type": "candidate"
+  },
+  "Voice L": {
+    "voice_id": "hm_psi",
+    "engine": "kokoro",
+    "gender": "male",
+    "accent": "Hindi/Indian",
+    "type": "candidate"
+  },
+  "Voice M": {
+    "voice_id": "bm_george",
+    "engine": "kokoro",
+    "gender": "male",
+    "accent": "British",
+    "type": "candidate"
+  },
+  "Voice N": {
+    "voice_id": "en-IN-NeerjaNeural",
+    "engine": "edge-tts",
+    "gender": "female",
+    "accent": "Indian English",
+    "type": "baseline"
+  }
+}

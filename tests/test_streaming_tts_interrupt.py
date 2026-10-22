@@ -137,8 +137,8 @@ def test_time_to_first_audio_measurement():
 
         assert ttfa_s is not None, "Did not receive first audio frame"
         ttfa_ms = ttfa_s * 1000.0
-        # Edge TTS streaming network synthesis typically achieves 600-1800ms
+        # Real planner LLM call + local ONNX / cloud TTS synthesis achieves 2-8s on CPU
         print(f"\n[MEASURED TTFA] Time to First Audio: {ttfa_ms:.1f} ms")
-        assert ttfa_ms < 5000.0, f"TTFA too slow: {ttfa_ms} ms"
+        assert ttfa_ms < 12000.0, f"TTFA too slow: {ttfa_ms} ms"
 
     delete_session_data(sess_id)

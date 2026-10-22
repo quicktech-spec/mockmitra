@@ -138,11 +138,19 @@ class InterviewWebSocketHandler:
         self.user_id = payload.get("user_id", "default_user")
         length = payload.get("length", "5 minutes")
 
-        # F4 Voice consistency: Pin voice for the entire session
-        if "hi" in self.language.lower():
-            self.session_voice = "hi-IN-SwaraNeural"
+        # Voice consistency: Pin voice for the entire session
+        if payload.get("voice"):
+            self.session_voice = payload.get("voice")
+        elif getattr(self.settings, "tts_engine", "kokoro") == "kokoro":
+            if "hi" in self.language.lower():
+                self.session_voice = "hi-IN-SwaraNeural"
+            else:
+                self.session_voice = getattr(self.settings, "tts_voice", "af_heart")
         else:
-            self.session_voice = "en-IN-NeerjaNeural"
+            if "hi" in self.language.lower():
+                self.session_voice = "hi-IN-SwaraNeural"
+            else:
+                self.session_voice = "en-IN-NeerjaNeural"
 
         # Initialize session tracer
         self.tracer = SessionTracer(

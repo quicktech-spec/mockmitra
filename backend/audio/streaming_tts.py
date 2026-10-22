@@ -2,9 +2,9 @@ import asyncio
 import base64
 import logging
 from typing import Optional, AsyncGenerator, Dict, Any, List
-import edge_tts
 from backend.config import Settings, load_settings
-from backend.audio.tts import EdgeTTSAdapter
+from backend.audio.tts import EdgeTTSAdapter, KokoroTTSAdapter
+from backend.audio.text_normalizer import normalize_text_for_speech
 from backend.llm.sentence_splitter import stream_sentences
 
 logger = logging.getLogger("ai_interviewer.streaming_tts")
@@ -12,10 +12,15 @@ logger = logging.getLogger("ai_interviewer.streaming_tts")
 class StreamingTTSManager:
     """
     Manages sentence-by-sentence streaming TTS synthesis and low-latency interruption.
+    Supports Kokoro ONNX local synthesis with automatic fallback to Edge-TTS.
     """
     def __init__(self, settings: Optional[Settings] = None):
         self.settings = settings or load_settings()
-        self.adapter = EdgeTTSAdapter(settings=self.settings)
+        engine = getattr(self.settings, "tts_engine", "kokoro").lower()
+        if engine == "kokoro":
+            self.adapter = KokoroTTSAdapter(settings=self.settings)
+        else:
+            self.adapter = EdgeTTSAdapter(settings=self.settings)
         self._cache: Dict[tuple, List[bytes]] = {}
 
     async def prewarm_acks(self, voice: Optional[str] = None):
@@ -35,17 +40,17 @@ class StreamingTTSManager:
         if cache_key in self._cache:
             return self._cache[cache_key][0]
 
+        if cancel_event and cancel_event.is_set():
+            return b""
+
         try:
-            communicate = edge_tts.Communicate(s_text, voice)
-            sentence_audio_accum = bytearray()
-            async for chunk in communicate.stream():
-                if cancel_event and cancel_event.is_set():
-                    return b""
-                if chunk.get("type") == "audio":
-                    raw_data = chunk.get("data", b"")
-                    if raw_data:
-                        sentence_audio_accum.extend(raw_data)
-            res = bytes(sentence_audio_accum)
+            res = await self.adapter.synthesize_sentence_bytes(
+                s_text,
+                voice=voice,
+                speed=getattr(self.settings, "tts_speed", 1.0)
+            )
+            if cancel_event and cancel_event.is_set():
+                return b""
             if len(s_text) <= 40 and res:
                 self._cache[cache_key] = [res]
             return res
@@ -66,16 +71,17 @@ class StreamingTTSManager:
         so subsequent sentences arrive before the previous sentence finishes playback,
         guaranteeing zero gaps (<150ms) and zero overlaps.
         """
-        raw_sentences: List[str] = list(stream_sentences([text]))
+        clean_text = normalize_text_for_speech(text)
+        raw_sentences: List[str] = list(stream_sentences([clean_text]))
         if not raw_sentences:
-            raw_sentences = [text.strip()] if text.strip() else []
+            raw_sentences = [clean_text.strip()] if clean_text.strip() else []
 
         valid_sentences = [s.strip() for s in raw_sentences if s.strip()]
         total_sentences = len(valid_sentences)
         if total_sentences == 0:
             return
 
-        selected_voice = voice if voice else self.adapter.select_voice(text, requested_voice=voice)
+        selected_voice = voice if voice else getattr(self.settings, "tts_voice", "af_heart")
 
         # Launch synthesis tasks concurrently to pipeline delivery to the browser
         sentence_tasks = [
@@ -111,9 +117,10 @@ class StreamingTTSManager:
                 sentence_latency_ms = (asyncio.get_event_loop().time() - t0_sentence) * 1000
                 try:
                     from backend.db.call_logger import log_call
+                    provider_name = "kokoro" if isinstance(self.adapter, KokoroTTSAdapter) and not getattr(self.adapter, "_fallback_active", False) else "edge_tts"
                     log_call(
                         call_type="tts",
-                        provider="edge_tts",
+                        provider=provider_name,
                         model=selected_voice,
                         input_tokens=0,
                         output_tokens=len(s_text),
