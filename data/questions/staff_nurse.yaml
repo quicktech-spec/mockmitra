@@ -1,0 +1,14 @@
+role: "Staff Nurse"
+description: "Interview question bank for Staff Nurse clinical roles."
+
+levels:
+  "1-3 years":
+    warm_up: "Welcome to your nursing interview. Please introduce yourself and describe your clinical nursing background and department experience."
+    main_questions:
+      - "How do you triage and prioritize patient care when managing multiple unstable patients on a high-acuity ward simultaneously?"
+      - "Describe a time you noticed an acute change in a patient's vital signs or deterioration. What immediate clinical actions did you take?"
+      - "How do you handle a distressed, angry, or anxious family member demanding immediate physician attention during a medication round?"
+      - "What safety protocols and double-check procedures do you rigorously follow to eliminate medication administration errors?"
+      - "Tell me about a challenging clinical emergency or code situation where effective interdisciplinary communication was critical."
+      - "How do you maintain compassionate patient-centered care and thorough charting during demanding 12-hour shifts?"
+    closing: "Thank you for your dedicated clinical insights. That concludes our nursing interview session today. Best of luck!"

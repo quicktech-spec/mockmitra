@@ -1,0 +1,36 @@
+role: "Customer Support"
+description: "Interview question bank for Customer Support roles across multiple seniority levels."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your interview! To begin, please introduce yourself and tell me what motivates you to work in customer support."
+    main_questions:
+      - "How do you handle an upset or angry customer who is complaining about a delayed delivery or defective product?"
+      - "What steps do you take when you do not know the answer to a customer's technical question immediately?"
+      - "Can you describe a situation where you had to explain a complex policy or technical issue in simple, friendly terms?"
+      - "How do you maintain patience, empathy, and professionalism during repetitive or high-volume customer interactions?"
+      - "Tell me about a time you went above and beyond to solve a problem for someone and make their experience positive."
+      - "If a customer insists on speaking to a manager even after you offered a viable solution, how would you respond?"
+    closing: "Thank you for sharing your thoughts on customer care. That concludes our interview today. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?"
+    main_questions:
+      - "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review."
+      - "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?"
+      - "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it."
+      - "How do you consistently maintain high Customer Satisfaction (CSAT) and First Contact Resolution (FCR) rates under strict SLA targets?"
+      - "Share an example of a difficult customer conversation where you had to enforce company policy while keeping the customer satisfied."
+      - "When a customer reports an intermittent issue that you cannot replicate on your end, what structured troubleshooting steps do you follow?"
+    closing: "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your customer support leadership experience, support operations management, and key SLA achievements."
+    main_questions:
+      - "How do you design omnichannel escalation workflows and SLA monitoring systems for high-volume support operations?"
+      - "Tell me about a time you managed customer communication and crisis containment during a critical, multi-hour platform downtime."
+      - "How do you analyze CSAT, Net Promoter Score (NPS), and ticket telemetry to identify systemic customer pain points?"
+      - "Describe your approach to implementing self-service help centers, chatbots, or automated workflows to deflect common tier-1 tickets."
+      - "How do you handle high-stakes escalations from key enterprise accounts without sacrificing policy integrity?"
+      - "What strategies do you use to continuously improve team response quality, reduce burnout, and uphold quality assurance (QA) rubrics?"
+    closing: "Thank you for sharing your comprehensive customer support insights. That completes our interview session. Best of luck!"

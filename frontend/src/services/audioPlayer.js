@@ -16,10 +16,13 @@ export class AudioPlayer {
     this.analyser = null;
     this.animFrame = null;
     this.queue = [];
-    this.currentSource = null;
+    this.activeSources = [];
     this.isPlaying = false;
     this.isCancelled = false;
     this.pendingLastChunk = false;
+    this.activeTurnId = 0;
+    this.nextScheduleTime = 0;
+    this.playbackLog = [];
   }
 
   _initContext() {
@@ -36,8 +39,39 @@ export class AudioPlayer {
     }
   }
 
-  async queueChunk({ audioBase64, sentenceIdx, isLast }) {
+  setActiveTurn(turnId) {
+    if (turnId && turnId > this.activeTurnId) {
+      console.log(`[AudioPlayer] Advancing active turn from ${this.activeTurnId} to ${turnId}. Clearing older audio.`);
+      this.activeTurnId = turnId;
+      this.clearQueue();
+    }
+  }
+
+  clearQueue() {
+    this.queue = [];
+    this.pendingLastChunk = false;
+    this.nextScheduleTime = 0;
+    for (const src of this.activeSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch (e) {}
+    }
+    this.activeSources = [];
+    this.isPlaying = false;
+    this._stopLoudnessTracking();
+  }
+
+  async queueChunk({ audioBase64, sentenceIdx, isLast, turnId }) {
     if (this.isCancelled) return;
+    if (turnId && this.activeTurnId && turnId < this.activeTurnId) {
+      console.log(`[AudioPlayer] Dropping stale audio chunk from turn ${turnId} (current active turn is ${this.activeTurnId}).`);
+      return;
+    }
+    if (turnId && turnId > this.activeTurnId) {
+      this.activeTurnId = turnId;
+    }
+
     this._initContext();
 
     if (isLast) {
@@ -49,58 +83,70 @@ export class AudioPlayer {
       const audioBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
       
       if (this.isCancelled) return;
+      if (turnId && turnId < this.activeTurnId) return;
 
       this.queue.push({
         buffer: audioBuffer,
         sentenceIdx,
-        isLast: Boolean(isLast)
+        isLast: Boolean(isLast),
+        turnId: turnId || this.activeTurnId
       });
 
-      if (!this.isPlaying) {
-        this._playNext();
-      }
+      this._scheduleQueue();
     } catch (err) {
       console.warn('[AudioPlayer] Error decoding audio chunk:', err);
       this.onError(err);
     }
   }
 
-  _playNext() {
-    if (this.isCancelled) return;
-
-    if (this.queue.length === 0) {
-      this.isPlaying = false;
-      this._stopLoudnessTracking();
-      if (this.pendingLastChunk) {
-        this.pendingLastChunk = false;
-        this.onPlaybackComplete();
-      }
-      return;
-    }
+  _scheduleQueue() {
+    if (this.isCancelled || this.queue.length === 0) return;
 
     this.isPlaying = true;
-    const item = this.queue.shift();
+    this._startLoudnessTracking();
 
-    try {
+    const now = this.audioCtx.currentTime;
+    let scheduledTime = Math.max(now, this.nextScheduleTime);
+
+    while (this.queue.length > 0) {
+      const item = this.queue.shift();
       const source = this.audioCtx.createBufferSource();
       source.buffer = item.buffer;
       source.connect(this.analyser);
-      this.currentSource = source;
 
-      this._startLoudnessTracking();
+      const startTime = scheduledTime;
+      const duration = item.buffer.duration;
+      const endTime = startTime + duration;
+
+      source.start(startTime);
+      this.activeSources.push(source);
+
+      this.playbackLog.push({
+        sentenceIdx: item.sentenceIdx,
+        turnId: item.turnId,
+        scheduledStart: startTime,
+        duration: duration,
+        scheduledEnd: endTime
+      });
+
+      scheduledTime = endTime;
+      this.nextScheduleTime = scheduledTime;
 
       source.onended = () => {
-        if (this.currentSource === source) {
-          this.currentSource = null;
-          this._playNext();
+        const idx = this.activeSources.indexOf(source);
+        if (idx !== -1) {
+          this.activeSources.splice(idx, 1);
+        }
+        if (this.activeSources.length === 0 && this.queue.length === 0) {
+          this.isPlaying = false;
+          this.nextScheduleTime = 0;
+          this._stopLoudnessTracking();
+          if (this.pendingLastChunk) {
+            this.pendingLastChunk = false;
+            this.onPlaybackComplete();
+          }
         }
       };
-
-      source.start(0);
-    } catch (err) {
-      console.warn('[AudioPlayer] Playback error:', err);
-      this.currentSource = null;
-      this._playNext();
     }
   }
 
@@ -144,16 +190,17 @@ export class AudioPlayer {
     this.isPlaying = false;
     this.pendingLastChunk = false;
     this.queue = [];
+    this.nextScheduleTime = 0;
 
     this._stopLoudnessTracking();
 
-    if (this.currentSource) {
+    for (const src of this.activeSources) {
       try {
-        this.currentSource.stop();
-        this.currentSource.disconnect();
+        src.stop();
+        src.disconnect();
       } catch (e) {}
-      this.currentSource = null;
     }
+    this.activeSources = [];
 
     // Reset cancellation flag after 50ms so future sentences can play
     setTimeout(() => {

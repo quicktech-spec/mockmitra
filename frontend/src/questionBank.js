@@ -140,19 +140,106 @@ export const QUESTION_BANK = {
         'Hinglish': "Deep technical insights ke liye thank you. Senior engineering round yahan complete hota hai. All the best!"
       }
     }
+  },
+  'Customer Support': {
+    'fresher': {
+      'English': [
+        "Welcome to your interview! To begin, please introduce yourself and tell me what motivates you to work in customer support.",
+        "How do you handle an upset or angry customer who is complaining about a delayed delivery or defective product?",
+        "What steps do you take when you do not know the answer to a customer's technical question immediately?",
+        "Can you describe a situation where you had to explain a complex policy or technical issue in simple, friendly terms?",
+        "How do you maintain patience, empathy, and professionalism during repetitive or high-volume customer interactions?",
+        "If a customer insists on speaking to a manager even after you offered a viable solution, how would you respond?"
+      ],
+      'Hinglish': [
+        "Customer support interview mein aapka welcome! Pehle aap apna introduction dein aur batayein ki aap customer support mein kyu aana chahte hain?",
+        "Kisi upset ya gusse wale customer ko aap kaise handle karte hain jo service ya delivery ko lekar complain kar raha ho?",
+        "Jab aapko kisi customer ke sawal ka answer turant nahi pata hota, toh aap kya steps lete hain?",
+        "Kya aap koi aisi situation bata sakte hain jahan aapne kisi complex policy ko aasan shabdon mein explain kiya ho?",
+        "High volume calls ya repetitive queries ke dauran aap patience aur empathy kaise maintain karte hain?",
+        "Agar koi customer continuously manager se baat karne ki zid kare, toh aap professionally kaise respond karenge?"
+      ],
+      'closing': {
+        'English': "Thank you for sharing your customer support approach. That concludes our interview today. Best of luck!",
+        'Hinglish': "Customer support insights share karne ke liye shukriya. Interview yahan complete hota hai. All the best!"
+      }
+    },
+    '1-3 years': {
+      'English': [
+        "Hello and welcome! Could you please give an overview of your customer support experience, channels handled, and primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "How do you consistently maintain high Customer Satisfaction (CSAT) and First Contact Resolution (FCR) rates under strict SLA targets?",
+        "When a customer reports an intermittent issue that you cannot replicate on your end, what structured troubleshooting steps do you follow?"
+      ],
+      'Hinglish': [
+        "Hello and welcome! Apne customer support experience, support channels aur core performance metrics ka ek overview dijiye.",
+        "Kisi deeply frustrated customer ko aap kaise de-escalate karte hain jo subscription cancel karne ki warning de raha ho?",
+        "Major product outage ke time jab ticket queue achanak spike ho jaye, toh aap tickets ko kaise prioritize aur triage karte hain?",
+        "Customer tickets ke basis par kisi recurring bug ko identify karke product team ke saath resolve karane ka experience share karein.",
+        "Strict SLA targets ke under aap high CSAT aur First Contact Resolution (FCR) kaise maintain karte hain?",
+        "Jab koi intermittent issue customer report kare jo replicate na ho raha ho, toh aapka troubleshooting approach kya hota hai?"
+      ],
+      'closing': {
+        'English': "Thank you for sharing your customer success and problem resolution experience. That concludes our session. Best of luck!",
+        'Hinglish': "Apne detailed experiences share karne ke liye thank you. Hamara customer support round yahan conclude hota hai. Best of luck!"
+      }
+    },
+    'senior': {
+      'English': [
+        "Welcome! To begin, please summarize your customer support leadership experience, operations management, and key SLA achievements.",
+        "How do you design omnichannel escalation workflows and SLA monitoring systems for high-volume support operations?",
+        "Tell me about a time you managed customer communication and crisis containment during a critical, multi-hour platform downtime.",
+        "How do you analyze CSAT, Net Promoter Score (NPS), and ticket telemetry to identify systemic customer pain points?",
+        "Describe your approach to implementing self-service help centers, chatbots, or automated workflows to deflect common tier-1 tickets.",
+        "What strategies do you use to continuously improve team response quality, reduce burnout, and uphold quality assurance rubrics?"
+      ],
+      'Hinglish': [
+        "Welcome! Apne support leadership, operations management aur key SLA metrics ka ek summary dijiye.",
+        "High-volume support operations ke liye aap omnichannel escalation matrix aur SLA tracking workflows kaise design karte hain?",
+        "Platform downtime ke dauran customer crisis communication aur containment manage karne ka experience batayein.",
+        "Systemic user pain points identify karne ke liye aap CSAT, NPS aur ticket telemetry ko kaise analyze karte hain?",
+        "Tier-1 tickets deflect karne ke liye self-service help centers aur automated chatbots implement karne ka aapka approach kya hai?",
+        "Support team ki response quality improve karne aur burnout reduce karne ke liye aap kin QA strategies par focus karte hain?"
+      ],
+      'closing': {
+        'English': "Thank you for the deep operational conversation. That completes our senior customer support interview. Best of luck!",
+        'Hinglish': "Operational insights share karne ke liye thank you. Senior support interview yahan complete hota hai. All the best!"
+      }
+    }
   }
 };
 
 /**
  * Returns the list of 6 questions and closing text for the chosen configuration.
+ * Never borrows questions from a different role.
  */
 export function getQuestionsForInterview(role, level, language) {
-  const roleBank = QUESTION_BANK[role] || QUESTION_BANK['Sales Executive'];
-  const levelBank = roleBank[level] || roleBank['1-3 years'] || roleBank['fresher'];
+  const cleanRole = (role || '').trim();
+  const roleBank = QUESTION_BANK[cleanRole];
+  
+  if (!roleBank) {
+    // Generate role-specific general questions specifically for this role - NEVER default to another role
+    return {
+      questions: [
+        `Welcome to your interview for ${cleanRole}. To start, please introduce yourself and summarize your professional journey.`,
+        `What key methodologies, tools, and quality practices do you follow to ensure high performance as a ${cleanRole}?`,
+        `Describe a challenging situation or high-pressure obstacle you resolved in your work related to ${cleanRole}.`,
+        `Tell me about a time you handled a difficult stakeholder or disagreement regarding a work requirement.`,
+        `How do you stay updated with industry developments and continuously upgrade your skills in ${cleanRole}?`,
+        `Thank you for your responses today. Do you have any questions for me regarding this ${cleanRole} position?`
+      ],
+      totalQuestions: 6,
+      closing: `Thank you for sharing your experience as a ${cleanRole}. Best of luck!`
+    };
+  }
+
+  const levelBank = roleBank[level] || roleBank['1-3 years'] || roleBank['fresher'] || Object.values(roleBank)[0];
   const langKey = language === 'Hinglish' ? 'Hinglish' : 'English';
   
-  const questions = levelBank[langKey] || levelBank['English'];
-  const closing = levelBank.closing ? (levelBank.closing[langKey] || levelBank.closing['English']) : "Interview completed.";
+  const questions = levelBank[langKey] || levelBank['English'] || [];
+  const closing = levelBank.closing ? (levelBank.closing[langKey] || levelBank.closing['English']) : `Interview for ${cleanRole} completed.`;
 
   return {
     questions,

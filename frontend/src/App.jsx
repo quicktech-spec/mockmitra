@@ -37,6 +37,9 @@ export default function App() {
   const audioPlayerRef = useRef(null);
   const interviewStateRef = useRef(INTERVIEW_STATES.IDLE);
   const bargeInTimerRef = useRef(null);
+  const activeTurnIdRef = useRef(0);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState(null);
 
   // Active interview state & question management
   const [interviewState, setInterviewState] = useState(INTERVIEW_STATES.IDLE);
@@ -245,6 +248,72 @@ export default function App() {
   }, [interviewState, screen]);
 
   // ---------------------------------------------------------------------------
+  // Session Report Auto-Fetch for Results Dashboard
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (screen !== 'END') return;
+    if (isDemo) return;
+    if (!sessionId) return;
+
+    let isMounted = true;
+    let pollCount = 0;
+    const maxPolls = 10;
+
+    const fetchSessionReport = async () => {
+      setReportLoading(true);
+      setReportError(null);
+
+      while (pollCount < maxPolls && isMounted) {
+        try {
+          const res = await fetch(`http://localhost:8000/api/session/${sessionId}/report`);
+          if (res.ok) {
+            const data = await res.json();
+            if (isMounted) {
+              setEvaluationReport((prev) => ({
+                ...prev,
+                ...(data.evaluation || {}),
+                report_markdown: data.report_markdown,
+                scores: data.evaluation?.scores || prev?.scores,
+                coverage_summary: data.evaluation?.coverage_summary || prev?.coverage_summary,
+                scored_turns_count: data.evaluation?.scored_turns_count ?? prev?.scored_turns_count
+              }));
+              setReportLoading(false);
+            }
+            return;
+          } else if (res.status === 404) {
+            pollCount++;
+            await new Promise((r) => setTimeout(r, 800));
+          } else {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.detail || `Server returned ${res.status}`);
+          }
+        } catch (err) {
+          if (pollCount >= maxPolls - 1) {
+            if (isMounted) {
+              setReportError(err.message || 'Failed to load report for this session.');
+              setReportLoading(false);
+            }
+            return;
+          }
+          pollCount++;
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+
+      if (isMounted && pollCount >= maxPolls) {
+        setReportLoading(false);
+        setReportError('Report generation timed out. Please refresh or try again.');
+      }
+    };
+
+    fetchSessionReport();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [screen, sessionId, isDemo]);
+
+  // ---------------------------------------------------------------------------
   // Pre-Interview Mic Check
   // ---------------------------------------------------------------------------
 
@@ -304,40 +373,9 @@ export default function App() {
     setInterviewState(INTERVIEW_STATES.SPEAKING);
     setInterviewerStatus(`Asking: "${questionText}"`);
 
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(questionText);
-      utterance.rate = 1.0;
-      utterance.pitch = 1.0;
-      utterance.lang = language === 'Hinglish' ? 'hi-IN' : 'en-IN';
-
-      // Pulse voice visualizer while interviewer speaks
-      let pulse = 0.25;
-      let step = 0.08;
-      speechSynthIntervalRef.current = setInterval(() => {
-        pulse += step;
-        if (pulse >= 0.82) step = -0.08;
-        if (pulse <= 0.22) step = 0.08;
-        setAudioLevel(pulse);
-      }, 80);
-
-      utterance.onend = () => {
-        if (speechSynthIntervalRef.current) clearInterval(speechSynthIntervalRef.current);
-        setAudioLevel(0);
-        setInterviewState(INTERVIEW_STATES.IDLE);
-        setInterviewerStatus('Ready for your answer. Tap the microphone when you are ready to speak.');
-      };
-
-      utterance.onerror = () => {
-        if (speechSynthIntervalRef.current) clearInterval(speechSynthIntervalRef.current);
-        setAudioLevel(0);
-        setInterviewState(INTERVIEW_STATES.IDLE);
-        setInterviewerStatus('Ready for your answer. Tap the microphone when you are ready to speak.');
-      };
-
-      window.speechSynthesis.speak(utterance);
-    } else {
-      // Fallback simulated speaking waves for browsers without SpeechSynthesis
+    // In live interview mode, speech is synthesized exclusively by backend Edge-TTS.
+    // speechSynth has been removed to prevent dual-playback collisions and voice switching.
+    if (!wsClientRef.current && isDemo) {
       let count = 0;
       speechSynthIntervalRef.current = setInterval(() => {
         count++;
@@ -389,18 +427,34 @@ export default function App() {
     if (customWs || !isDemo || isMock) {
       const client = new InterviewWsClient({
         baseUrl: customWs ? customWs.replace(/\/ws\/interview\/.*$/, '') : 'ws://localhost:8000',
-        onStateChange: (newState) => {
+        onStateChange: (newState, meta) => {
+          if (meta?.turnId && meta.turnId > activeTurnIdRef.current) {
+            activeTurnIdRef.current = meta.turnId;
+            audioPlayerRef.current?.setActiveTurn(meta.turnId);
+          }
           setInterviewState(newState);
         },
-        onQuestionMeta: ({ questionNo, totalQuestions: totalQ, difficulty: diff }) => {
+        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff }) => {
+          if (turnId && turnId > activeTurnIdRef.current) {
+            activeTurnIdRef.current = turnId;
+            audioPlayerRef.current?.setActiveTurn(turnId);
+          }
           setQuestionIndex(questionNo);
           if (totalQ) setServerTotalQuestions(totalQ);
           if (diff) setDifficulty(diff);
           setIsFlashingQuestion(true);
           setTimeout(() => setIsFlashingQuestion(false), 1200);
         },
-        onInterviewerCaption: ({ text }) => {
-          setInterviewerStatus(text);
+        onInterviewerCaption: ({ turnId, text }) => {
+          if (turnId && turnId < activeTurnIdRef.current) {
+            console.log(`[UI] Dropping stale caption from turn ${turnId} (active is ${activeTurnIdRef.current})`);
+            return;
+          }
+          if (turnId && turnId > activeTurnIdRef.current) {
+            activeTurnIdRef.current = turnId;
+            audioPlayerRef.current?.setActiveTurn(turnId);
+          }
+          setInterviewerStatus(`Asking: "${text}"`);
           setActiveQuestionCaption(text);
         },
         onCandidateCaption: ({ text }) => {
@@ -410,13 +464,13 @@ export default function App() {
           if (!audioPlayerRef.current) {
             audioPlayerRef.current = new AudioPlayer({
               onLoudness: (lvl) => {
-                // Real playback loudness drives speaking wave
                 setAudioLevel(lvl);
               },
               onPlaybackComplete: () => {
                 setAudioLevel(0);
               }
             });
+            window.__interviewAudioPlayer = audioPlayerRef.current;
           }
           audioPlayerRef.current.queueChunk(chunk);
         },
@@ -606,11 +660,17 @@ export default function App() {
       // Barge-in: Candidate speaks / taps while interviewer is speaking
       handleInterrupt();
     } else if (interviewState === INTERVIEW_STATES.LISTENING) {
-      // User tapped Done -> accept answer and advance to next question
-      if (wsClientRef.current) {
-        wsClientRef.current.sendEndAnswer();
+      // User tapped Done -> immediately show THINKING and notify backend
+      setInterviewState(INTERVIEW_STATES.THINKING);
+      setInterviewerStatus('Analyzing response... please hold on.');
+      if (audioRecorderRef.current) {
+        audioRecorderRef.current.setStreaming(false);
       }
-      acceptAnswerAndAdvance();
+      if (wsClientRef.current) {
+        wsClientRef.current.sendEndAnswer(activeTurnIdRef.current);
+      } else {
+        acceptAnswerAndAdvance();
+      }
     } else {
       // User tapped Speak -> open mic and listen
       startCandidateListening();
@@ -1067,198 +1127,246 @@ export default function App() {
         )}
 
         {/* SCREEN 3: END / RESULTS */}
-        {screen === 'END' && (
-          <div className="end-card results-dashboard">
-            {deleteNotice && (
-              <div className="wait-notice-banner" style={{ borderColor: 'var(--accent-teal)', color: '#2DD4BF' }} role="status">
-                ✓ {deleteNotice}
-              </div>
-            )}
+        {screen === 'END' && (() => {
+          const overallScore = evaluationReport?.scores?.overall;
+          const scoredCount = evaluationReport?.scored_turns_count ?? (overallScore !== null && overallScore !== undefined ? 1 : 0);
+          const hasScore = (overallScore !== null && overallScore !== undefined && scoredCount > 0) || isDemo;
 
-            <div className="results-header-card">
-              <div>
-                <h1 className="end-title" style={{ marginBottom: '6px' }}>Interview Evaluation Report</h1>
-                <p className="end-subtitle" style={{ margin: 0 }}>
-                  <strong>{role}</strong> &bull; {level} &bull; {language}
-                </p>
-                <div className="coverage-note">
-                  {evaluationReport?.coverage_summary || `Score based on ${recordedTurns.length || 1} candidate response(s)`}
+          return (
+            <div className="end-card results-dashboard">
+              {deleteNotice && (
+                <div className="wait-notice-banner" style={{ borderColor: 'var(--accent-teal)', color: '#2DD4BF' }} role="status">
+                  ✓ {deleteNotice}
                 </div>
-              </div>
+              )}
 
-              <div className="overall-score-box">
-                <span className="overall-score-num">
-                  {evaluationReport?.scores?.overall ?? (recordedTurns.length > 0 ? '78.5' : '--')}
-                </span>
-                <span className="overall-score-max">/100</span>
-              </div>
-            </div>
+              {reportLoading && (
+                <div className="wait-notice-banner" style={{ marginBottom: '16px' }} role="status">
+                  ⏳ Loading session report from server...
+                </div>
+              )}
 
-            {/* 4 Dimension Bars */}
-            <div className="dimensions-grid">
-              {[
-                { key: 'relevance', label: 'Relevance', val: evaluationReport?.scores?.relevance ?? 4.0 },
-                { key: 'depth_and_evidence', label: 'Depth & Evidence', val: evaluationReport?.scores?.depth_and_evidence ?? 3.8 },
-                { key: 'structure_and_clarity', label: 'Structure & Clarity', val: evaluationReport?.scores?.structure_and_clarity ?? 4.0 },
-                { key: 'professionalism', label: 'Professionalism', val: evaluationReport?.scores?.professionalism ?? 4.2 }
-              ].map((dim) => (
-                <div key={dim.key} className="dimension-card">
-                  <span className="dimension-name">{dim.label}</span>
-                  <div className="dimension-score-row">
-                    <span>{Number(dim.val).toFixed(1)}</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>/ 5.0</span>
-                  </div>
-                  <div className="progress-track">
-                    <div
-                      className="progress-bar"
-                      style={{ width: `${Math.min(100, (dim.val / 5.0) * 100)}%` }}
-                    />
+              {reportError && (
+                <div className="wait-notice-banner" style={{ borderColor: '#EF4444', color: '#EF4444', marginBottom: '16px' }} role="alert">
+                  ⚠ {reportError}
+                </div>
+              )}
+
+              <div className="results-header-card">
+                <div>
+                  <h1 className="end-title" style={{ marginBottom: '6px' }}>Interview Evaluation Report</h1>
+                  <p className="end-subtitle" style={{ margin: 0 }}>
+                    <strong>{role}</strong> &bull; {level} &bull; {language}
+                  </p>
+                  <div className="coverage-note">
+                    {evaluationReport?.coverage_summary || (hasScore ? `Score based on ${scoredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
                   </div>
                 </div>
-              ))}
-            </div>
 
-            {/* Per-Answer Evaluation Table */}
-            <div className="per-answer-section">
-              <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Per-Answer Evidence & Evaluation
-              </h2>
-              <table className="per-answer-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '40px' }}>#</th>
-                    <th>Question</th>
-                    <th>Candidate Spoken Evidence / Key Points</th>
-                    <th style={{ width: '70px' }}>Score</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(evaluationReport?.turns_summary || recordedTurns.map((t, idx) => ({
-                    turn_order: t.index || idx + 1,
-                    question: t.question,
-                    answer: t.answer,
-                    score: 4.0,
-                    ideal_points_covered: ['Direct explanation', 'Relevant domain terms'],
-                    ideal_points_missed: []
-                  }))).map((t, idx) => (
-                    <tr key={idx}>
-                      <td style={{ fontWeight: 600 }}>{t.turn_order || idx + 1}</td>
-                      <td style={{ maxWidth: '280px', color: 'var(--text-primary)' }}>
-                        {t.question || t.interviewer_question || `Question ${idx + 1}`}
-                      </td>
-                      <td style={{ maxWidth: '340px' }}>
-                        <div style={{ fontStyle: 'italic', marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                          "{t.evidence_quote || t.answer || t.candidate_answer || 'Candidate response recorded'}"
-                        </div>
-                        {t.ideal_points_covered && (
-                          <div style={{ marginTop: '4px' }}>
-                            {t.ideal_points_covered.map((pt, pIdx) => (
-                              <span key={pIdx} className="ideal-point-pill covered">✓ {pt}</span>
-                            ))}
-                            {t.ideal_points_missed && t.ideal_points_missed.map((pt, pIdx) => (
-                              <span key={pIdx} className="ideal-point-pill missed">✗ {pt}</span>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ fontWeight: 700, color: 'var(--accent-teal)' }}>
-                        {t.score ? Number(t.score).toFixed(1) : '4.0'}
-                      </td>
-                    </tr>
+                {hasScore ? (
+                  <div className="overall-score-box">
+                    <span className="overall-score-num">
+                      {Number(overallScore).toFixed(1)}
+                    </span>
+                    <span className="overall-score-max">/100</span>
+                  </div>
+                ) : null}
+              </div>
+
+              {!hasScore && (
+                <div className="no-score-container" style={{ padding: '32px 20px', textAlign: 'center', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', margin: '24px 0', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
+                    No answers were scored, so there is no score
+                  </h2>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
+                    The interview concluded without scorable candidate responses.
+                  </p>
+                </div>
+              )}
+
+              {hasScore && (
+                /* 4 Dimension Bars */
+                <div className="dimensions-grid">
+                  {[
+                    { key: 'relevance', label: 'Relevance', val: evaluationReport?.scores?.relevance },
+                    { key: 'depth_and_evidence', label: 'Depth & Evidence', val: evaluationReport?.scores?.depth_and_evidence },
+                    { key: 'structure_and_clarity', label: 'Structure & Clarity', val: evaluationReport?.scores?.structure_and_clarity },
+                    { key: 'professionalism', label: 'Professionalism', val: evaluationReport?.scores?.professionalism }
+                  ].map((dim) => (
+                    <div key={dim.key} className="dimension-card">
+                      <span className="dimension-name">{dim.label}</span>
+                      <div className="dimension-score-row">
+                        <span>{dim.val != null ? Number(dim.val).toFixed(1) : '--'}</span>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>/ 5.0</span>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className="progress-bar"
+                          style={{ width: `${dim.val != null ? Math.min(100, (dim.val / 5.0) * 100) : 0}%` }}
+                        />
+                      </div>
+                    </div>
                   ))}
-                  {(!evaluationReport?.turns_summary && recordedTurns.length === 0) && (
+                </div>
+              )}
+
+              {/* Per-Answer Evaluation Table */}
+              <div className="per-answer-section">
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Per-Answer Evidence & Evaluation
+                </h2>
+                <table className="per-answer-table">
+                  <thead>
                     <tr>
-                      <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
-                        No turns completed in this session.
-                      </td>
+                      <th style={{ width: '40px' }}>#</th>
+                      <th>Question</th>
+                      <th>Candidate Spoken Evidence / Key Points</th>
+                      <th style={{ width: '70px' }}>Score</th>
                     </tr>
+                  </thead>
+                  <tbody>
+                    {evaluationReport?.turns_summary && evaluationReport.turns_summary.length > 0 ? (
+                      evaluationReport.turns_summary.map((t, idx) => (
+                        <tr key={idx}>
+                          <td style={{ fontWeight: 600 }}>{t.turn_order || idx + 1}</td>
+                          <td style={{ maxWidth: '280px', color: 'var(--text-primary)' }}>
+                            {t.question || t.interviewer_question || `Question ${idx + 1}`}
+                          </td>
+                          <td style={{ maxWidth: '340px' }}>
+                            <div style={{ fontStyle: 'italic', marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                              "{t.evidence_quote || t.answer || t.candidate_answer || 'Candidate response recorded'}"
+                            </div>
+                            {t.ideal_points_covered && (
+                              <div style={{ marginTop: '4px' }}>
+                                {t.ideal_points_covered.map((pt, pIdx) => (
+                                  <span key={pIdx} className="ideal-point-pill covered">✓ {pt}</span>
+                                ))}
+                                {t.ideal_points_missed && t.ideal_points_missed.map((pt, pIdx) => (
+                                  <span key={pIdx} className="ideal-point-pill missed">✗ {pt}</span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ fontWeight: 700, color: 'var(--accent-teal)' }}>
+                            {t.score ? Number(t.score).toFixed(1) : '--'}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No turns scored in this session.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Strengths & Improvements */}
+              <div className="feedback-grid">
+                <div className="feedback-card">
+                  <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-teal)' }}>Key Strengths</h3>
+                  <ul className="feedback-list">
+                    {evaluationReport?.strengths && evaluationReport.strengths.length > 0 ? (
+                      evaluationReport.strengths.map((s, idx) => (
+                        <li key={idx} className="feedback-item">{s}</li>
+                      ))
+                    ) : isDemo ? (
+                      [
+                        'Demonstrated solid domain understanding and applied reasoning',
+                        'Maintained calm and professional ownership in scenarios',
+                        'Directly addressed the question scope with practical examples'
+                      ].map((s, idx) => (
+                        <li key={idx} className="feedback-item">{s}</li>
+                      ))
+                    ) : (
+                      <li className="feedback-item" style={{ color: 'var(--text-muted)' }}>No strengths recorded.</li>
+                    )}
+                  </ul>
+                </div>
+                <div className="feedback-card improvements">
+                  <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-orange)' }}>Areas for Improvement</h3>
+                  <ul className="feedback-list">
+                    {evaluationReport?.improvements && evaluationReport.improvements.length > 0 ? (
+                      evaluationReport.improvements.map((s, idx) => (
+                        <li key={idx} className="feedback-item">{s}</li>
+                      ))
+                    ) : isDemo ? (
+                      [
+                        'Incorporate more quantitative outcomes and concrete business metrics',
+                        'Structure behavioral answers using the STAR framework',
+                        'Elaborate on tradeoff considerations when answering'
+                      ].map((s, idx) => (
+                        <li key={idx} className="feedback-item">{s}</li>
+                      ))
+                    ) : (
+                      <li className="feedback-item" style={{ color: 'var(--text-muted)' }}>No improvement notes recorded.</li>
+                    )}
+                  </ul>
+                </div>
+              </div>
+
+              {/* Language Coaching (Unscored Guidance) */}
+              <div className="feedback-card" style={{ borderColor: 'rgba(167, 139, 250, 0.3)' }}>
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-violet)' }}>
+                  Language Coaching (Unscored Guidance)
+                </h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.5 }}>
+                  {evaluationReport?.language_coaching && evaluationReport.language_coaching.length > 0 ? (
+                    Array.isArray(evaluationReport.language_coaching) ? evaluationReport.language_coaching.join(' ') : String(evaluationReport.language_coaching)
+                  ) : isDemo ? (
+                    'Your technical communication was clear and effective. For high-stakes interviews, consider structuring complex multi-part answers with introductory roadmaps.'
+                  ) : (
+                    'No language coaching notes for this session.'
                   )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Strengths & Improvements */}
-            <div className="feedback-grid">
-              <div className="feedback-card">
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-teal)' }}>Key Strengths</h3>
-                <ul className="feedback-list">
-                  {(evaluationReport?.strengths || [
-                    'Demonstrated solid technical understanding and applied reasoning',
-                    'Maintained calm and professional ownership in scenarios',
-                    'Directly addressed the question scope with practical examples'
-                  ]).map((s, idx) => (
-                    <li key={idx} className="feedback-item">{s}</li>
-                  ))}
-                </ul>
+                </p>
               </div>
-              <div className="feedback-card improvements">
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-orange)' }}>Areas for Improvement</h3>
-                <ul className="feedback-list">
-                  {(evaluationReport?.improvements || [
-                    'Incorporate more quantitative outcomes and concrete business metrics',
-                    'Structure behavioral answers using the STAR framework (Situation, Task, Action, Result)',
-                    'Elaborate on tradeoff considerations when designing architecture'
-                  ]).map((s, idx) => (
-                    <li key={idx} className="feedback-item">{s}</li>
-                  ))}
-                </ul>
+
+              {/* AI Practice Score Disclaimer */}
+              <div className="fairness-disclaimer">
+                <strong>Notice:</strong> AI practice interview score. Scoring evaluates substantive content, reasoning, and domain competence only. Accent, non-standard grammar, Hinglish, and demographic attributes are never judged or penalized.
+              </div>
+
+              {/* Action Buttons: Start New, Print, and Delete My Data */}
+              <div className="results-action-row">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => window.print()}
+                >
+                  Print / Save PDF
+                </button>
+
+                <button
+                  type="button"
+                  className="btn-delete-data"
+                  onClick={handleDeleteMyData}
+                >
+                  Delete My Data
+                </button>
+
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: 'auto' }}
+                  onClick={() => {
+                    setScreen('START');
+                    setHasConsented(false);
+                    setInterviewState(INTERVIEW_STATES.IDLE);
+                    setQuestionIndex(1);
+                    setEvaluationReport(null);
+                    setDeleteNotice('');
+                    setRecordedTurns([]);
+                    setCandidateTranscript('');
+                  }}
+                >
+                  Start New Session
+                </button>
               </div>
             </div>
-
-            {/* Language Coaching (Unscored Guidance) */}
-            <div className="feedback-card" style={{ borderColor: 'rgba(167, 139, 250, 0.3)' }}>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-violet)' }}>
-                Language Coaching (Unscored Guidance)
-              </h3>
-              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.5 }}>
-                {evaluationReport?.language_coaching ||
-                  'Your technical communication was clear and effective. For high-stakes interviews, consider structuring complex multi-part answers with introductory roadmaps.'}
-              </p>
-            </div>
-
-            {/* AI Practice Score Disclaimer */}
-            <div className="fairness-disclaimer">
-              <strong>Notice:</strong> AI practice interview score. Scoring evaluates substantive content, reasoning, and domain competence only. Accent, non-standard grammar, Hinglish, and demographic attributes are never judged or penalized.
-            </div>
-
-            {/* Action Buttons: Start New, Print, and Delete My Data */}
-            <div className="results-action-row">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => window.print()}
-              >
-                Print / Save PDF
-              </button>
-
-              <button
-                type="button"
-                className="btn-delete-data"
-                onClick={handleDeleteMyData}
-              >
-                Delete My Data
-              </button>
-
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: 'auto' }}
-                onClick={() => {
-                  setScreen('START');
-                  setHasConsented(false);
-                  setInterviewState(INTERVIEW_STATES.IDLE);
-                  setQuestionIndex(1);
-                  setEvaluationReport(null);
-                  setDeleteNotice('');
-                  setRecordedTurns([]);
-                  setCandidateTranscript('');
-                }}
-              >
-                Start New Session
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </main>
 
       {/* Developer Demo Panel (?demo=1) */}

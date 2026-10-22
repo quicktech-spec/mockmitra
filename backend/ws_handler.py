@@ -3,6 +3,7 @@ import base64
 import asyncio
 import logging
 from typing import Optional, Dict, Any
+from datetime import datetime, timezone
 from fastapi import WebSocket, WebSocketDisconnect
 
 from backend.config import Settings, load_settings
@@ -14,6 +15,7 @@ from backend.interview.evaluator import InterviewEvaluator
 from backend.interview.reporter import save_session_report
 from backend.db.database import delete_session_data, SessionLocal
 from backend.db.models import InterviewSession
+from backend.session_logger import SessionTracer
 
 logger = logging.getLogger("ai_interviewer.ws")
 
@@ -35,36 +37,67 @@ class InterviewWebSocketHandler:
         self.current_tts_task: Optional[asyncio.Task] = None
         self.tts_cancel_event: Optional[asyncio.Event] = None
         self.is_processing_turn: bool = False
-        self.role: str = "Software Developer"
+        self.role: str = "Customer Support"
         self.level: str = "1-3 years"
         self.language: str = "English"
+        self.organization_id: str = "default_org"
+        self.user_id: str = "default_user"
+
+        # F2 Sync and F4 Voice state tracking
+        self.turn_id: int = 0
+        self.current_question_id: str = "q_0"
+        self.session_voice: str = "en-IN-NeerjaNeural"
+        self.tracer: Optional[SessionTracer] = None
 
     async def send_json(self, data: Dict[str, Any]):
         try:
+            if getattr(self.ws, "client_state", None) and self.ws.client_state.name != "CONNECTED":
+                return
             await self.ws.send_text(json.dumps(data))
         except Exception as e:
-            logger.warning("Failed to send WS frame to %s: %s", self.session_id, e)
+            logger.debug("Failed to send WS frame to %s: %s", self.session_id, e)
 
     async def set_state(self, new_state: str):
         self.current_state = new_state
-        await self.send_json({"type": "state_change", "state": new_state})
+        await self.send_json({
+            "type": "state_change",
+            "state": new_state,
+            "turn_id": self.turn_id,
+            "question_id": self.current_question_id
+        })
+        if self.tracer:
+            self.tracer.log_event("STATE_CHANGE", {
+                "state": new_state,
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id
+            })
 
     async def speak_text(self, text: str, voice: Optional[str] = None):
-        """Streams TTS sentence-by-sentence with cancellation support."""
+        """Streams TTS sentence-by-sentence with cancellation support and turn sync."""
         if self.current_state != "speaking":
             await self.set_state("speaking")
         self.tts_cancel_event = asyncio.Event()
         
+        chosen_voice = self.session_voice
         try:
             async for chunk in self.tts_manager.stream_audio_for_text(
                 text=text,
-                voice=voice,
-                cancel_event=self.tts_cancel_event
+                voice=chosen_voice,
+                cancel_event=self.tts_cancel_event,
+                turn_id=self.turn_id,
+                question_id=self.current_question_id
             ):
                 if self.tts_cancel_event.is_set():
                     logger.info("Speech playback cancelled for session %s", self.session_id)
                     break
                 await self.send_json(chunk)
+                if self.tracer:
+                    self.tracer.log_event("TTS_CHUNK_SENT", {
+                        "turn_id": self.turn_id,
+                        "question_id": self.current_question_id,
+                        "sentence_idx": chunk.get("sentence_idx"),
+                        "voice": chosen_voice
+                    })
         except asyncio.CancelledError:
             logger.info("Speech playback cancelled cleanly via CancelledError for session %s", self.session_id)
         finally:
@@ -79,6 +112,11 @@ class InterviewWebSocketHandler:
             self.tts_cancel_event.set()
             if self.current_tts_task and not self.current_tts_task.done():
                 self.current_tts_task.cancel()
+        if self.tracer:
+            self.tracer.log_event("BARGE_IN_INTERRUPT", {
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id
+            })
         await self.set_state("listening")
         self.vad_detector.reset()
 
@@ -93,12 +131,27 @@ class InterviewWebSocketHandler:
             return
 
         self.has_consent = True
-        self.role = payload.get("role", "Software Developer")
+        self.role = payload.get("role", "Customer Support")
         self.level = payload.get("level", "1-3 years")
         self.language = payload.get("language", "English")
         self.organization_id = payload.get("organization_id", "default_org")
         self.user_id = payload.get("user_id", "default_user")
         length = payload.get("length", "5 minutes")
+
+        # F4 Voice consistency: Pin voice for the entire session
+        if "hi" in self.language.lower():
+            self.session_voice = "hi-IN-SwaraNeural"
+        else:
+            self.session_voice = "en-IN-NeerjaNeural"
+
+        # Initialize session tracer
+        self.tracer = SessionTracer(
+            session_id=self.session_id,
+            role=self.role,
+            level=self.level,
+            voice=self.session_voice
+        )
+        self.tracer.log_event("START_SESSION_PAYLOAD", payload)
 
         # Check input limits
         if len(self.role) > self.settings.max_role_length:
@@ -144,6 +197,7 @@ class InterviewWebSocketHandler:
             db.commit()
         except Exception as e:
             db.rollback()
+            logger.warning("Could not persist initial session to DB: %s", e)
         finally:
             db.close()
 
@@ -162,27 +216,42 @@ class InterviewWebSocketHandler:
         )
 
         # Kick off warm-up question
+        self.turn_id = 1
         self.question_no = 1
+        self.current_question_id = "q_0"
         warmup_q = self.engine.start_interview()
 
         await self.set_state("speaking")
         await self.send_json({
             "type": "question_meta",
+            "turn_id": self.turn_id,
+            "question_id": self.current_question_id,
             "question_no": self.question_no,
             "total_questions": len(self.engine.main_questions) + 2,
             "difficulty": self.engine.current_difficulty
         })
+        # F2 Sync: Exactly the same warmup_q string sent to caption and TTS
         await self.send_json({
             "type": "interviewer_caption",
+            "turn_id": self.turn_id,
+            "question_id": self.current_question_id,
             "text": warmup_q,
             "final": True
         })
 
-        # Start streaming TTS task
-        self.current_tts_task = asyncio.create_task(self.speak_text(warmup_q))
+        if self.tracer:
+            self.tracer.log_event("INTERVIEWER_QUESTION", {
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id,
+                "text": warmup_q,
+                "voice": self.session_voice
+            })
+
+        # Start streaming TTS task with pinned voice
+        self.current_tts_task = asyncio.create_task(self.speak_text(warmup_q, voice=self.session_voice))
 
     async def process_candidate_speech(self, audio_bytes: bytes):
-        """Processes candidate voice answer after VAD end-of-speech detection."""
+        """Processes candidate voice answer after VAD end-of-speech or Done click."""
         if not self.has_consent:
             await self.send_json({"type": "error", "code": "CONSENT_REQUIRED", "message": "Consent required."})
             return
@@ -191,42 +260,74 @@ class InterviewWebSocketHandler:
             return
 
         self.is_processing_turn = True
+        self.turn_id += 1
         await self.set_state("thinking")
 
         try:
-            # 1. Transcribe audio with Groq Whisper
+            # 1. Transcribe audio with Groq Whisper (safe with raw PCM and short buffers)
             lang_code = "hi" if "hi" in self.language.lower() else "en"
             stt_res = self.stt_adapter.transcribe(audio_bytes, language=lang_code)
-            candidate_text = stt_res.transcript.strip()
+            candidate_text = (stt_res.transcript or "").strip()
             if len(candidate_text) > self.settings.max_candidate_answer_chars:
                 logger.warning("Clamping candidate text from %d to %d chars", len(candidate_text), self.settings.max_candidate_answer_chars)
                 candidate_text = candidate_text[:self.settings.max_candidate_answer_chars]
 
             await self.send_json({
                 "type": "candidate_caption",
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id,
                 "text": candidate_text,
                 "final": True
             })
 
+            if self.tracer:
+                self.tracer.log_event("CANDIDATE_ANSWER", {
+                    "turn_id": self.turn_id,
+                    "question_id": self.current_question_id,
+                    "text": candidate_text,
+                    "audio_bytes_len": len(audio_bytes) if audio_bytes else 0
+                })
+
             # 2. Advance interview turn in engine
             reply, is_done = self.engine.process_candidate_turn(candidate_text)
-            self.question_no += 1
+            self.question_no = min(self.question_no + 1, len(self.engine.main_questions) + 2)
+
+            if self.engine.state == "warm_up":
+                self.current_question_id = "q_0"
+            elif self.engine.state == "closing" or is_done:
+                self.current_question_id = "q_closing"
+            else:
+                self.current_question_id = f"q_{self.engine.current_question_idx + 1}"
 
             await self.send_json({
                 "type": "question_meta",
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id,
                 "question_no": self.question_no,
                 "total_questions": len(self.engine.main_questions) + 2,
                 "difficulty": self.engine.current_difficulty
             })
 
+            # F2 Sync: Same reply string sent to caption and TTS
             await self.send_json({
                 "type": "interviewer_caption",
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id,
                 "text": reply,
                 "final": True
             })
 
-            # 3. Stream reply via TTS
-            await self.speak_text(reply)
+            if self.tracer:
+                self.tracer.log_event("INTERVIEWER_REPLY", {
+                    "turn_id": self.turn_id,
+                    "question_id": self.current_question_id,
+                    "text": reply,
+                    "is_done": is_done,
+                    "voice": self.session_voice
+                })
+
+            # 3. Stream reply via TTS with pinned session voice
+            await self.speak_text(reply, voice=self.session_voice)
 
             if is_done:
                 await self.handle_end_interview()
@@ -240,16 +341,33 @@ class InterviewWebSocketHandler:
             self.vad_detector.reset()
 
     async def handle_end_interview(self):
-        """Compiles final evaluation and saves markdown report."""
+        """Compiles final evaluation, updates database row, and saves markdown report."""
         await self.set_state("thinking")
         evaluator = InterviewEvaluator(settings=self.settings)
-        report = evaluator.evaluate(
-            session_id=self.session_id,
-            role=self.role,
-            level=self.level,
-            language="hi" if "hi" in self.language.lower() else "en",
-            history=self.engine.history if self.engine else []
-        )
+
+        db = SessionLocal()
+        try:
+            report = evaluator.evaluate(
+                session_id=self.session_id,
+                role=self.role,
+                level=self.level,
+                language="hi" if "hi" in self.language.lower() else "en",
+                history=self.engine.history if self.engine else [],
+                db_session=db
+            )
+
+            # Mark session COMPLETED in SQLite database
+            sess = db.query(InterviewSession).filter(InterviewSession.id == self.session_id).first()
+            if sess:
+                sess.status = "COMPLETED"
+                sess.end_time = datetime.now(timezone.utc)
+                db.commit()
+        except Exception as e:
+            logger.error("Error saving evaluation to DB: %s", e)
+            db.rollback()
+        finally:
+            db.close()
+
         report_path = save_session_report(
             session_id=self.session_id,
             role=self.role,
@@ -258,17 +376,29 @@ class InterviewWebSocketHandler:
             report=report,
             turns_summary=self.engine.decisions_history if self.engine else []
         )
+
+        if self.tracer:
+            self.tracer.log_event("INTERVIEW_COMPLETED", {
+                "report_path": report_path,
+                "scored_turns_count": getattr(report, "scored_turns_count", 0),
+                "unscored_turns_count": getattr(report, "unscored_turns_count", 0)
+            })
+
         await self.send_json({
             "type": "report_ready",
             "session_id": self.session_id,
             "report_path": report_path,
-            "scores": report.scores.model_dump()
+            "scores": report.scores.model_dump(),
+            "coverage_summary": getattr(report, "coverage_summary", ""),
+            "scored_turns_count": getattr(report, "scored_turns_count", 0)
         })
         await self.set_state("idle")
 
     async def handle_delete_data(self):
         """Purges session data per Task 5 requirements."""
         res = delete_session_data(self.session_id)
+        if self.tracer:
+            self.tracer.log_event("DATA_DELETED", res)
         await self.send_json({
             "type": "data_deleted",
             "details": res
@@ -281,6 +411,9 @@ class InterviewWebSocketHandler:
         try:
             while True:
                 message = await self.ws.receive()
+                if message.get("type") == "websocket.disconnect":
+                    logger.info("WebSocket disconnect frame received for %s", self.session_id)
+                    break
 
                 if "bytes" in message and message["bytes"]:
                     # Binary PCM16 audio chunk from microphone
@@ -321,10 +454,9 @@ class InterviewWebSocketHandler:
                     elif msg_type == "interrupt":
                         await self.handle_interrupt()
                     elif msg_type == "end_answer":
-                        # Force finish answer
+                        # Candidate tapped "Done": process accumulated audio (or empty if silent)
                         audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                        if audio_to_transcribe:
-                            asyncio.create_task(self.process_candidate_speech(audio_to_transcribe))
+                        asyncio.create_task(self.process_candidate_speech(audio_to_transcribe or b""))
                     elif msg_type == "end_interview":
                         await self.handle_end_interview()
                     elif msg_type in ("delete_data", "delete-my-data", "delete_my_data"):
@@ -340,3 +472,8 @@ class InterviewWebSocketHandler:
             logger.info("WebSocket disconnected for session %s", self.session_id)
         except Exception as e:
             logger.error("Unexpected error in WS loop for session %s: %s", self.session_id, e)
+        finally:
+            if self.tts_cancel_event:
+                self.tts_cancel_event.set()
+            if self.current_tts_task and not self.current_tts_task.done():
+                self.current_tts_task.cancel()

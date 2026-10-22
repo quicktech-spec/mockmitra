@@ -121,7 +121,7 @@ class GroqSTTAdapter:
 
         elif isinstance(audio_source, bytes):
             wav_bytes = audio_source
-            if len(wav_bytes) == 0:
+            if len(wav_bytes) < 64:
                 encode_time = time.perf_counter() - t0_encode
                 return STTResult(
                     transcript="",
@@ -132,11 +132,36 @@ class GroqSTTAdapter:
                     wait_time_s=wait_time_s,
                     encode_time_s=encode_time,
                     api_time_s=0.0,
-                    error="no speech detected (0 bytes)"
+                    error="no speech detected (audio buffer empty or too short)"
                 )
-            buf = io.BytesIO(wav_bytes)
-            data, sr = sf.read(buf)
-            data, peak, rms = self.inspect_audio(data, sr)
+            
+            try:
+                if wav_bytes.startswith(b"RIFF"):
+                    buf = io.BytesIO(wav_bytes)
+                    data, sr = sf.read(buf)
+                else:
+                    # Raw PCM16 mono bytes (e.g. from VAD detector or microphone)
+                    pcm = np.frombuffer(wav_bytes, dtype=np.int16)
+                    data = pcm.astype(np.float32) / 32768.0
+                    sr = samplerate
+                    buf = io.BytesIO()
+                    sf.write(buf, data, samplerate, format="WAV")
+                    wav_bytes = buf.getvalue()
+                data, peak, rms = self.inspect_audio(data, sr)
+            except Exception as e:
+                logger.warning("Audio parsing exception in STT transcribe: %s. Treating as empty audio.", e)
+                encode_time = time.perf_counter() - t0_encode
+                return STTResult(
+                    transcript="",
+                    language="none",
+                    requested_language=requested_lang,
+                    is_speech_detected=False,
+                    latency_ms=0.0,
+                    wait_time_s=wait_time_s,
+                    encode_time_s=encode_time,
+                    api_time_s=0.0,
+                    error=f"audio decode error: {e}"
+                )
         else:
             raise TypeError("Unsupported audio source type.")
 

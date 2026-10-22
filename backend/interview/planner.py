@@ -125,6 +125,11 @@ STRICT MANDATORY RULES:
    - If language is 'Hinglish', write the questions in conversational natural Hinglish (Hindi + English in Roman script).
    - If language is 'English', write in clear, professional English.
 
+6. STRICT ROLE-RELEVANCE INTEGRITY:
+   - Every single question must strictly evaluate the duties, technical skills, and operational challenges of the specific job role specified.
+   - NEVER ask questions about hiring, recruiting, candidate evaluation, HR processes, or onboarding new employees unless the candidate's target role is explicitly an HR, Recruiter, or Hiring Manager position.
+   - For Customer Support / Service roles, all questions MUST focus on customer interaction, de-escalation, empathy, product troubleshooting, multichannel communication, and SLA adherence.
+
 You MUST respond strictly with a valid JSON object matching this schema:
 {
   "role": "<role>",
@@ -222,18 +227,47 @@ class InterviewPlanner:
             extra_context += f"\nCANDIDATE CV / RESUME:\n{cv.strip()[:1500]}\n"
 
         # Varied focus topics to ensure diverse question dimensions across runs
-        focus_angles = [
-            "cross-functional stakeholder conflict and negotiation",
-            "crisis management, emergency triaging, and urgent incident response",
-            "budgeting, resource trade-offs, and technical debt decisions",
-            "team mentorship, coaching, and onboarding junior members",
-            "data-driven metrics, retrospective process optimization, and KPIs",
-            "customer dissatisfaction escalation and recovery strategies",
-            "vendor evaluation, external dependency failures, and contract management",
-            "scope change management and handling shifting executive priorities"
-        ]
-        chosen_angles = random.sample(focus_angles, 2)
+        is_support = any(kw in role_clean.lower() for kw in ["support", "service", "helpdesk", "call center", "care", "agent"])
+        is_hr_or_manager = any(kw in role_clean.lower() for kw in ["hr", "human resource", "recruit", "talent", "hiring", "lead", "manager", "head"])
+        is_senior = "senior" in str(level).lower() or "5+" in str(level).lower() or "lead" in str(level).lower()
+
+        if is_support:
+            focus_angles = [
+                "handling deeply upset or angry customer de-escalation and retention",
+                "urgent triage and prioritizing incoming tickets during high-volume spikes or outages",
+                "structured troubleshooting and root-cause discovery for technical glitches",
+                "collaborating with product and engineering teams on bug reports and documentation gaps",
+                "maintaining empathy, patience, and high CSAT under strict SLA targets",
+                "handling difficult policy enforcement while preserving customer trust"
+            ]
+        elif not is_hr_or_manager and not is_senior:
+            # Individual contributor roles (fresher, 1-3 years): no onboarding/hiring angles
+            focus_angles = [
+                "cross-functional stakeholder communication and conflict resolution",
+                "crisis management, emergency triaging, and urgent incident response",
+                "prioritization under tight deadlines and competing task trade-offs",
+                "data-driven metrics, quality assurance, and execution best practices",
+                "customer or user feedback integration and problem-solving",
+                "handling ambiguous project requirements or shifting priorities"
+            ]
+        else:
+            focus_angles = [
+                "cross-functional stakeholder conflict and negotiation",
+                "crisis management, emergency triaging, and urgent incident response",
+                "budgeting, resource trade-offs, and technical debt decisions",
+                "team mentorship, coaching, and onboarding junior members",
+                "data-driven metrics, retrospective process optimization, and KPIs",
+                "customer dissatisfaction escalation and recovery strategies",
+                "vendor evaluation, external dependency failures, and contract management",
+                "scope change management and handling shifting executive priorities"
+            ]
+
+        chosen_angles = random.sample(focus_angles, min(2, len(focus_angles)))
         angle_hint = f"Focus particularly on unique aspects such as: {chosen_angles[0]} AND {chosen_angles[1]}."
+
+        role_enforcement_note = ""
+        if is_support:
+            role_enforcement_note = "\nMANDATORY: This is a Customer Support interview. NEVER ask questions about recruiting, hiring, or onboarding new employees. Focus strictly on customer empathy, de-escalation, troubleshooting, and support workflows.\n"
 
         # Unique entropy seed to guarantee variation
         entropy_token = f"seed_{random.randint(100000, 999999)}_{uuid.uuid4().hex[:6]}"
@@ -245,6 +279,7 @@ class InterviewPlanner:
 - Target Duration: {length} (Target question count: {min_q} to {max_q} questions total)
 - Variety Focus: {angle_hint}
 - Randomness Token: {entropy_token}
+{role_enforcement_note}
 {extra_context}
 {recent_context}
 

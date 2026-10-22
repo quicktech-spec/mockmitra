@@ -15,7 +15,7 @@ engine = create_engine(
     connect_args={"check_same_thread": False}
 )
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, expire_on_commit=False)
 Base = declarative_base()
 
 def get_db():
@@ -89,7 +89,10 @@ def get_session_by_id(session_id: str, organization_id: Optional[str] = None):
         q = db.query(InterviewSession).filter(InterviewSession.id == session_id)
         if organization_id:
             q = q.filter(InterviewSession.organization_id == organization_id)
-        return q.first()
+        sess = q.first()
+        if sess:
+            db.expunge_all()
+        return sess
     finally:
         db.close()
 
@@ -98,13 +101,15 @@ def list_sessions_for_org(organization_id: str, limit: int = 50):
     from backend.db.models import InterviewSession
     db = SessionLocal()
     try:
-        return (
+        res = (
             db.query(InterviewSession)
             .filter(InterviewSession.organization_id == organization_id)
             .order_by(InterviewSession.start_time.desc())
             .limit(limit)
             .all()
         )
+        db.expunge_all()
+        return res
     finally:
         db.close()
 
@@ -120,12 +125,14 @@ def get_session_turns(session_id: str, organization_id: Optional[str] = None):
             ).first()
             if not sess:
                 return []
-        return (
+        turns = (
             db.query(InterviewTurn)
             .filter(InterviewTurn.session_id == session_id)
             .order_by(InterviewTurn.turn_order.asc())
             .all()
         )
+        db.expunge_all()
+        return turns
     finally:
         db.close()
 
@@ -141,7 +148,10 @@ def get_session_evaluation(session_id: str, organization_id: Optional[str] = Non
             ).first()
             if not sess:
                 return None
-        return db.query(InterviewEvaluation).filter(InterviewEvaluation.session_id == session_id).first()
+        ev = db.query(InterviewEvaluation).filter(InterviewEvaluation.session_id == session_id).first()
+        if ev:
+            db.expunge_all()
+        return ev
     finally:
         db.close()
 

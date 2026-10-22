@@ -111,30 +111,46 @@ class InterviewEngine:
         self.last_overhead_ms: float = 0.0
 
     def _load_question_bank(self, total_main_questions: int):
-        """Loads question bank from data/questions/<role_snake>.yaml"""
+        """Loads question bank from data/questions/<role_snake>.yaml, or builds role-specific plan."""
         base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         role_snake = self.role.lower().replace(" ", "_").replace("-", "_")
         yaml_path = os.path.join(base_dir, "data", "questions", f"{role_snake}.yaml")
 
-        if not os.path.exists(yaml_path):
-            yaml_path = os.path.join(base_dir, "data", "questions", "sales_executive.yaml")
+        if os.path.exists(yaml_path):
+            with open(yaml_path, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f)
 
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            levels_data = data.get("levels", {})
+            self.difficulty_pools[1] = list(levels_data.get("fresher", {}).get("main_questions", []))
+            self.difficulty_pools[2] = list(levels_data.get("1-3 years", {}).get("main_questions", []))
+            self.difficulty_pools[3] = list(levels_data.get("senior", {}).get("main_questions", []))
 
-        levels_data = data.get("levels", {})
-        self.difficulty_pools[1] = list(levels_data.get("fresher", {}).get("main_questions", []))
-        self.difficulty_pools[2] = list(levels_data.get("1-3 years", {}).get("main_questions", []))
-        self.difficulty_pools[3] = list(levels_data.get("senior", {}).get("main_questions", []))
+            level_data = levels_data.get(self.level)
+            if not level_data:
+                level_data = levels_data.get("1-3 years") or levels_data.get("fresher", {})
 
-        level_data = levels_data.get(self.level)
-        if not level_data:
-            level_data = levels_data.get("fresher", {})
-
-        self.warm_up_text = level_data.get("warm_up", "Welcome. Please introduce yourself and your background.")
-        bank_questions = level_data.get("main_questions", [])
-        self.main_questions = bank_questions[:total_main_questions]
-        self.closing_text = level_data.get("closing", "Thank you for taking the time to interview today. Best of luck!")
+            self.warm_up_text = level_data.get("warm_up", f"Welcome. Please introduce yourself and your background relevant to {self.role}.")
+            bank_questions = level_data.get("main_questions", [])
+            self.main_questions = bank_questions[:total_main_questions]
+            self.closing_text = level_data.get("closing", "Thank you for taking the time to interview today. Best of luck!")
+        else:
+            # Fallback must be specific to THIS role - NEVER borrow from another role
+            fb_plan = self.planner._build_fallback_plan(
+                role=self.role,
+                level=self.level,
+                language="Hinglish" if self.language == "hi" else "English",
+                length=self.length,
+                is_vague=False,
+                vague_notice=None
+            )
+            self.warm_up_text = fb_plan.questions[0].text
+            self.main_questions = [q.text for q in fb_plan.questions[1:-1]]
+            if not self.main_questions:
+                self.main_questions = [q.text for q in fb_plan.questions[1:]]
+            self.closing_text = fb_plan.questions[-1].text
+            for q in fb_plan.questions[1:-1]:
+                diff = max(1, min(3, getattr(q, "difficulty", 2)))
+                self.difficulty_pools[diff].append(q.text)
 
     def _save_turn_to_db(self, speaker: str, text: str, state: str, timings: dict = None):
         """Persists turn to SQLite if db session is available."""

@@ -177,10 +177,27 @@ def get_session_report(
     with open(report_path, "r", encoding="utf-8") as f:
         content = f.read()
 
+    eval_rec = get_session_evaluation(session_id, organization_id=org_id)
+    evaluation_data = None
+    if eval_rec:
+        evaluation_data = {
+            "scores": eval_rec.scores,
+            "strengths": eval_rec.strengths,
+            "improvements": eval_rec.improvements,
+            "rewritten_better_answer": eval_rec.rewritten_answer
+        }
+        if eval_rec.raw_json:
+            try:
+                evaluation_data = json.loads(eval_rec.raw_json)
+            except Exception:
+                pass
+
     return {
         "session_id": session_id,
         "organization_id": sess.organization_id,
-        "report_markdown": content
+        "status": sess.status,
+        "report_markdown": content,
+        "evaluation": evaluation_data
     }
 
 @app.delete("/api/session/{session_id}")

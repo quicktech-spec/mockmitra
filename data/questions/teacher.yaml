@@ -1,0 +1,14 @@
+role: "Teacher"
+description: "Interview question bank for Primary/Secondary Teaching roles."
+
+levels:
+  "1-3 years":
+    warm_up: "Welcome to your teaching interview. Please introduce yourself, your subject area, and your core educational philosophy."
+    main_questions:
+      - "How do you differentiate instruction to accommodate diverse learning styles and students with Individualized Education Plans (IEP)?"
+      - "Describe your classroom management strategy for de-escalating disruptive behavior while maintaining a positive learning atmosphere."
+      - "How do you communicate with an anxious or frustrated parent concerned about their child's academic or social progress?"
+      - "Tell me about a creative lesson plan you designed that significantly boosted student engagement and conceptual understanding."
+      - "How do you use formative and summative assessments to adapt your teaching pace and address learning gaps?"
+      - "What approach do you take to foster an inclusive, empathetic, and culturally responsive classroom culture?"
+    closing: "Thank you for sharing your educational vision and classroom experience. That completes our interview today. Best of luck!"

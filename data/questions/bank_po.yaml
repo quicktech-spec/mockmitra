@@ -1,0 +1,14 @@
+role: "Bank PO"
+description: "Interview question bank for Bank Probationary Officer (Bank PO) roles."
+
+levels:
+  "1-3 years":
+    warm_up: "Welcome to your Bank Probationary Officer interview. Please introduce yourself and summarize your banking or finance background."
+    main_questions:
+      - "How do you evaluate credit risk and borrower repayment capacity when scrutinizing a commercial or retail loan application?"
+      - "Describe how you handle an angry branch customer demanding an immediate fee reversal or disputing an unauthorized transaction."
+      - "What procedural safeguards and KYC norms do you follow to prevent anti-money laundering (AML) and financial fraud in branch operations?"
+      - "Tell me about a time you identified a discrepancy in daily cash balance, branch ledger, or clearing reconciliations, and how you resolved it."
+      - "How do you prioritize cross-selling banking products and deposit mobilization while maintaining meticulous branch regulatory compliance?"
+      - "What measures do you take to monitor potential Non-Performing Assets (NPAs) and initiate early loan recovery workflows?"
+    closing: "Thank you for sharing your banking operations insights. That completes our interview session. Best of luck!"

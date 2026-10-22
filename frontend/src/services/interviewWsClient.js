@@ -135,11 +135,17 @@ export class InterviewWsClient {
     switch (type) {
       case 'state_change': {
         const uiState = mapServerStateToUi(payload.state);
-        this.onStateChange(uiState);
+        this.onStateChange(uiState, {
+          turnId: payload.turn_id,
+          questionId: payload.question_id,
+          rawState: payload.state
+        });
         break;
       }
       case 'question_meta': {
         this.onQuestionMeta({
+          turnId: payload.turn_id,
+          questionId: payload.question_id,
           questionNo: payload.question_no,
           totalQuestions: payload.total_questions,
           difficulty: payload.difficulty
@@ -148,6 +154,8 @@ export class InterviewWsClient {
       }
       case 'interviewer_caption': {
         this.onInterviewerCaption({
+          turnId: payload.turn_id,
+          questionId: payload.question_id,
           text: payload.text || '',
           final: !!payload.final
         });
@@ -155,6 +163,8 @@ export class InterviewWsClient {
       }
       case 'candidate_caption': {
         this.onCandidateCaption({
+          turnId: payload.turn_id,
+          questionId: payload.question_id,
           text: payload.text || '',
           final: !!payload.final
         });
@@ -162,6 +172,9 @@ export class InterviewWsClient {
       }
       case 'tts_audio_chunk': {
         this.onTTSAudioChunk({
+          turnId: payload.turn_id,
+          questionId: payload.question_id,
+          voice: payload.voice,
           audioBase64: payload.audio_base64,
           sentenceIdx: payload.sentence_idx,
           sentenceText: payload.sentence_text,
@@ -173,7 +186,9 @@ export class InterviewWsClient {
         this.onReportReady({
           sessionId: payload.session_id,
           reportPath: payload.report_path,
-          scores: payload.scores || {}
+          scores: payload.scores || {},
+          coverageSummary: payload.coverage_summary,
+          scoredTurnsCount: payload.scored_turns_count
         });
         break;
       }
@@ -256,8 +271,8 @@ export class InterviewWsClient {
     this.sendJson({ type: 'interrupt' });
   }
 
-  sendEndAnswer() {
-    this.sendJson({ type: 'end_answer' });
+  sendEndAnswer(turnId = null) {
+    this.sendJson({ type: 'end_answer', turn_id: turnId });
   }
 
   sendEndInterview() {

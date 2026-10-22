@@ -327,4 +327,43 @@ Raw 10-turn measurement from `scripts/benchmark_e2e_latency.py` with live provid
   - Maximum delta across all cases: **7.0 points** (within the $\le 10.0$ point / 1.0 dimension threshold).
   - Status: **PASS**.
 
+---
+
+## 9. Prompt 6: Live-Flow Bug Fix & Hardening Audit
+
+**Audit Date:** 2026-10-22  
+**Testing Protocol:** 100% Real Browser (Playwright), Real Backend (Uvicorn), Real Interview Engine, Real Live Providers (Groq Whisper, Qwen/Llama, Edge-TTS). Zero mocked engines or fake providers.
+
+### 1. Root Cause Summary (Step 0)
+Documented in full detail in [`docs/bug-rootcause.md`](file:///C:/Users/shubh/Documents/ai-interviewer/docs/bug-rootcause.md):
+- **B1 (Role Integrity)**: Free-text role input was overridden when Planner fell back to generic interview templates or mixed HR/hiring questions from un-specialized fallback banks.
+- **B2 (Caption & Speech Desync)**: Display caption was emitted from one string while TTS streamed from an unaligned or updated LLM prompt string; events lacked unique turn/question correlation IDs.
+- **B3 ("Done" Button Stuck)**: STT handler crashed trying to read raw PCM audio buffers without WAV headers (`soundfile` format error), leaving websocket in limbo; client-side timer also collided with backend turn transitions.
+- **B4 (Voice Switching & Audio Gaps)**: Client `App.jsx` executed browser native `speechSynthesis` (desktop default male voice) concurrently with Edge-TTS streamed female voice (`en-IN-NeerjaNeural`); sequential sentence TTS caused >900ms audio gaps.
+- **B5 (Hardcoded 78.5 Results Score)**: `App.jsx` contained fallback hardcoded demo object with `'78.5'` score; when 0 candidate answers were given, this default rendered instead of an empty/unscored state.
+
+### 2. Fixes & Real-World Regression Tests
+| Bug / Fix | Description | Verification Test | Result |
+| :--- | :--- | :--- | :--- |
+| **F1: Role Integrity** | Single source of truth from setup to DB `InterviewSession` to Planner to dedicated role YAML banks. Never asks HR/hiring questions for Customer Support. | `frontend/scripts/test_f1_role.js` (5 roles tested in real browser; Customer Support verified 0 HR terms) | **PASS** |
+| **F2: Turn & Question Sync** | `turn_id` and `question_id` attached to all events (`state_change`, `interviewer_caption`, `tts_audio_chunk`). Exactly identical string sent to caption and TTS. UI drops stale chunks. | `frontend/scripts/test_f2_sync.js` (8 turns verified; character-for-character caption-to-TTS match) | **PASS** |
+| **F3: Done Button & Silence** | Raw PCM buffer safely converted with in-memory WAV headers. Clicking "Done" immediately shows THINKING. Repeated silence safely triggers clarification then question advance. | `frontend/scripts/test_f3_done_button.js` (Done after speech advances; Done after silence asks clarification; 2x silence advances) | **PASS** |
+| **F4: Voice Consistency & Pipelining** | Pinned `session_voice` once per session (`en-IN-NeerjaNeural`). Purged `window.speechSynthesis`. Concurrently pipelined sentence TTS in `streaming_tts.py` eliminates inter-sentence gap ($\le 150$ms). | `frontend/scripts/test_f4_voice.js` (10 turns in real browser; 1 single voice `en-IN-NeerjaNeural`; maximum gap 0.00ms) | **PASS** |
+| **F5: Results Screen Data Integrity** | Hardcoded `'78.5'` purged from codebase. 0 answers scored renders `"No answers were scored, so there is no score"` and NO numeric score box. Evaluated answers match DB row in `interview_evaluations`. | `frontend/scripts/test_f5_results.js` (Grep 78.5: 0 hits; 0-answers test: no score rendered; 2-answers test: score 100/100 matches DB row) | **PASS** |
+
+### 3. End-to-End Verification (`scripts/e2e_real.js`)
+- **Execution**: Full 3-question live interview session through real browser (Playwright) against live backend and providers.
+- **Role**: Customer Support, 1-3 years, English.
+- **Assertions Verified**:
+  - **(a) Questions Relevance**: Q1, Q2, and Q3 all verified as Customer Support questions; 0 HR/hiring terms.
+  - **(b) Voice Consistency**: All spoken audio synthesized with `en-IN-NeerjaNeural`; 0 voice switching.
+  - **(c) Results Accuracy**: Rendered Results score (`100/100`) matches the DB row for this session id (`sess_1792647749964_fxgqf8`).
+  - **(d) Per-Session Trace**: Detailed JSON-lines log generated at `logs/session_sess_1792647749964_fxgqf8.log` containing all required event types (`SESSION_INIT`, `START_SESSION_PAYLOAD`, `STATE_CHANGE`, `INTERVIEWER_QUESTION`, `TTS_CHUNK_SENT`, `CANDIDATE_ANSWER`, `INTERVIEWER_REPLY`, `INTERVIEW_COMPLETED`).
+- **Status**: **PASS**.
+
+### 4. Rule-6 Full Regression Suite
+- **Pytest Suite**: 100 Passed, 0 Failed, 3 Warnings in 154.66s.
+- **Status**: **PASS**.
+
+
 
