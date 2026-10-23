@@ -4,6 +4,8 @@ import logging
 from typing import Optional, List
 from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +39,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+samples_dir = os.path.join(BASE_DIR, "data", "tts_samples")
+if os.path.exists(samples_dir):
+    app.mount("/samples", StaticFiles(directory=samples_dir, html=True), name="samples")
+
+@app.get("/listen")
+def redirect_to_listening_sheet():
+    return RedirectResponse(url="/samples/listen.html")
 
 class StartSessionRequest(BaseModel):
     role: str = "Software Developer"
