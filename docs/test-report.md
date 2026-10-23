@@ -421,6 +421,28 @@ Documented in full detail in [`docs/bug-rootcause.md`](file:///C:/Users/shubh/Do
 - **Pytest Suite**: 108 Passed, 0 Failed in 170.23s.
 - **Status**: **PASS**.
 
+---
+
+## Prompt 8: Report Correctness, One Cross-Question Rule, Speed (2026-10-23)
+
+### Replaced Follow-Up Rule & Test Updates (User-Requested Rule Change)
+Per explicit user instruction in Prompt 8 Task 3, the multi-follow-up interview rule was modified:
+1. **Prior Rule:** Allowed up to 2 follow-ups per main question before advancing (`current_followup_count < 2`). Tested in `test_followup_limit_max_two`.
+2. **New Invariant (User-Requested):**
+   - Candidate receives **EXACTLY ONE** cross-question per main question on scorable answers (`current_followup_count < 1`).
+   - The candidate's response to the cross-question immediately advances to the next main question. A second follow-up is NEVER asked.
+   - Awkward turns (`skip`, `silence`, `garbled`) advance immediately with zero follow-ups.
+3. **Replaced Tests (Documented, Not Deleted Silently):**
+   - `tests/test_interview_engine.py`: `test_followup_limit_max_two` was intentionally updated to `test_followup_limit_exactly_one` to verify the single cross-question boundary and immediate advance.
+   - `tests/test_decision_engine.py`: updated from 2 follow-ups to 1 follow-up ceiling.
+   - `tests/test_task3_task4_speed.py`: added `test_exactly_one_cross_question_and_advance` and `test_no_cross_question_on_skip_silence` covering the new behavior under real conditions.
+
+### Report Correctness & Unified 0-10 Scale
+- `tests/test_report_rootcause.py`: Reproduces and validates fixes for user session defects (4 candidate answers correctly counted; turns_summary populated; mathematical consistency enforced; non-empty feedback).
+- `tests/test_report_task2.py`: Verifies unified 0-10 scale $(x-1)/4 \times 10$, zero answers handling (0/100 and mic warning), 4 of 6 answered scenario with recomputed headline matching $\sum(\text{scores\_10}) / (N \times 10) \times 100$, and markdown report with dimensions out of 10 and zero `/ 5.0` occurrences.
+- `tests/test_task3_task4_speed.py`: Verifies speed architecture with evaluations off critical path and Done button audio flush preserving known last word ("python").
+
+
 
 
 

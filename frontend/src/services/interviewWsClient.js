@@ -148,7 +148,8 @@ export class InterviewWsClient {
           questionId: payload.question_id,
           questionNo: payload.question_no,
           totalQuestions: payload.total_questions,
-          difficulty: payload.difficulty
+          difficulty: payload.difficulty,
+          isFollowup: !!payload.is_followup
         });
         break;
       }
@@ -187,8 +188,17 @@ export class InterviewWsClient {
           sessionId: payload.session_id,
           reportPath: payload.report_path,
           scores: payload.scores || {},
+          scores10: payload.scores_10 || {},
           coverageSummary: payload.coverage_summary,
-          scoredTurnsCount: payload.scored_turns_count
+          scoredTurnsCount: payload.scored_turns_count,
+          answeredCount: payload.answered_count,
+          totalPlannedQuestions: payload.total_planned_questions,
+          answeredAverage10: payload.answered_average_10,
+          calculationExplanation: payload.calculation_explanation,
+          turnsSummary: payload.turns_summary || [],
+          strengths: payload.strengths || [],
+          improvements: payload.improvements || [],
+          languageCoaching: payload.language_coaching || []
         });
         break;
       }

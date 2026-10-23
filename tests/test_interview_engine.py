@@ -31,23 +31,41 @@ def test_warm_up_and_question_flow(mock_settings):
     assert engine.state == "main_question"
     assert engine.current_question_idx == 0
 
-    # 3. Answer Question 1 (complete answer > 15 words with example)
+    # 3. Answer Question 1 Main -> Triggers exactly ONE cross-question
     reply2, finished = engine.process_candidate_turn(
         "I worked on pitching products during college festivals, giving a concrete example of selling 50 tickets in 2 days."
     )
     assert finished is False
+    assert engine.state == "follow_up"
+    assert engine.current_followup_count == 1
+
+    # 4. Answer Question 1 Cross-Question -> Immediately advances to Question 2
+    reply2_cross, finished = engine.process_candidate_turn(
+        "I focused on understanding the buyer objections and offering tailored discounts."
+    )
+    assert finished is False
     assert engine.state == "main_question"
     assert engine.current_question_idx == 1
+    assert engine.current_followup_count == 0
 
-    # 4. Answer Question 2 (complete answer) -> Moves to Closing
+    # 5. Answer Question 2 Main -> Triggers exactly ONE cross-question
     reply3, finished = engine.process_candidate_turn(
         "For rejection, I always listen carefully to customer objections, for example when a client said no to pricing."
     )
+    assert finished is False
+    assert engine.state == "follow_up"
+    assert engine.current_followup_count == 1
+
+    # 6. Answer Question 2 Cross-Question -> Moves to Closing / Completed
+    reply3_cross, finished = engine.process_candidate_turn(
+        "I restructured the payment schedule into quarterly milestones which they accepted."
+    )
     assert finished is True
     assert engine.state == "completed"
-    assert "concludes" in reply3.lower() or "best of luck" in reply3.lower()
+    assert "concludes" in reply3_cross.lower() or "best of luck" in reply3_cross.lower()
 
-def test_followup_limit_max_two(mock_settings):
+def test_followup_limit_exactly_one(mock_settings):
+    """Prompt 8 Rule: Exactly ONE cross-question per main question, then advance to next question."""
     engine = InterviewEngine(
         session_id="test-session-2",
         role="Sales Executive",
@@ -61,20 +79,14 @@ def test_followup_limit_max_two(mock_settings):
     engine.process_candidate_turn("I am Rahul.")
 
     with patch.object(engine, "_generate_llm_response", return_value="Can you give me an example?"):
-        # Very short answer 1 -> Follow-up 1
+        # Main Answer -> Follow-up 1 (cross-question)
         reply_fu1, fin = engine.process_candidate_turn("I pitch well.")
         assert fin is False
         assert engine.state == "follow_up"
         assert engine.current_followup_count == 1
 
-        # Very short answer 2 -> Follow-up 2
-        reply_fu2, fin = engine.process_candidate_turn("I just explain features.")
-        assert fin is False
-        assert engine.state == "follow_up"
-        assert engine.current_followup_count == 2
-
-        # Very short answer 3 -> Limit reached (max 2)! Must advance to next main question
-        reply_adv, fin = engine.process_candidate_turn("Yes that is all.")
+        # Follow-up Answer -> Exactly 1 reached! Must immediately advance to next main question (NO 2nd follow-up)
+        reply_adv, fin = engine.process_candidate_turn("I just explain features.")
         assert fin is False
         assert engine.state == "main_question"
         assert engine.current_question_idx == 1

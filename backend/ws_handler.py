@@ -229,13 +229,15 @@ class InterviewWebSocketHandler:
         self.current_question_id = "q_0"
         warmup_q = self.engine.start_interview()
 
+        total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
         await self.set_state("speaking")
         await self.send_json({
             "type": "question_meta",
             "turn_id": self.turn_id,
             "question_id": self.current_question_id,
-            "question_no": self.question_no,
-            "total_questions": len(self.engine.main_questions) + 2,
+            "question_no": 1,
+            "total_questions": total_planned,
+            "is_followup": False,
             "difficulty": self.engine.current_difficulty
         })
         # F2 Sync: Exactly the same warmup_q string sent to caption and TTS
@@ -298,21 +300,24 @@ class InterviewWebSocketHandler:
 
             # 2. Advance interview turn in engine
             reply, is_done = self.engine.process_candidate_turn(candidate_text)
-            self.question_no = min(self.question_no + 1, len(self.engine.main_questions) + 2)
+            total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
+            is_fu = (self.engine.state == "follow_up")
+            current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
 
             if self.engine.state == "warm_up":
                 self.current_question_id = "q_0"
             elif self.engine.state == "closing" or is_done:
                 self.current_question_id = "q_closing"
             else:
-                self.current_question_id = f"q_{self.engine.current_question_idx + 1}"
+                self.current_question_id = f"q_{self.engine.current_question_idx + 1}{'_fu' if is_fu else ''}"
 
             await self.send_json({
                 "type": "question_meta",
                 "turn_id": self.turn_id,
                 "question_id": self.current_question_id,
-                "question_no": self.question_no,
-                "total_questions": len(self.engine.main_questions) + 2,
+                "question_no": current_q_num,
+                "total_questions": total_planned,
+                "is_followup": is_fu,
                 "difficulty": self.engine.current_difficulty
             })
 
@@ -353,6 +358,9 @@ class InterviewWebSocketHandler:
         await self.set_state("thinking")
         evaluator = InterviewEvaluator(settings=self.settings)
 
+        turns_summary = self.engine.get_evaluated_turns_summary() if self.engine else []
+        planned_questions = self.engine.main_questions if self.engine else []
+
         db = SessionLocal()
         try:
             report = evaluator.evaluate(
@@ -361,7 +369,9 @@ class InterviewWebSocketHandler:
                 level=self.level,
                 language="hi" if "hi" in self.language.lower() else "en",
                 history=self.engine.history if self.engine else [],
-                db_session=db
+                db_session=db,
+                turns_summary=turns_summary,
+                planned_questions=planned_questions
             )
 
             # Mark session COMPLETED in SQLite database
@@ -382,7 +392,7 @@ class InterviewWebSocketHandler:
             level=self.level,
             language=self.language,
             report=report,
-            turns_summary=self.engine.decisions_history if self.engine else []
+            turns_summary=getattr(report, "turns_summary", None) or turns_summary
         )
 
         if self.tracer:
@@ -397,8 +407,17 @@ class InterviewWebSocketHandler:
             "session_id": self.session_id,
             "report_path": report_path,
             "scores": report.scores.model_dump(),
+            "scores_10": getattr(report, "scores_10", {}),
             "coverage_summary": getattr(report, "coverage_summary", ""),
-            "scored_turns_count": getattr(report, "scored_turns_count", 0)
+            "scored_turns_count": getattr(report, "scored_turns_count", 0),
+            "answered_count": getattr(report, "answered_count", 0),
+            "total_planned_questions": getattr(report, "total_planned_questions", 0),
+            "answered_average_10": getattr(report, "answered_average_10", 0.0),
+            "calculation_explanation": getattr(report, "calculation_explanation", ""),
+            "turns_summary": getattr(report, "turns_summary", []),
+            "strengths": getattr(report, "strengths", []),
+            "improvements": getattr(report, "improvements", []),
+            "language_coaching": getattr(report, "language_coaching", [])
         })
         await self.set_state("idle")
 

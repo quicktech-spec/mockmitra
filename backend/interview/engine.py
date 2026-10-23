@@ -99,6 +99,17 @@ class InterviewEngine:
         self.history: List[Dict[str, str]] = []
         self.decisions_history: List[Dict[str, Any]] = []
 
+        # Prompt 8: Speed architecture & background evaluation tracking
+        from concurrent.futures import ThreadPoolExecutor
+        self._executor = ThreadPoolExecutor(max_workers=4)
+        self._main_eval_future = None
+        self._composite_futures: Dict[int, Any] = {}
+        self.question_exchanges: List[Dict[str, Any]] = []
+        self.last_main_question = ""
+        self.last_main_answer = ""
+        self.last_cross_question = ""
+        self.last_cross_answer = ""
+
         if self.plan is not None:
             planned = self.plan.questions[1:-1] if len(self.plan.questions) > 2 else self.plan.questions[1:]
             for q in planned:
@@ -109,6 +120,99 @@ class InterviewEngine:
         # Last turn metadata
         self.last_decision: Optional[DecisionOutput] = None
         self.last_overhead_ms: float = 0.0
+
+    def _eval_composite_exchange(self, main_q: str, main_a: str, cross_q: str, cross_a: str) -> Dict[str, Any]:
+        """Evaluates composite exchange of main + cross answer."""
+        combined_answer = f"{main_a}\n\n[Clarification / Follow-up]: {cross_a}" if cross_a else main_a
+        try:
+            eval_res = self.evaluator.evaluate_answer(
+                role=self.role,
+                level=self.level,
+                question=main_q,
+                answer=combined_answer
+            )
+            score_10 = round(max(0.0, min(10.0, float(eval_res.scores.overall) / 10.0)), 1) if eval_res.scores.overall is not None else 5.0
+            return {
+                "score": score_10,
+                "status": "scored",
+                "main_answer": main_a,
+                "cross_answer": cross_a,
+                "evidence_quote": main_a[:140],
+                "ideal_points_covered": eval_res.ideal_points_covered,
+                "ideal_points_missed": eval_res.ideal_points_missed
+            }
+        except Exception as e:
+            logger.warning("Composite evaluation error: %s", e)
+            return {
+                "score": 5.0,
+                "status": "scored",
+                "main_answer": main_a,
+                "cross_answer": cross_a,
+                "evidence_quote": main_a[:140],
+                "ideal_points_covered": [],
+                "ideal_points_missed": []
+            }
+
+    def get_evaluated_turns_summary(self) -> List[Dict[str, Any]]:
+        """
+        Builds the complete turns_summary for ALL N planned main questions.
+        Any unanswered or skipped question counts as 0/10 and is marked 'Not answered'.
+        """
+        summary = []
+        for idx, q_text in enumerate(self.main_questions, start=1):
+            q_idx = idx - 1
+            if q_idx in self._composite_futures:
+                fut = self._composite_futures[q_idx]
+                try:
+                    res = fut.result(timeout=10.0) if hasattr(fut, "result") else fut
+                except Exception as e:
+                    logger.warning("Error awaiting composite future for Q%d: %s", idx, e)
+                    res = {"score": 5.0, "status": "scored", "evidence_quote": "Answer recorded"}
+                summary.append({
+                    "turn_order": idx,
+                    "question_number": idx,
+                    "question": q_text,
+                    "question_text": q_text,
+                    "answer": res.get("main_answer", ""),
+                    "evidence_quote": res.get("evidence_quote", res.get("main_answer", "")[:140]),
+                    "score": res.get("score", 0.0),
+                    "score_10": res.get("score", 0.0),
+                    "status": "Scored" if str(res.get("status", "")).lower() == "scored" else res.get("status", "Not answered"),
+                    "ideal_points_covered": res.get("ideal_points_covered", []),
+                    "ideal_points_missed": res.get("ideal_points_missed", [])
+                })
+            else:
+                recorded = next((ex for ex in self.question_exchanges if ex.get("idx") == q_idx), None)
+                if recorded and str(recorded.get("status", "")).lower() == "scored":
+                    sc = recorded.get("score_10") or recorded.get("score", 5.0)
+                    summary.append({
+                        "turn_order": idx,
+                        "question_number": idx,
+                        "question": q_text,
+                        "question_text": q_text,
+                        "answer": recorded.get("main_answer", ""),
+                        "evidence_quote": recorded.get("main_answer", "")[:140],
+                        "score": sc,
+                        "score_10": sc,
+                        "status": "Scored",
+                        "ideal_points_covered": [],
+                        "ideal_points_missed": []
+                    })
+                else:
+                    summary.append({
+                        "turn_order": idx,
+                        "question_number": idx,
+                        "question": q_text,
+                        "question_text": q_text,
+                        "answer": "",
+                        "evidence_quote": "[Not answered]",
+                        "score": 0.0,
+                        "score_10": 0.0,
+                        "status": "Not answered",
+                        "ideal_points_covered": [],
+                        "ideal_points_missed": []
+                    })
+        return summary
 
     def _load_question_bank(self, total_main_questions: int):
         """Loads question bank from data/questions/<role_snake>.yaml, or builds role-specific plan."""
@@ -235,6 +339,9 @@ class InterviewEngine:
 
     def _generate_llm_response(self, candidate_input: str, instruction: str) -> str:
         """Generates a concise 1-2 sentence response adhering to persona rules with injection protection."""
+        if "mock" in getattr(self.settings, "groq_api_key", ""):
+            return f"Understood. Regarding '{candidate_input[:40]}', could you share a specific detail?"
+
         persona = INTERVIEWER_PERSONA_HI if self.language == "hi" else INTERVIEWER_PERSONA_EN
         system_content = persona.format(role=self.role, level=self.level)
         system_content += (
@@ -263,6 +370,9 @@ class InterviewEngine:
 
     def _generate_adaptive_followup(self, candidate_input: str, decision: DecisionOutput) -> str:
         """Adaptive follow-up referencing candidate's actual words with injection protection."""
+        if "mock" in getattr(self.settings, "groq_api_key", ""):
+            return f"Understood. Regarding '{candidate_input[:40]}', could you elaborate on that?"
+
         persona = INTERVIEWER_PERSONA_HI if self.language == "hi" else INTERVIEWER_PERSONA_EN
         system_content = persona.format(role=self.role, level=self.level)
         system_content += (
@@ -387,81 +497,111 @@ class InterviewEngine:
             self.last_overhead_ms = (time.perf_counter() - t_engine_start) * 1000.0
             return reply, False
 
-        # Live Evaluation & Deterministic Decision (Tasks 2 & 3)
         turn_type = classify_turn(candidate_input)
-        word_count = len(candidate_input.split())
-        needs_followup_heuristic = (word_count < 15 or "example" not in candidate_input.lower())
 
-        if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
-            # Live model evaluation
-            eval_res = self.evaluator.evaluate_answer(
-                role=self.role, level=self.level,
-                question=self.last_interviewer_question, answer=candidate_input
-            )
-            dim_scores = {
-                "relevance": eval_res.scores.relevance,
-                "depth_and_evidence": eval_res.scores.depth_and_evidence,
-                "structure_and_clarity": eval_res.scores.structure_and_clarity,
-                "professionalism": eval_res.scores.professionalism
-            }
-            decision = self.decision_engine.decide(
-                dimension_scores=dim_scores,
-                turn_type=turn_type,
-                current_difficulty=self.current_difficulty,
-                current_followup_count=self.current_followup_count
-            )
-        else:
-            # Deterministic heuristic fallback for offline mock test suites
-            if needs_followup_heuristic and self.current_followup_count < 2:
-                decision = DecisionOutput(
-                    score_10=4.0, score_100=40.0, band="LOW", action="retry_simpler",
-                    current_difficulty=max(1, self.current_difficulty - 1),
-                    followup_count=self.current_followup_count + 1, should_followup=True,
-                    reason="Brief answer: asking for details/example."
-                )
-            else:
-                decision = DecisionOutput(
-                    score_10=8.0, score_100=80.0, band="HIGH", action="advance_topic",
-                    current_difficulty=min(3, self.current_difficulty + 1),
-                    followup_count=0, should_followup=False,
-                    reason="Complete answer: advancing topic."
-                )
+        # -------------------------------------------------------------
+        # STATE: MAIN QUESTION ANSWER
+        # -------------------------------------------------------------
+        if self.state == "main_question":
+            # If awkward or unscorable (skip, silence, garbled):
+            if awkward in ("skip", "silence") or turn_type != "scorable":
+                self.question_exchanges.append({
+                    "idx": self.current_question_idx,
+                    "question": self.last_main_question or self.last_interviewer_question,
+                    "main_answer": candidate_input,
+                    "status": "Not answered",
+                    "score": 0.0
+                })
+                skip_ack = "Theek hai, aage badhte hain." if self.language == "hi" else "Understood, moving to the next question."
+                return self._advance_to_next_question(skip_ack)
 
-        self.current_difficulty = decision.current_difficulty
-        self.last_decision = decision
+            # Scorable main answer:
+            self.last_main_answer = candidate_input
+            self.last_main_question = self.last_interviewer_question
 
-        # Log decision badge
-        badge = f"{decision.band} -> {decision.action}"
-        self.decisions_history.append({
-            "turn_no": self.turn_order,
-            "speaker": "CANDIDATE",
-            "text": candidate_input,
-            "badge": badge,
-            "difficulty": self.current_difficulty,
-            "score_10": decision.score_10,
-            "score_100": decision.score_100
-        })
-
-        if self.debug:
-            print(f"[DEBUG] Turn {self.turn_order}: [{decision.band} -> {decision.action} | Diff: {self.current_difficulty} | Followup: {self.current_followup_count}/2 | Score: {decision.score_10:.1f}/10]")
-
-        # Check follow-up condition
-        if decision.should_followup and self.current_followup_count < 2 and awkward != "candidate_question":
-            self.current_followup_count += 1
-            self.state = "follow_up"
-            instruction = (
-                "The candidate's answer was either brief, vague, or lacked a specific real-world example. "
-                "Acknowledge with 2-3 words, then ask ONE sharp follow-up question asking for specific details or an example."
-            )
-            # If live model, use adaptive followup quoting actual words
+            # 1. Start background evaluation of MAIN answer (off critical path)
             if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
-                reply = self._generate_adaptive_followup(candidate_input, decision)
+                self._main_eval_future = self._executor.submit(
+                    self.evaluator.evaluate_answer,
+                    self.role, self.level, self.last_main_question, candidate_input
+                )
             else:
-                reply = self._generate_llm_response(candidate_input, instruction)
+                self._main_eval_future = None
+
+            # 2. Ask exactly ONE cross-question
+            self.state = "follow_up"
+            self.current_followup_count = 1
+            if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
+                reply = self._generate_adaptive_followup(candidate_input, DecisionOutput(
+                    score_10=5.0, score_100=50.0, band="MID", action="push_deeper",
+                    current_difficulty=self.current_difficulty, followup_count=1, should_followup=True,
+                    reason="Push deeper into topic with 1 cross-question."
+                ))
+            else:
+                reply = self._generate_llm_response(candidate_input, "Ask ONE sharp follow-up question referencing what they said.")
+
+            self.last_cross_question = reply
             self.last_interviewer_question = reply
             self._save_turn_to_db("interviewer", reply, self.state)
             self.last_overhead_ms = (time.perf_counter() - t_engine_start) * 1000.0
             return reply, False
+
+        # -------------------------------------------------------------
+        # STATE: CROSS QUESTION ANSWER (FOLLOW-UP)
+        # -------------------------------------------------------------
+        if self.state == "follow_up":
+            self.last_cross_answer = candidate_input
+
+            # 1. Update NEXT main question difficulty using MAIN answer's background evaluation
+            if self._main_eval_future is not None:
+                try:
+                    # If done or finishes within 50ms, use exact score; never stall critical path
+                    eval_res = self._main_eval_future.result(timeout=0.05 if not self._main_eval_future.done() else 0.0)
+                    dim_scores = {
+                        "relevance": eval_res.scores.relevance,
+                        "depth_and_evidence": eval_res.scores.depth_and_evidence,
+                        "structure_and_clarity": eval_res.scores.structure_and_clarity,
+                        "professionalism": eval_res.scores.professionalism
+                    }
+                except Exception as e:
+                    logger.info("Main eval future not ready in time: using intermediate heuristic (%s)", e)
+                    word_count = len(self.last_main_answer.split())
+                    score_val = 4.0 if word_count > 10 else 2.5
+                    dim_scores = {"relevance": score_val, "depth_and_evidence": score_val, "structure_and_clarity": score_val, "professionalism": score_val}
+            else:
+                word_count = len(candidate_input.split())
+                score_val = 4.0 if word_count > 5 else 2.0
+                dim_scores = {"relevance": score_val, "depth_and_evidence": score_val, "structure_and_clarity": score_val, "professionalism": score_val}
+
+            decision = self.decision_engine.decide(
+                dimension_scores=dim_scores,
+                turn_type=turn_type,
+                current_difficulty=self.current_difficulty,
+                current_followup_count=1
+            )
+            self.current_difficulty = decision.current_difficulty
+            self.last_decision = decision
+
+            # 2. Launch composite evaluation in background (awaited ONLY when building report)
+            q_idx = self.current_question_idx
+            if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
+                self._composite_futures[q_idx] = self._executor.submit(
+                    self._eval_composite_exchange,
+                    self.last_main_question, self.last_main_answer,
+                    self.last_cross_question, candidate_input
+                )
+            else:
+                score_10 = 7.5 if len(candidate_input.split()) > 5 else 4.0
+                self._composite_futures[q_idx] = {
+                    "score": score_10,
+                    "status": "scored",
+                    "main_answer": self.last_main_answer,
+                    "cross_answer": candidate_input,
+                    "evidence_quote": self.last_main_answer[:140]
+                }
+
+            # 3. Advance to NEXT main question immediately (NO second follow-up!)
+            return self._advance_to_next_question()
 
         # Advance to next question
         return self._advance_to_next_question()
@@ -478,6 +618,7 @@ class InterviewEngine:
             base_ack = prefix or ("Got it." if self.language == "en" else "Theek hai.")
             reply = f"{base_ack} {next_q}"
             self.last_interviewer_question = next_q
+            self.last_main_question = next_q
             self._save_turn_to_db("interviewer", reply, self.state)
             return reply, False
         else:

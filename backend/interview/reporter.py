@@ -21,6 +21,12 @@ def format_session_markdown(
     """Formats an exhaustive, elegant Markdown session report."""
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     overall_score = report.scores.overall if report.scores.overall is not None else 0.0
+    scores_10 = getattr(report, "scores_10", {}) or {}
+    explanation = getattr(report, "calculation_explanation", "")
+    answered_avg = getattr(report, "answered_average_10", 0.0)
+    answered_cnt = getattr(report, "answered_count", 0)
+    total_q = getattr(report, "total_planned_questions", 0)
+    summary_rows = getattr(report, "turns_summary", []) or turns_summary or []
 
     md = f"""# Interview Assessment Report: {session_id}
 
@@ -35,13 +41,18 @@ def format_session_markdown(
 
 ## 1. Executive Summary & Scores
 
-| Evaluation Dimension | Score (1-5) | Weight | Normalized Impact |
+| Evaluation Dimension | Score (0-10) | Weight | Normalized Impact |
 |:---------------------|:-----------:|:------:|:-----------------:|
-| **Relevance** | {report.scores.relevance or 'N/A'}/5.0 | 30% | Direct task alignment |
-| **Depth & Evidence** | {report.scores.depth_and_evidence or 'N/A'}/5.0 | 30% | Concrete metrics & tools |
-| **Structure & Clarity** | {report.scores.structure_and_clarity or 'N/A'}/5.0 | 20% | Logical STAR flow |
-| **Professionalism** | {report.scores.professionalism or 'N/A'}/5.0 | 20% | Ownership & accountability |
+| **Relevance** | {scores_10.get('relevance', 0.0):.1f}/10 | 30% | Direct task alignment |
+| **Depth & Evidence** | {scores_10.get('depth_and_evidence', 0.0):.1f}/10 | 30% | Concrete metrics & tools |
+| **Structure & Clarity** | {scores_10.get('structure_and_clarity', 0.0):.1f}/10 | 20% | Logical STAR flow |
+| **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 | 20% | Ownership & accountability |
 | **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **100%** | **{report.status.capitalize()}** |
+
+**Average on answered questions only:** {answered_avg:.1f}/10 ({answered_cnt} of {total_q} answered)
+
+### How this score was calculated:
+{explanation or f"Overall Score = (Sum of question scores) / ({total_q} * 10) * 100 = {overall_score:.1f}/100"}
 
 ---
 
@@ -60,22 +71,26 @@ def format_session_markdown(
     else:
         md += "- Continue incorporating specific quantitative metrics and production impact numbers into STAR stories.\n"
 
-    md += "\n---\n\n## 4. Exemplary Rewritten STAR Answer\n"
+    if getattr(report, "language_coaching", None):
+        md += "\n---\n\n## 4. Language & Communication Coaching\n"
+        for coach in report.language_coaching:
+            md += f"- {coach}\n"
+
+    md += "\n---\n\n## 5. Exemplary Rewritten STAR Answer\n"
     md += f"**Weakest Question Addressed:** {report.weakest_question}\n\n"
     md += f"**Candidate's Spoken Answer:**\n> {report.candidate_original_answer}\n\n"
     md += f"**Recommended High-Impact STAR Response:**\n> {report.rewritten_better_answer}\n"
 
-    if turns_summary:
-        md += "\n---\n\n## 5. Live Interview Trajectory & Decision Badges\n\n"
-        md += "| Turn | Speaker | Content | Decision Badge | Target Difficulty |\n"
-        md += "|:----:|:-------:|:--------|:--------------:|:-----------------:|\n"
-        for t in turns_summary:
-            turn_no = t.get("turn_no", "-")
-            spk = t.get("speaker", "N/A")
-            txt = t.get("text", "").replace("|", "/")[:100]
-            badge = t.get("badge", "N/A")
-            diff = t.get("difficulty", "-")
-            md += f"| {turn_no} | {spk} | {txt}... | `{badge}` | D{diff} |\n"
+    if summary_rows:
+        md += "\n---\n\n## 6. Per-Question Detailed Breakdown (All Planned Questions)\n\n"
+        md += "| Question # | Question Text | Status | Score (0-10) |\n"
+        md += "|:----------:|:--------------|:------:|:------------:|\n"
+        for row in summary_rows:
+            q_num = row.get("question_number", "-")
+            q_txt = row.get("question_text", "").replace("|", "/")[:100]
+            st = row.get("status", "Not answered")
+            sc = row.get("score_10", 0.0)
+            md += f"| Q{q_num} | {q_txt} | {st} | {sc:.1f}/10 |\n"
 
     return md
 
@@ -98,17 +113,18 @@ def save_session_report(
 def print_console_report(session_id: str, role: str, level: str, report: EvaluationReport):
     """Prints a structured, readable report to the console."""
     ov = report.scores.overall if report.scores.overall is not None else 0.0
+    scores_10 = getattr(report, "scores_10", {}) or {}
     print("\n" + "=" * 80)
     print(f"INTERVIEW EVALUATION REPORT: {session_id}")
     print(f"Role: {role} | Seniority: {level} | Status: {report.status.upper()}")
     print("=" * 80)
     print(f"OVERALL COMPOSITE SCORE: {ov:.1f} / 100.0")
     print("-" * 80)
-    print("DIMENSION SCORES (1.0 to 5.0 scale):")
-    print(f"  • Relevance:             {report.scores.relevance or 'N/A'}")
-    print(f"  • Depth & Evidence:      {report.scores.depth_and_evidence or 'N/A'}")
-    print(f"  • Structure & Clarity:   {report.scores.structure_and_clarity or 'N/A'}")
-    print(f"  • Professionalism:       {report.scores.professionalism or 'N/A'}")
+    print("DIMENSION SCORES (0.0 to 10.0 scale):")
+    print(f"  • Relevance:             {scores_10.get('relevance', 0.0):.1f} / 10")
+    print(f"  • Depth & Evidence:      {scores_10.get('depth_and_evidence', 0.0):.1f} / 10")
+    print(f"  • Structure & Clarity:   {scores_10.get('structure_and_clarity', 0.0):.1f} / 10")
+    print(f"  • Professionalism:       {scores_10.get('professionalism', 0.0):.1f} / 10")
     print("-" * 80)
     print("KEY STRENGTHS:")
     for s in report.strengths:

@@ -100,47 +100,32 @@ def test_difficulty_clamping_bounds(engine):
     dec_floor = engine.decide(dimension_scores=scores_low, current_difficulty=1, current_followup_count=0)
     assert dec_floor.current_difficulty == 1 # Clamped to 1, cannot drop below
 
-def test_max_2_followups_rule(engine):
+def test_exactly_one_cross_question_rule(engine):
+    """Prompt 8 Rule: Exactly ONE cross-question per main question, then advance topic immediately."""
     scores_high = {"relevance": 4.5, "depth_and_evidence": 4.5, "structure_and_clarity": 4.0, "professionalism": 4.0}
-    # Turn 1 on topic (followup_count 0 -> 1)
+    # Turn 1 on topic (followup_count 0 -> 1 allowed for cross-question)
     d1 = engine.decide(dimension_scores=scores_high, current_difficulty=1, current_followup_count=0)
     assert d1.action == "push_deeper"
     assert d1.followup_count == 1
     assert d1.should_followup is True
 
-    # Turn 2 on topic (followup_count 1 -> 2)
+    # Turn 2 on topic (followup_count 1 -> max 1 reached, MUST advance topic!)
     d2 = engine.decide(dimension_scores=scores_high, current_difficulty=2, current_followup_count=1)
-    assert d2.action == "push_deeper"
-    assert d2.followup_count == 2
-    assert d2.should_followup is True
-
-    # Turn 3 on topic (followup_count 2 -> MAX reached, must advance topic!)
-    d3 = engine.decide(dimension_scores=scores_high, current_difficulty=2, current_followup_count=2)
-    assert d3.action == "advance_topic"
-    assert d3.followup_count == 0
-    assert d3.should_followup is False
+    assert d2.action == "advance_topic"
+    assert d2.followup_count == 0
+    assert d2.should_followup is False
 
 def test_silence_skip_garbled_handling(engine):
-    # Silence on initial attempt: difficulty lowered by 1, 1 retry granted
+    """Prompt 8 Rule: No cross-question if answer is skipped, silent, or garbled."""
+    # Silence: difficulty lowered by 1, advances immediately without cross-question
     d_silence_1 = engine.decide(dimension_scores=None, turn_type="silence", current_difficulty=2, current_followup_count=0)
-    assert d_silence_1.action == "retry_simpler"
+    assert d_silence_1.action == "advance_topic"
     assert d_silence_1.current_difficulty == 1
-    assert d_silence_1.followup_count == 1
-    assert d_silence_1.should_followup is True
+    assert d_silence_1.followup_count == 0
+    assert d_silence_1.should_followup is False
 
-    # Silence on second attempt (retry attempt): forces advance to next topic
-    d_silence_2 = engine.decide(dimension_scores=None, turn_type="silence", current_difficulty=1, current_followup_count=1)
-    assert d_silence_2.action == "advance_topic"
-    assert d_silence_2.current_difficulty == 1
-    assert d_silence_2.followup_count == 0
-    assert d_silence_2.should_followup is False
-
-    # Skip handling: max 1 retry then advance
+    # Skip handling: advances immediately without cross-question
     d_skip_1 = engine.decide(dimension_scores=None, turn_type="skip", current_difficulty=3, current_followup_count=0)
-    assert d_skip_1.action == "retry_simpler"
+    assert d_skip_1.action == "advance_topic"
     assert d_skip_1.current_difficulty == 2
-    assert d_skip_1.should_followup is True
-
-    d_skip_2 = engine.decide(dimension_scores=None, turn_type="skip", current_difficulty=2, current_followup_count=1)
-    assert d_skip_2.action == "advance_topic"
-    assert d_skip_2.should_followup is False
+    assert d_skip_1.should_followup is False

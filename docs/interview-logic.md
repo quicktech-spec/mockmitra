@@ -1,107 +1,98 @@
 # Interview Engine Logic & Evaluation Workflow
 
-This document details the interview orchestration logic, question planning algorithm, fairness safeguards, adaptive decision tree, and scoring pipeline.
+**Decision Date:** 2026-10-23 (Prompt 8 Harmonization)
+
+This document details the interview orchestration logic, question planning algorithm, fairness safeguards, adaptive decision tree, speed design, and scoring pipeline.
 
 ---
 
-## 1. Dynamic Interview Planner
+## 1. Dynamic Interview Planner & Question Counts ($N$)
 
-The Planner (`backend/interview/planner.py`) dynamically creates customized interview schedules for ANY job role input as free text (e.g., *"Staff Nurse"*, *"Bank PO"*, *"Delivery Manager"*, *"DevOps Lead"*).
+The Planner (`backend/interview/planner.py`) creates customized interview schedules for ANY job role input as free text (e.g., *"Customer Support"*, *"Software Developer"*, *"Sales Executive"*).
 
-### 1.1 Question Distribution by Interview Length
-* **5-Minute Interview:** 4 to 5 questions (1 warm-up, 2 role/domain, 1 STAR behavioral, 1 closing).
-* **10-Minute Interview:** 6 to 8 questions (1 warm-up, 2-3 role/domain, 2-3 STAR behavioral, 1 closing).
-* **15-Minute Interview:** 9 to 12 questions (1 warm-up, 4-5 role/domain, 4-5 STAR behavioral, 1 closing).
+### 1.1 Definition of $N$ (Total Planned Main Questions)
+* $N$ represents the **Total Planned Main Questions** (e.g., $N = 6$ for a 10-minute session).
+* **Warm-up does NOT count in $N$:** The introductory warm-up is Question 0 and serves to establish microphone audio and candidate comfort. It is unscored and excluded from $N$.
+* **Closing does NOT count in $N$:** The closing question is an unscored farewell.
+* **On-Screen Counter Synchronization:** "Question X of N" displayed on the user's screen and $N$ in the evaluation report headline are guaranteed to be the exact same number.
 
 ### 1.2 Variety & Anti-Repetition Guard
 1. When generating a plan, the planner queries `question_history` for the last 30 questions asked for that specific role.
 2. The LLM is instructed with a strict anti-repetition constraint:
    - Generated questions must not duplicate or closely paraphrase past questions.
    - Target semantic overlap across successive runs is $< 30\%$.
-3. If LLM generation fails or returns invalid JSON after retries, the engine falls back to randomized questions from `data/questions/`.
-
-### 1.3 Handling Vague Roles
-If the input role lacks domain specificity (e.g., *"Job"*, *"Work"*, *"Employee"*), the system logs a notice and defaults to a General Professional Competency plan covering problem solving, teamwork, time management, and accountability.
+3. If LLM generation fails or returns invalid JSON after retries, the engine falls back to role-specific questions from `data/questions/<role_snake>.yaml`.
 
 ---
 
-## 2. Fairness & Protected Topic Safeguards
+## 2. Adaptive Turn Flow & The Exactly-One Cross-Question Rule
 
-### 2.1 Protected Topics (Zero Tolerance)
-Under no circumstances may an interview question touch on protected topics:
-* Age or date of birth
-* Marital or relationship status
-* Religion, caste, or faith
-* Physical or mental health / disability
-* Family planning, pregnancy, or childcare responsibilities
-
-The planner prompt strictly bans these themes, and automated test scans across generated plans verify zero protected topic presence.
-
-### 2.2 Content-Only Scoring
-Scoring evaluates candidate content and technical substance **ONLY**:
-* **Grammar & Accent Invariance:** Candidate answers with grammar slips or spoken in colloquial Hinglish receive the exact same score as polished standard English if the underlying factual content is identical.
-* **Restatement Protocol:** To prevent language bias, the evaluator restates candidate content points before assigning numerical scores.
-* **Decoupled Language Feedback:** Grammar suggestions are collected separately as unscored `language_coaching` and never alter content scores.
-
----
-
-## 3. Real-Time Per-Answer Evaluation
-
-After every candidate answer, the lightweight evaluator (`backend/interview/evaluator.py`) runs in $< 1.5\text{ s}$:
-1. **Turn Classification:** Categorizes the turn into `scorable`, `silent`, `skipped`, or `garbled`. Non-scorable turns are marked accordingly and not penalizingly scored.
-2. **Dimension Scoring (1.0 to 5.0):**
-   * **Relevance:** Does the response address the question asked?
-   * **Depth and Evidence:** Does the candidate provide specific metrics, tools, and real-world outcomes?
-   * **Structure and Clarity:** Is the logical flow orderly (e.g. STAR method)?
-   * **Professionalism:** Does the candidate exhibit ownership and a no-blame attitude?
-3. **Evidence Verification:** For every dimension, the evaluator extracts an exact quote from the candidate's answer. If the quote cannot be verified in the candidate's transcript, it is flagged as unverified.
-4. **Ideal Points Checklist:** The evaluator cross-references candidate claims against 3 to 5 expected ideal points, returning `ideal_points_covered` and `ideal_points_missed`.
-
----
-
-## 4. Adaptive Decision Engine
-
-The interview conversation is dynamically managed by the Decision Engine (`backend/interview/engine.py`):
+Per the 2026-10-23 Prompt 8 rule change, the follow-up loop is deterministic and predictable:
 
 ```
-                        +----------------------------+
-                        |  Candidate Answer Received |
-                        +----------------------------+
-                                      |
-                                      v
-                        +----------------------------+
-                        | Per-Answer Evaluation Run  |
-                        | (Overall Score: 0 - 100)   |
-                        +----------------------------+
-                                      |
-            +-------------------------+-------------------------+
-            |                                                   |
-            v                                                   v
-   [ Overall Score >= 70 ]                             [ Overall Score <= 49 ]
-            |                                                   |
-            v                                                   v
-+-------------------------+                         +-------------------------+
-| Strong Answer:          |                         | Struggling Answer:      |
-| Increase difficulty (+1)|                         | Decrease difficulty (-1)|
-| Probe advanced edge case|                         | Simplify concept        |
-+-------------------------+                         +-------------------------+
-            |                                                   |
-            +-------------------------+-------------------------+
-                                      |
-                                      v
-                   [ Are key ideal points missing? ]
-                                      |
-                      +---------------+---------------+
-                      | YES                           | NO
-                      v                               v
-          +-----------------------+       +-----------------------+
-          | Ask 1 Targeted        |       | Transition to Next    |
-          | Follow-Up Question    |       | Main Plan Question    |
-          +-----------------------+       +-----------------------+
+[Main Question X of N Asked]
+            |
+            v
+[Candidate Answers Main Question]
+            |
+   +--------+--------+
+   |                 |
+(Awkward: Skip/   (Scorable Answer)
+ Silence/Garbled)    |
+   |                 v
+   |       [Ask EXACTLY ONE Cross-Question]
+   |       (UI Displays: "Question X of N - follow-up")
+   |                 |
+   |                 v
+   |       [Candidate Answers Cross-Question]
+   |                 |
+   +--------+--------+
+            |
+            v
+[Advance Immediately to Question X+1 of N]
+(NO second follow-up under any circumstance!)
 ```
 
-* **Max Follow-ups:** A maximum of 1 follow-up question is asked per main question to keep the interview within the target time budget.
-* **Warm-up & Closing:** Warm-up and closing questions do not branch into technical follow-ups.
+### Key Rules
+1. **Exactly ONE Cross-Question:** Every scorable main question answer triggers at most one sharp, contextual follow-up (cross-question).
+2. **Immediate Advance:** The candidate's response to the cross-question immediately advances to the next main topic. A second follow-up is NEVER asked.
+3. **Awkward Turns Advance Without Follow-up:** If the candidate says "skip", remains silent, or speaks unintelligibly, the engine does NOT ask a cross-question; it acknowledges and immediately advances to the next main question.
+4. **On-Screen Metadata:**
+   - Main Question: `"Question X of N"`
+   - Cross-Question: `"Question X of N - follow-up"`
+
+---
+
+## 3. High-Speed Architecture (Evaluations Off Critical Path)
+
+To keep response latency under 3.0 seconds (median) and 5.0 seconds (p95), all heavy evaluations are decoupled from the user-facing audio path:
+
+1. **Main Answer Evaluation:**
+   - Evaluated asynchronously on a background `ThreadPoolExecutor` while the interviewer speaks the cross-question and the candidate speaks their cross-answer.
+   - When the cross-answer finishes, the main answer's evaluation is already completed, allowing the Decision Engine to set the difficulty for the next main question in $< 5\text{ ms}$.
+2. **Composite Exchange Evaluation:**
+   - The composite score (evaluating the main answer and cross answer together) is submitted to the background thread pool when the cross answer concludes.
+   - **Critical Path Invariance:** The engine speaks the next main question IMMEDIATELY without awaiting the composite evaluation.
+   - The composite evaluation future is stored in `_composite_futures` and is awaited **ONLY** when the session ends and the final report is constructed.
+3. **Done Button Audio Flush:**
+   - When the candidate clicks "Done", the frontend recorder stops streaming, flushes the final audio frame across the WebSocket, and only then transmits `end_answer`.
+   - This ensures the trailing words of candidate speech are fully captured and transcribed by STT.
+
+---
+
+## 4. Scoring & Report Calculation
+
+### Unified 0–10 Scale
+All dimensions and individual questions are scored on a unified 0 to 10 scale:
+$$\text{score\_10} = \frac{x - 1.0}{4.0} \times 10.0$$
+
+### Recomputable Headline Formula
+The headline overall score (/100) is deterministically computed from the per-question table:
+$$\text{Overall Score (/100)} = \frac{\sum_{i=1}^N \text{score\_10}_i}{N \times 10} \times 100$$
+
+* All $N$ planned questions are listed in the report. Unanswered or skipped questions receive `0.0/10` and are labeled `"Not answered"`.
+* A secondary line displays: `"Average on answered questions only: X/10 (M of N answered)"`.
+* Zero answers captured displays `0.0/100` and `"No answers were captured; check your microphone"`.
 
 ---
 

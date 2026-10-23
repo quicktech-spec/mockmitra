@@ -94,6 +94,12 @@ export class AudioRecorder {
     this.isStreaming = Boolean(streaming);
   }
 
+  async stopStreamingAndFlush() {
+    // Prompt 8: Flush the last audio chunk before signaling end_answer
+    this.isStreaming = false;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+
   _downsampleToPcm16(inputBuffer, inputSampleRate, targetSampleRate) {
     if (targetSampleRate === inputSampleRate) {
       const pcm16 = new Int16Array(inputBuffer.length);

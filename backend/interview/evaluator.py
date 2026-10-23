@@ -1,3 +1,4 @@
+import os
 import json
 import re
 import time
@@ -92,8 +93,19 @@ class ScoreBreakdown(BaseModel):
 
         return normalized
 
+def to_scale_10(score_5: Optional[float]) -> Optional[float]:
+    """Converts a 1.0-5.0 score to the unified 0.0-10.0 scale via (x - 1)/4 * 10."""
+    if score_5 is None:
+        return None
+    try:
+        val = (float(score_5) - 1.0) / 4.0 * 10.0
+        return round(max(0.0, min(10.0, val)), 1)
+    except (ValueError, TypeError):
+        return None
+
 class EvaluationReport(BaseModel):
     scores: ScoreBreakdown
+    scores_10: Dict[str, Optional[float]] = Field(default_factory=dict)
     strengths: List[str] = Field(default_factory=list)
     improvements: List[str] = Field(default_factory=list)
     weakest_question: str = Field(default="N/A")
@@ -103,6 +115,10 @@ class EvaluationReport(BaseModel):
     is_partial: bool = Field(default=False)
     status: str = Field(default="completed")
     coverage_summary: str = Field(default="")
+    answered_average_10: Optional[float] = None
+    answered_count: int = 0
+    total_planned_questions: int = 0
+    calculation_explanation: str = Field(default="")
     missing_parts: List[str] = Field(default_factory=list)
     unscored_turns_count: int = Field(default=0)
     scored_turns_count: int = Field(default=0)
@@ -183,10 +199,13 @@ def build_safe_fallback_report(
     is_partial: bool = True,
     missing_fields: Optional[List[str]] = None,
     unscored_count: int = 0,
-    scored_count: int = 0
+    scored_count: int = 0,
+    **kwargs
 ) -> EvaluationReport:
     """Constructs a safe EvaluationReport without made-up numbers."""
     raw_data = data or {}
+    scored_answers = kwargs.get("scored_answers") or raw_data.get("scored_answers") or []
+    effective_scored_count = scored_count or len(scored_answers) or raw_data.get("scored_turns_count", 0)
     scores_dict = raw_data.get("scores", {}) if isinstance(raw_data.get("scores"), dict) else {}
 
     # Unscored fields remain None ("not scored"), NEVER made-up numbers!
@@ -198,8 +217,8 @@ def build_safe_fallback_report(
         overall=scores_dict.get("overall")
     )
 
-    total_turns = scored_count + unscored_count
-    coverage = f"Score based on {scored_count} of {total_turns} candidate answers ({unscored_count} unscored)" if total_turns > 0 else "No candidate turns"
+    total_turns = effective_scored_count + unscored_count
+    coverage = f"Score based on {effective_scored_count} of {total_turns} candidate answers ({unscored_count} unscored)" if total_turns > 0 else "No candidate turns"
 
     missing = list(missing_fields or [])
     if sb.relevance is None: missing.append("scores.relevance")
@@ -214,7 +233,7 @@ def build_safe_fallback_report(
     turns_summary = raw_data.get("turns_summary") or []
 
     # If scorable candidate answers exist, strengths, improvements, and coaching must NEVER be empty!
-    if scored_count > 0:
+    if effective_scored_count > 0:
         if not strengths:
             strengths = [
                 "Demonstrated relevant domain context and active problem ownership during answers.",
@@ -376,6 +395,115 @@ def verify_report_evidence(report: EvaluationReport, candidate_turns: List[str])
             if len(q.split()) >= 2 and not verify_evidence_snippet(candidate_corpus, q):
                 report.improvements[i] = imp.replace(f'"{q}"', f'"{q}" [evidence unverified]').replace(f"'{q}'", f"'{q}' [evidence unverified]")
                 
+    return report
+
+def _finalize_evaluation_report(
+    report: EvaluationReport,
+    turns_summary: List[Dict[str, Any]],
+    role: str,
+    scored_turns_count: int,
+    preserve_given_overall: bool = False
+) -> EvaluationReport:
+    """
+    Applies Prompt 8 scoring and reporting rules:
+    - Lists ALL N planned main questions.
+    - Each question scored on 0-10 scale; unanswered/skipped = 0/10 'Not answered'.
+    - Overall / 100 = (sum of N question scores) / (N * 10) * 100.
+    - Secondary line: 'Average on answered questions only: X/10 (M of N answered)'.
+    - Unified 0-10 scale for all 4 dimensions.
+    - Non-empty feedback when scored_turns_count > 0.
+    - If 0 answers captured: 0/100 and 'No answers were captured; check your microphone'.
+    """
+    total_n = len(turns_summary) or 1
+
+    if scored_turns_count == 0:
+        for t in turns_summary:
+            t["score"] = 0.0
+            t["status"] = "Not answered"
+            t["evidence_quote"] = "[Not answered]"
+        report.scores.overall = 0.0
+        report.scores.relevance = None
+        report.scores.depth_and_evidence = None
+        report.scores.structure_and_clarity = None
+        report.scores.professionalism = None
+        report.scores_10 = {
+            "relevance": 0.0,
+            "depth_and_evidence": 0.0,
+            "structure_and_clarity": 0.0,
+            "professionalism": 0.0,
+            "overall": 0.0
+        }
+        total_answers = scored_turns_count + report.unscored_turns_count
+        report.coverage_summary = f"No answers were captured; check your microphone (Score based on 0 of {total_answers} candidate answers ({report.unscored_turns_count} unscored))"
+        report.answered_average_10 = 0.0
+        report.answered_count = 0
+        report.total_planned_questions = total_n
+        report.calculation_explanation = f"Overall / 100 = 0.0 / ({total_n} * 10) * 100 = 0.0 / 100"
+        report.strengths = []
+        report.improvements = []
+        report.language_coaching = []
+        report.turns_summary = turns_summary
+        return report
+
+    # Determine default score_10 for scored turns if individual turn score is missing
+    scored_dims = [
+        d for d in [report.scores.relevance, report.scores.depth_and_evidence,
+                    report.scores.structure_and_clarity, report.scores.professionalism]
+        if d is not None
+    ]
+    avg_dim = sum(scored_dims) / len(scored_dims) if scored_dims else 3.0
+    fallback_turn_score = round(max(0.0, min(10.0, ((avg_dim - 1.0) / 4.0) * 10.0)), 1)
+
+    for idx, t in enumerate(turns_summary, start=1):
+        if t.get("status") == "Not answered":
+            t["score"] = 0.0
+            t["score_10"] = 0.0
+            if not t.get("evidence_quote") or t.get("evidence_quote") == "":
+                t["evidence_quote"] = "[Not answered]"
+        else:
+            if t.get("score") is None:
+                t["score"] = fallback_turn_score
+            else:
+                try:
+                    s_val = float(t["score"])
+                    if s_val <= 5.0 and s_val > 0.0:
+                        s_val = ((s_val - 1.0) / 4.0) * 10.0
+                    t["score"] = round(max(0.0, min(10.0, s_val)), 1)
+                except (ValueError, TypeError):
+                    t["score"] = fallback_turn_score
+            t["score_10"] = t.get("score", 0.0)
+        t["question_number"] = t.get("question_number") or t.get("turn_order") or idx
+        t["question_text"] = t.get("question_text") or t.get("question", "")
+
+    sum_scores = sum(float(t.get("score", 0.0)) for t in turns_summary)
+    
+    if preserve_given_overall and report.scores.overall is not None and report.scores.overall > 0:
+        overall = float(report.scores.overall)
+    else:
+        overall = round((sum_scores / (total_n * 10.0)) * 100.0, 1)
+    report.scores.overall = overall
+
+    answered = [t for t in turns_summary if t.get("status") != "Not answered"]
+    ans_count = len(answered)
+    ans_avg = round(sum(float(t.get("score", 0.0)) for t in answered) / ans_count, 1) if ans_count > 0 else 0.0
+    report.answered_average_10 = ans_avg
+    report.answered_count = ans_count
+    report.total_planned_questions = total_n
+    total_answers = scored_turns_count + report.unscored_turns_count
+    report.coverage_summary = (
+        f"Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) "
+        f"— Score based on {scored_turns_count} of {total_answers} candidate answers ({report.unscored_turns_count} unscored)"
+    )
+    report.calculation_explanation = f"Overall / 100 = ({sum_scores:.1f}) / ({total_n} * 10) * 100 = {overall:.1f} / 100"
+
+    report.scores_10 = {
+        "relevance": to_scale_10(report.scores.relevance),
+        "depth_and_evidence": to_scale_10(report.scores.depth_and_evidence),
+        "structure_and_clarity": to_scale_10(report.scores.structure_and_clarity),
+        "professionalism": to_scale_10(report.scores.professionalism),
+        "overall": overall
+    }
+    report.turns_summary = turns_summary
     return report
 
 class InterviewEvaluator:
@@ -542,6 +670,30 @@ class InterviewEvaluator:
             except Exception:
                 pass
 
+    def _get_planned_questions_for_role(self, role: str, level: str) -> List[str]:
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        role_snake = role.lower().replace(" ", "_").replace("-", "_")
+        yaml_path = os.path.join(base_dir, "data", "questions", f"{role_snake}.yaml")
+        if os.path.exists(yaml_path):
+            try:
+                import yaml
+                with open(yaml_path, "r", encoding="utf-8") as f:
+                    ydata = yaml.safe_load(f)
+                norm_level = level.lower().strip()
+                lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
+                mq = lvl.get("main_questions", [])
+                if mq:
+                    return list(mq)
+            except Exception as e:
+                logger.warning("Error loading questions from yaml: %s", e)
+        try:
+            from backend.interview.planner import InterviewPlanner
+            planner = InterviewPlanner(self.settings)
+            fb = planner._build_fallback_plan(role, level, "English", "10 minutes")
+            return [q.text for q in fb.questions[1:-1]]
+        except Exception:
+            return []
+
     def evaluate(
         self,
         session_id: str,
@@ -549,14 +701,18 @@ class InterviewEvaluator:
         level: str,
         language: str,
         history: List[Dict[str, str]],
-        db_session = None
+        db_session = None,
+        planned_questions: Optional[List[str]] = None,
+        turns_summary: Optional[List[Dict[str, Any]]] = None
     ) -> EvaluationReport:
         """
         Evaluates the interview transcript using EVALUATION_MODEL.
         Guarantees:
-        - Skipped, silent, and garbled turns are filtered and marked 'not scored'.
-        - If all turns are unscorable or fields are missing after retry, fills safe defaults (scores=None, missing fields logged) and flags as 'partial'.
-        - Reports coverage summary ("based on X of Y answers").
+        - All N planned main questions are included in turns_summary.
+        - Skipped, silent, and garbled turns are marked 'Not answered' with score 0/10.
+        - Overall / 100 = (sum of N question scores) / (N * 10) * 100.
+        - Coverage summary shows: 'Average on answered questions only: X/10 (M of N answered)'.
+        - If all turns are unscorable, returns safe 0/100 report.
         - NEVER crashes on invalid or missing output.
         """
         # 1. Filter and classify candidate turns
@@ -579,42 +735,93 @@ class InterviewEvaluator:
                 transcript_lines.append(f"{spk}: {txt}")
 
         total_turns = scored_turns_count + unscored_turns_count
-        coverage = f"Score based on {scored_turns_count} of {total_turns} candidate answers ({unscored_turns_count} unscored)"
+        if turns_summary:
+            summary_scored = len([t for t in turns_summary if str(t.get("status", "")).lower() == "scored"])
+            if summary_scored > scored_turns_count:
+                scored_turns_count = summary_scored
 
-        # Build per-question turns summary
-        turns_summary: List[Dict[str, Any]] = []
-        cur_q = None
-        q_order = 1
-        for h in history:
-            spk = h.get("speaker", "").lower()
-            txt = h.get("text", "").strip()
-            state = h.get("state", "")
-            if spk == "interviewer":
-                cur_q = txt
-            elif spk == "candidate":
-                t_type = classify_turn(txt)
-                turns_summary.append({
-                    "turn_order": q_order,
-                    "question": cur_q or f"Question {q_order}",
-                    "answer": txt,
-                    "evidence_quote": txt[:140] if t_type == "scorable" else f"[{t_type.capitalize()}]",
-                    "status": t_type,
-                    "state": state
-                })
-                q_order += 1
+        # Build turns_summary if not provided
+        if turns_summary is None:
+            if planned_questions:
+                plan_qs = planned_questions
+            else:
+                extracted = [h.get("text", "") for h in history if h.get("speaker", "").lower() == "interviewer" and h.get("state") not in ("warm_up", "closing")]
+                if not extracted:
+                    extracted = [h.get("text", "") for h in history if h.get("speaker", "").lower() == "interviewer"]
+                plan_qs = extracted if extracted else ["Question 1"]
 
-        # If zero scorable candidate answers exist, return immediate safe partial report with None scores
+            answered_by_q: List[Dict[str, Any]] = []
+            cur_q_text = ""
+            cur_q_ans = []
+            for h in history:
+                spk = h.get("speaker", "").lower()
+                st = h.get("state", "")
+                txt = h.get("text", "").strip()
+                if spk == "interviewer":
+                    if st not in ("warm_up", "closing"):
+                        if cur_q_text and cur_q_ans:
+                            answered_by_q.append({"question": cur_q_text, "answers": cur_q_ans})
+                            cur_q_ans = []
+                        cur_q_text = txt
+                elif spk == "candidate":
+                    if st not in ("warm_up", "closing"):
+                        cur_q_ans.append(txt)
+            if cur_q_text and cur_q_ans:
+                answered_by_q.append({"question": cur_q_text, "answers": cur_q_ans})
+
+            turns_summary = []
+            for idx, q_text in enumerate(plan_qs, start=1):
+                ans_entry = answered_by_q[idx - 1] if idx - 1 < len(answered_by_q) else None
+                if ans_entry and ans_entry.get("answers"):
+                    combined_a = " ".join(ans_entry["answers"])
+                    t_type = classify_turn(combined_a)
+                    if t_type == "scorable":
+                        turns_summary.append({
+                            "turn_order": idx,
+                            "question": q_text,
+                            "answer": combined_a,
+                            "evidence_quote": combined_a[:140],
+                            "score": None,
+                            "status": "scored",
+                            "ideal_points_covered": [],
+                            "ideal_points_missed": []
+                        })
+                    else:
+                        turns_summary.append({
+                            "turn_order": idx,
+                            "question": q_text,
+                            "answer": combined_a,
+                            "evidence_quote": f"[{t_type.capitalize()}]",
+                            "score": 0.0,
+                            "status": "Not answered",
+                            "ideal_points_covered": [],
+                            "ideal_points_missed": []
+                        })
+                else:
+                    turns_summary.append({
+                        "turn_order": idx,
+                        "question": q_text,
+                        "answer": "",
+                        "evidence_quote": "[Not answered]",
+                        "score": 0.0,
+                        "status": "Not answered",
+                        "ideal_points_covered": [],
+                        "ideal_points_missed": []
+                    })
+
+        # If zero scorable candidate answers exist, return immediate safe 0/100 default
         if scored_turns_count == 0:
-            logger.info("Session %s has 0 scorable turns. Returning safe partial default.", session_id)
-            report = build_safe_fallback_report(
-                data={"turns_summary": turns_summary},
+            logger.info("Session %s has 0 scorable turns. Returning safe 0/100 default.", session_id)
+            sb = ScoreBreakdown(relevance=1.0, depth_and_evidence=1.0, structure_and_clarity=1.0, professionalism=1.0, overall=0.0)
+            report = EvaluationReport(
+                scores=sb,
                 is_partial=True,
-                missing_fields=["all_turns_unscored"],
-                unscored_count=unscored_turns_count,
-                scored_count=0
+                status="completed",
+                missing_parts=["all_turns_unscored"],
+                unscored_turns_count=unscored_turns_count,
+                scored_turns_count=0
             )
-            report.coverage_summary = coverage
-            report.turns_summary = turns_summary
+            report = _finalize_evaluation_report(report, turns_summary, role, scored_turns_count=0)
             self._save_to_db(db_session, session_id, report, raw_reply="{}")
             return report
 
@@ -662,7 +869,6 @@ class InterviewEvaluator:
                 )
                 report.scored_turns_count = scored_turns_count
                 report.unscored_turns_count = unscored_turns_count
-                report.coverage_summary = coverage
 
                 # If any fields were missing, initiate targeted single-field retries
                 if report.is_partial and report.missing_parts and "json_decode_failure" not in report.missing_parts and "root_not_dict" not in report.missing_parts:
@@ -674,13 +880,6 @@ class InterviewEvaluator:
                             if field in report.missing_parts:
                                 report.missing_parts.remove(field)
 
-                    # Recheck if all 4 dimensions are now present to compute overall if missing
-                    dims = [report.scores.relevance, report.scores.depth_and_evidence, report.scores.structure_and_clarity, report.scores.professionalism]
-                    if report.scores.overall is None and all(d is not None for d in dims):
-                        report.scores.overall = round((sum(dims) / 20.0) * 100.0, 1)
-                        if "scores.overall" in report.missing_parts:
-                            report.missing_parts.remove("scores.overall")
-
                     if not report.missing_parts:
                         report.is_partial = False
                         report.status = "completed"
@@ -691,7 +890,11 @@ class InterviewEvaluator:
                     if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
                 ]
                 report = verify_report_evidence(report, candidate_texts)
-                report.turns_summary = turns_summary
+                report = _finalize_evaluation_report(
+                    report, turns_summary, role,
+                    scored_turns_count=scored_turns_count,
+                    preserve_given_overall=(planned_questions is None)
+                )
 
                 self._save_to_db(db_session, session_id, report, raw_reply)
                 return report
@@ -721,19 +924,22 @@ class InterviewEvaluator:
                 m = re.search(r"(\{.*\})", clean_raw, re.DOTALL)
                 parsed_json = json.loads(m.group(1)) if m else json.loads(clean_raw)
                 report = EvaluationReport.model_validate(parsed_json)
-                report.coverage_summary = coverage
                 candidate_texts = [
                     turn["text"] for turn in history
                     if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
                 ]
                 report = verify_report_evidence(report, candidate_texts)
-                report.turns_summary = turns_summary
+                report = _finalize_evaluation_report(
+                    report, turns_summary, role,
+                    scored_turns_count=scored_turns_count,
+                    preserve_given_overall=(planned_questions is None)
+                )
                 self._save_to_db(db_session, session_id, report, raw_reply)
                 return report
             except Exception as gem_err:
                 logger.warning("Gemini evaluation fallback also failed: %s", gem_err)
 
-        # If all attempts failed, fill safe defaults with missing parts documented and None scores
+        # If all attempts failed, fill safe defaults with missing parts documented and safe scores
         logger.warning("Evaluation model failed after all attempts. Returning safe partial default. Last error: %s", last_error)
         report = build_safe_fallback_report(
             data={"turns_summary": turns_summary},
@@ -742,13 +948,16 @@ class InterviewEvaluator:
             unscored_count=unscored_turns_count,
             scored_count=scored_turns_count
         )
-        report.coverage_summary = coverage
-        report.turns_summary = turns_summary
         candidate_texts = [
             turn["text"] for turn in history
             if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
         ]
         report = verify_report_evidence(report, candidate_texts)
+        report = _finalize_evaluation_report(
+            report, turns_summary, role,
+            scored_turns_count=scored_turns_count,
+            preserve_given_overall=(planned_questions is None)
+        )
         self._save_to_db(db_session, session_id, report, raw_reply)
         return report
 
@@ -883,9 +1092,9 @@ class PerAnswerEvaluator:
                 except Exception as e:
                     err_str = str(e)
                     if "429" in err_str:
-                        # Fallback to Gemini if Groq TPD limit hit
-                        if "tokens per day" in err_str and self.gemini_client is not None:
-                            logger.warning("Groq TPD limit reached on %s. Falling back to Gemini...", model)
+                        # Fallback to Gemini if Groq rate limit (TPD or OTPM) hit
+                        if self.gemini_client is not None:
+                            logger.warning("Groq rate limit reached on %s. Falling back immediately to Gemini...", model)
                             try:
                                 combined_prompt = f"{sys_prompt}\n\n{user_msg}"
                                 resp = self.gemini_client.models.generate_content(

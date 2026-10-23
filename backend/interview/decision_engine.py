@@ -105,31 +105,19 @@ class DecisionEngine:
                 reason="Interview plan completed. Concluding session."
             )
 
-        # 1. Awkward / Unscorable turns: silence, skip, garbled
+        # 1. Awkward / Unscorable turns: silence, skip, garbled (Prompt 8: no cross-question on skip/silence/garbled)
         if turn_type in ["silence", "skip", "garbled"]:
             new_diff = max(1, clamped_diff - 1)
-            if current_followup_count < 1:
-                return DecisionOutput(
-                    score_10=0.0,
-                    score_100=0.0,
-                    band="UNSCORED",
-                    action="retry_simpler",
-                    current_difficulty=new_diff,
-                    followup_count=current_followup_count + 1,
-                    should_followup=True,
-                    reason=f"{turn_type.capitalize()} detected: difficulty lowered to {new_diff}, granting 1 retry."
-                )
-            else:
-                return DecisionOutput(
-                    score_10=0.0,
-                    score_100=0.0,
-                    band="UNSCORED",
-                    action="advance_topic",
-                    current_difficulty=new_diff,
-                    followup_count=0,
-                    should_followup=False,
-                    reason=f"{turn_type.capitalize()} on retry: difficulty lowered to {new_diff}, forcing advance to next topic."
-                )
+            return DecisionOutput(
+                score_10=0.0,
+                score_100=0.0,
+                band="UNSCORED",
+                action="advance_topic",
+                current_difficulty=new_diff,
+                followup_count=0,
+                should_followup=False,
+                reason=f"{turn_type.capitalize()} detected: difficulty lowered to {new_diff}, advancing to next question without cross-question."
+            )
 
         # 2. Scorable Turns
         dim_scores = dimension_scores or {}
@@ -143,19 +131,19 @@ class DecisionEngine:
         else:
             band = "MID"
 
-        # Apply transitions
+        # Apply transitions (Prompt 8: exactly ONE cross-question per main question)
         if band == "HIGH":
             new_diff = min(3, clamped_diff + 1)
-            if current_followup_count < 2:
+            if current_followup_count < 1:
                 return DecisionOutput(
                     score_10=score_10,
                     score_100=score_100,
                     band="HIGH",
                     action="push_deeper",
                     current_difficulty=new_diff,
-                    followup_count=current_followup_count + 1,
+                    followup_count=1,
                     should_followup=True,
-                    reason=f"HIGH score ({score_100:.1f} >= {self.t_high_100}): pushing deeper into topic, difficulty raised to {new_diff}."
+                    reason=f"HIGH score ({score_100:.1f} >= {self.t_high_100}): asking 1 cross-question, next difficulty raised to {new_diff}."
                 )
             else:
                 return DecisionOutput(
@@ -166,21 +154,21 @@ class DecisionEngine:
                     current_difficulty=new_diff,
                     followup_count=0,
                     should_followup=False,
-                    reason=f"HIGH score ({score_100:.1f} >= {self.t_high_100}): max 2 follow-ups reached, moving to next topic at difficulty {new_diff}."
+                    reason=f"HIGH score ({score_100:.1f} >= {self.t_high_100}): cross-question completed, moving to next main question at difficulty {new_diff}."
                 )
 
         elif band == "LOW":
             new_diff = max(1, clamped_diff - 1)
-            if current_followup_count < 2:
+            if current_followup_count < 1:
                 return DecisionOutput(
                     score_10=score_10,
                     score_100=score_100,
                     band="LOW",
                     action="retry_simpler",
                     current_difficulty=new_diff,
-                    followup_count=current_followup_count + 1,
+                    followup_count=1,
                     should_followup=True,
-                    reason=f"LOW score ({score_100:.1f} <= {self.t_low_100}): offering simpler question, difficulty lowered to {new_diff}."
+                    reason=f"LOW score ({score_100:.1f} <= {self.t_low_100}): asking 1 simpler cross-question, next difficulty lowered to {new_diff}."
                 )
             else:
                 return DecisionOutput(
@@ -191,7 +179,7 @@ class DecisionEngine:
                     current_difficulty=new_diff,
                     followup_count=0,
                     should_followup=False,
-                    reason=f"LOW score ({score_100:.1f} <= {self.t_low_100}): max follow-ups reached, moving to different topic at difficulty {new_diff}."
+                    reason=f"LOW score ({score_100:.1f} <= {self.t_low_100}): cross-question completed, moving to next main question at difficulty {new_diff}."
                 )
 
         else: # MID
@@ -202,9 +190,9 @@ class DecisionEngine:
                     band="MID",
                     action="stay_difficulty",
                     current_difficulty=clamped_diff,
-                    followup_count=current_followup_count + 1,
+                    followup_count=1,
                     should_followup=True,
-                    reason=f"MID score ({score_100:.1f}): continuing topic at current difficulty {clamped_diff}."
+                    reason=f"MID score ({self.t_low_100} < {score_100:.1f} < {self.t_high_100}): asking 1 follow-up for concrete detail/metric."
                 )
             else:
                 return DecisionOutput(
@@ -215,5 +203,5 @@ class DecisionEngine:
                     current_difficulty=clamped_diff,
                     followup_count=0,
                     should_followup=False,
-                    reason=f"MID score ({score_100:.1f}): advancing to next question in plan at difficulty {clamped_diff}."
+                    reason=f"MID score ({self.t_low_100} < {score_100:.1f} < {self.t_high_100}): cross-question completed, advancing to next main question."
                 )

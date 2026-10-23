@@ -50,6 +50,7 @@ export default function App() {
   const [questionsList, setQuestionsList] = useState([]);
   const [closingText, setClosingText] = useState('');
   const [questionIndex, setQuestionIndex] = useState(1);
+  const [isFollowup, setIsFollowup] = useState(false);
   const [isFlashingQuestion, setIsFlashingQuestion] = useState(false);
   const [isAccepted, setIsAccepted] = useState(false);
 
@@ -269,13 +270,23 @@ export default function App() {
           if (res.ok) {
             const data = await res.json();
             if (isMounted) {
+              const evalObj = data.evaluation || {};
               setEvaluationReport((prev) => ({
                 ...prev,
-                ...(data.evaluation || {}),
+                ...evalObj,
                 report_markdown: data.report_markdown,
-                scores: data.evaluation?.scores || prev?.scores,
-                coverage_summary: data.evaluation?.coverage_summary || prev?.coverage_summary,
-                scored_turns_count: data.evaluation?.scored_turns_count ?? prev?.scored_turns_count
+                scores: evalObj.scores || prev?.scores,
+                scores_10: evalObj.scores_10 || prev?.scores_10,
+                coverage_summary: evalObj.coverage_summary || prev?.coverage_summary,
+                scored_turns_count: evalObj.scored_turns_count ?? prev?.scored_turns_count,
+                answered_count: evalObj.answered_count ?? prev?.answered_count,
+                total_planned_questions: evalObj.total_planned_questions ?? prev?.total_planned_questions,
+                answered_average_10: evalObj.answered_average_10 ?? prev?.answered_average_10,
+                calculation_explanation: evalObj.calculation_explanation ?? prev?.calculation_explanation,
+                turns_summary: evalObj.turns_summary ?? prev?.turns_summary,
+                strengths: evalObj.strengths || prev?.strengths,
+                improvements: evalObj.improvements || prev?.improvements,
+                language_coaching: evalObj.language_coaching || prev?.language_coaching
               }));
               setReportLoading(false);
             }
@@ -434,12 +445,13 @@ export default function App() {
           }
           setInterviewState(newState);
         },
-        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff }) => {
+        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff, isFollowup: isFu }) => {
           if (turnId && turnId > activeTurnIdRef.current) {
             activeTurnIdRef.current = turnId;
             audioPlayerRef.current?.setActiveTurn(turnId);
           }
           setQuestionIndex(questionNo);
+          setIsFollowup(Boolean(isFu));
           if (totalQ) setServerTotalQuestions(totalQ);
           if (diff) setDifficulty(diff);
           setIsFlashingQuestion(true);
@@ -655,16 +667,16 @@ export default function App() {
     setInterviewState(INTERVIEW_STATES.LISTENING);
   };
 
-  const toggleCandidateSpeaking = () => {
+  const toggleCandidateSpeaking = async () => {
     if (interviewState === INTERVIEW_STATES.SPEAKING) {
       // Barge-in: Candidate speaks / taps while interviewer is speaking
       handleInterrupt();
     } else if (interviewState === INTERVIEW_STATES.LISTENING) {
-      // User tapped Done -> immediately show THINKING and notify backend
+      // User tapped Done -> immediately show THINKING, flush audio, and notify backend
       setInterviewState(INTERVIEW_STATES.THINKING);
       setInterviewerStatus('Analyzing response... please hold on.');
       if (audioRecorderRef.current) {
-        audioRecorderRef.current.setStreaming(false);
+        await audioRecorderRef.current.stopStreamingAndFlush();
       }
       if (wsClientRef.current) {
         wsClientRef.current.sendEndAnswer(activeTurnIdRef.current);
@@ -828,7 +840,7 @@ export default function App() {
               {role} &bull; {level}
             </span>
             <span className="badge-tag">
-              Question {questionIndex} of {totalQuestions}
+              Question {questionIndex} of {totalQuestions}{isFollowup ? ' - follow-up' : ''}
             </span>
             <span className="timer-display" aria-label="Elapsed Time">
               {formatTimer(timerSeconds)}
@@ -1040,7 +1052,7 @@ export default function App() {
                 <div className="question-header-row">
                   <div className="question-pill-container">
                     <span className="question-num-pill">
-                      Question {questionIndex} of {totalQuestions}
+                      Question {questionIndex} of {totalQuestions}{isFollowup ? ' - follow-up' : ''}
                     </span>
                     {isAccepted && (
                       <span className="answer-accepted-pill">
@@ -1128,9 +1140,16 @@ export default function App() {
 
         {/* SCREEN 3: END / RESULTS */}
         {screen === 'END' && (() => {
-          const overallScore = evaluationReport?.scores?.overall;
-          const scoredCount = evaluationReport?.scored_turns_count ?? (overallScore !== null && overallScore !== undefined ? 1 : 0);
-          const hasScore = (overallScore !== null && overallScore !== undefined && scoredCount > 0) || isDemo;
+          const scores = evaluationReport?.scores || {};
+          const scores10 = evaluationReport?.scores_10 || evaluationReport?.scores10 || {};
+          const overallScore = scores.overall != null ? Number(scores.overall) : (isDemo ? 82.5 : 0.0);
+          const scoredCount = evaluationReport?.scored_turns_count ?? evaluationReport?.scoredTurnsCount ?? 0;
+          const answeredCount = evaluationReport?.answered_count ?? evaluationReport?.answeredCount ?? scoredCount;
+          const totalPlannedQuestions = evaluationReport?.total_planned_questions ?? evaluationReport?.totalPlannedQuestions ?? totalQuestions;
+          const answeredAvg10 = evaluationReport?.answered_average_10 ?? evaluationReport?.answeredAverage10 ?? 0.0;
+          const calculationExplanation = evaluationReport?.calculation_explanation ?? evaluationReport?.calculationExplanation ?? '';
+          const turnsSummary = evaluationReport?.turns_summary ?? evaluationReport?.turnsSummary ?? [];
+          const hasAnswers = answeredCount > 0 || (isDemo && scoredCount > 0);
 
           return (
             <div className="end-card results-dashboard">
@@ -1159,102 +1178,147 @@ export default function App() {
                     <strong>{role}</strong> &bull; {level} &bull; {language}
                   </p>
                   <div className="coverage-note">
-                    {evaluationReport?.coverage_summary || (hasScore ? `Score based on ${scoredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
+                    {evaluationReport?.coverage_summary || (hasAnswers ? `Score based on ${answeredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
                   </div>
+                  {hasAnswers && (
+                    <div className="answered-only-note" style={{ marginTop: '8px', fontSize: '0.92rem', color: 'var(--accent-teal)', fontWeight: 500 }}>
+                      Average on answered questions only: {Number(answeredAvg10).toFixed(1)}/10 ({answeredCount} of {totalPlannedQuestions} answered)
+                    </div>
+                  )}
                 </div>
 
-                {hasScore ? (
-                  <div className="overall-score-box">
-                    <span className="overall-score-num">
-                      {Number(overallScore).toFixed(1)}
-                    </span>
-                    <span className="overall-score-max">/100</span>
-                  </div>
-                ) : null}
+                <div className="overall-score-box">
+                  <span className="overall-score-num">
+                    {hasAnswers ? Number(overallScore).toFixed(1) : '0.0'}
+                  </span>
+                  <span className="overall-score-max">/100</span>
+                </div>
               </div>
 
-              {!hasScore && (
-                <div className="no-score-container" style={{ padding: '32px 20px', textAlign: 'center', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', margin: '24px 0', border: '1px solid rgba(255,255,255,0.08)' }}>
-                  <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
-                    No answers were scored, so there is no score
+              {!hasAnswers && (
+                <div className="no-score-container" style={{ padding: '24px 20px', textAlign: 'center', background: 'rgba(239, 68, 68, 0.08)', borderRadius: '12px', margin: '20px 0', border: '1px solid rgba(239, 68, 68, 0.25)' }}>
+                  <h2 style={{ fontSize: '1.15rem', fontWeight: 600, color: '#F87171', marginBottom: '6px' }}>
+                    No answers were captured; check your microphone
                   </h2>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
-                    The interview concluded without scorable candidate responses.
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0 }}>
+                    The interview concluded without any candidate audio or answers recorded. Please check your microphone permissions and input device settings.
                   </p>
                 </div>
               )}
 
-              {hasScore && (
-                /* 4 Dimension Bars */
-                <div className="dimensions-grid">
-                  {[
-                    { key: 'relevance', label: 'Relevance', val: evaluationReport?.scores?.relevance },
-                    { key: 'depth_and_evidence', label: 'Depth & Evidence', val: evaluationReport?.scores?.depth_and_evidence },
-                    { key: 'structure_and_clarity', label: 'Structure & Clarity', val: evaluationReport?.scores?.structure_and_clarity },
-                    { key: 'professionalism', label: 'Professionalism', val: evaluationReport?.scores?.professionalism }
-                  ].map((dim) => (
+              {/* How this score was calculated Panel */}
+              <div className="calculation-panel" style={{ background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', padding: '16px 20px', margin: '20px 0', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--accent-teal)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>ℹ</span> How this score was calculated
+                </h3>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '8px', lineHeight: 1.5 }}>
+                  Unified 0–10 scale: each dimension and question is converted via <code>(x - 1) / 4 &times; 10</code>. Unanswered or skipped questions count as <code>0.0/10</code>.
+                  Headline score: <code>Overall Score / 100 = (Sum of all {totalPlannedQuestions} question scores) / ({totalPlannedQuestions} &times; 10) &times; 100</code>.
+                </p>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-primary)', fontFamily: 'monospace', background: 'rgba(0,0,0,0.3)', padding: '8px 12px', borderRadius: '6px' }}>
+                  {calculationExplanation || `Overall = (Sum of question scores) / (${totalPlannedQuestions} * 10) * 100 = ${Number(overallScore).toFixed(1)}/100`}
+                </div>
+              </div>
+
+              {/* 4 Dimension Bars (All on 0-10 Scale) */}
+              <div className="dimensions-grid">
+                {[
+                  { key: 'relevance', label: 'Relevance', val10: scores10.relevance ?? (scores.relevance != null ? (scores.relevance - 1.0) / 4.0 * 10.0 : (isDemo ? 8.5 : 0.0)) },
+                  { key: 'depth_and_evidence', label: 'Depth & Evidence', val10: scores10.depth_and_evidence ?? (scores.depth_and_evidence != null ? (scores.depth_and_evidence - 1.0) / 4.0 * 10.0 : (isDemo ? 8.0 : 0.0)) },
+                  { key: 'structure_and_clarity', label: 'Structure & Clarity', val10: scores10.structure_and_clarity ?? (scores.structure_and_clarity != null ? (scores.structure_and_clarity - 1.0) / 4.0 * 10.0 : (isDemo ? 7.5 : 0.0)) },
+                  { key: 'professionalism', label: 'Professionalism', val10: scores10.professionalism ?? (scores.professionalism != null ? (scores.professionalism - 1.0) / 4.0 * 10.0 : (isDemo ? 9.0 : 0.0)) }
+                ].map((dim) => {
+                  const scoreVal = hasAnswers ? Number(dim.val10).toFixed(1) : '0.0';
+                  const widthPct = hasAnswers ? Math.min(100, Math.max(0, (Number(dim.val10) / 10.0) * 100)) : 0;
+                  return (
                     <div key={dim.key} className="dimension-card">
                       <span className="dimension-name">{dim.label}</span>
                       <div className="dimension-score-row">
-                        <span>{dim.val != null ? Number(dim.val).toFixed(1) : '--'}</span>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>/ 5.0</span>
+                        <span className="dimension-score-val">{scoreVal}</span>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>/ 10</span>
                       </div>
                       <div className="progress-track">
                         <div
                           className="progress-bar"
-                          style={{ width: `${dim.val != null ? Math.min(100, (dim.val / 5.0) * 100) : 0}%` }}
+                          style={{ width: `${widthPct}%` }}
                         />
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
 
-              {/* Per-Answer Evaluation Table */}
+              {/* Per-Answer Evaluation Table (All N Planned Questions) */}
               <div className="per-answer-section">
                 <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Per-Answer Evidence & Evaluation
+                  Per-Question Detailed Breakdown ({totalPlannedQuestions} Planned Questions)
                 </h2>
                 <table className="per-answer-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '40px' }}>#</th>
+                      <th style={{ width: '50px' }}>#</th>
                       <th>Question</th>
-                      <th>Candidate Spoken Evidence / Key Points</th>
-                      <th style={{ width: '70px' }}>Score</th>
+                      <th style={{ width: '120px' }}>Status</th>
+                      <th>Candidate Evidence / Key Points</th>
+                      <th style={{ width: '90px' }}>Score</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {evaluationReport?.turns_summary && evaluationReport.turns_summary.length > 0 ? (
-                      evaluationReport.turns_summary.map((t, idx) => (
-                        <tr key={idx}>
-                          <td style={{ fontWeight: 600 }}>{t.turn_order || idx + 1}</td>
-                          <td style={{ maxWidth: '280px', color: 'var(--text-primary)' }}>
-                            {t.question || t.interviewer_question || `Question ${idx + 1}`}
-                          </td>
-                          <td style={{ maxWidth: '340px' }}>
-                            <div style={{ fontStyle: 'italic', marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                              "{t.evidence_quote || t.answer || t.candidate_answer || 'Candidate response recorded'}"
-                            </div>
-                            {t.ideal_points_covered && (
-                              <div style={{ marginTop: '4px' }}>
-                                {t.ideal_points_covered.map((pt, pIdx) => (
-                                  <span key={pIdx} className="ideal-point-pill covered">✓ {pt}</span>
-                                ))}
-                                {t.ideal_points_missed && t.ideal_points_missed.map((pt, pIdx) => (
-                                  <span key={pIdx} className="ideal-point-pill missed">✗ {pt}</span>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ fontWeight: 700, color: 'var(--accent-teal)' }}>
-                            {t.score ? Number(t.score).toFixed(1) : '--'}
-                          </td>
-                        </tr>
-                      ))
+                    {turnsSummary && turnsSummary.length > 0 ? (
+                      turnsSummary.map((t, idx) => {
+                        const isAnswered = t.status === 'Scored' || t.status === 'scored';
+                        const scoreVal = t.score_10 != null ? Number(t.score_10).toFixed(1) : (t.score != null ? Number(t.score).toFixed(1) : '0.0');
+                        return (
+                          <tr key={idx}>
+                            <td style={{ fontWeight: 600 }}>Q{t.question_number || idx + 1}</td>
+                            <td style={{ maxWidth: '260px', color: 'var(--text-primary)' }}>
+                              {t.question_text || t.question || `Question ${idx + 1}`}
+                            </td>
+                            <td>
+                              <span className={`status-pill ${isAnswered ? 'scored' : 'unanswered'}`} style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                background: isAnswered ? 'rgba(45, 212, 191, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                                color: isAnswered ? '#2DD4BF' : '#F87171'
+                              }}>
+                                {isAnswered ? 'Scored' : 'Not answered'}
+                              </span>
+                            </td>
+                            <td style={{ maxWidth: '320px' }}>
+                              {isAnswered ? (
+                                <>
+                                  <div style={{ fontStyle: 'italic', marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                                    "{t.evidence_quote || t.candidate_answer || t.answer || 'Candidate response evaluated.'}"
+                                  </div>
+                                  {t.ideal_points_covered && (
+                                    <div style={{ marginTop: '4px' }}>
+                                      {t.ideal_points_covered.map((pt, pIdx) => (
+                                        <span key={pIdx} className="ideal-point-pill covered">✓ {pt}</span>
+                                      ))}
+                                      {t.ideal_points_missed && t.ideal_points_missed.map((pt, pIdx) => (
+                                        <span key={pIdx} className="ideal-point-pill missed">✗ {pt}</span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                  No answer recorded for this question.
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ fontWeight: 700, color: isAnswered ? 'var(--accent-teal)' : 'var(--text-muted)' }}>
+                              {scoreVal} / 10
+                            </td>
+                          </tr>
+                        );
+                      })
                     ) : (
                       <tr>
-                        <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                        <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
                           No turns scored in this session.
                         </td>
                       </tr>
