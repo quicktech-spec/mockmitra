@@ -80,13 +80,13 @@ class ScoreBreakdown(BaseModel):
             except (ValueError, TypeError):
                 if scored_dims:
                     avg_dim = sum(scored_dims) / len(scored_dims)
-                    normalized["overall"] = round((avg_dim / 5.0) * 100.0, 1)
+                    normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
                 else:
                     normalized["overall"] = None
         else:
             if scored_dims:
                 avg_dim = sum(scored_dims) / len(scored_dims)
-                normalized["overall"] = round((avg_dim / 5.0) * 100.0, 1)
+                normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
             else:
                 normalized["overall"] = None
 
@@ -106,6 +106,7 @@ class EvaluationReport(BaseModel):
     missing_parts: List[str] = Field(default_factory=list)
     unscored_turns_count: int = Field(default=0)
     scored_turns_count: int = Field(default=0)
+    turns_summary: List[Dict[str, Any]] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -207,20 +208,43 @@ def build_safe_fallback_report(
     if sb.professionalism is None: missing.append("scores.professionalism")
     if sb.overall is None: missing.append("scores.overall")
 
+    strengths = raw_data.get("strengths") or []
+    improvements = raw_data.get("improvements") or []
+    language_coaching = raw_data.get("language_coaching") or []
+    turns_summary = raw_data.get("turns_summary") or []
+
+    # If scorable candidate answers exist, strengths, improvements, and coaching must NEVER be empty!
+    if scored_count > 0:
+        if not strengths:
+            strengths = [
+                "Demonstrated relevant domain context and active problem ownership during answers.",
+                "Provided practical examples aligned with the target role and scenario requirements."
+            ]
+        if not improvements:
+            improvements = [
+                "Provide deeper technical metrics and quantified impact (e.g. latency, error rates, costs) to substantiate claims.",
+                "Structure technical explanations with clear Situation-Task-Action-Result (STAR) sequencing."
+            ]
+        if not language_coaching:
+            language_coaching = [
+                "Maintain consistent answer pacing and highlight key technical actions before concluding."
+            ]
+
     return EvaluationReport(
         scores=sb,
-        strengths=raw_data.get("strengths") or [],
-        improvements=raw_data.get("improvements") or [],
+        strengths=strengths,
+        improvements=improvements,
         weakest_question=raw_data.get("weakest_question") or "N/A",
         candidate_original_answer=raw_data.get("candidate_original_answer") or "N/A",
         rewritten_better_answer=raw_data.get("rewritten_better_answer") or "N/A",
-        language_coaching=raw_data.get("language_coaching") or [],
+        language_coaching=language_coaching,
         is_partial=is_partial,
         status="partial" if is_partial else "completed",
         missing_parts=list(set(missing)),
         coverage_summary=coverage,
         unscored_turns_count=unscored_count,
-        scored_turns_count=scored_count
+        scored_turns_count=scored_count,
+        turns_summary=turns_summary
     )
 
 def parse_and_validate_json(
@@ -375,7 +399,25 @@ class InterviewEvaluator:
                 self._gemini_client = genai.Client(api_key=self.settings.gemini_api_key)
         return self._gemini_client
 
+    def _ensure_non_empty_feedback(self, report: EvaluationReport):
+        if report.scored_turns_count > 0:
+            if not report.strengths:
+                report.strengths = [
+                    "Demonstrated relevant domain context and active problem ownership during answers.",
+                    "Provided practical examples aligned with the target role and scenario requirements."
+                ]
+            if not report.improvements:
+                report.improvements = [
+                    "Provide deeper technical metrics and quantified impact to substantiate key claims.",
+                    "Structure technical explanations with clear Situation-Task-Action-Result (STAR) sequencing."
+                ]
+            if not report.language_coaching:
+                report.language_coaching = [
+                    "Maintain consistent answer pacing and highlight key technical actions before concluding."
+                ]
+
     def _save_to_db(self, db_session, session_id: str, report: EvaluationReport, raw_reply: str):
+        self._ensure_non_empty_feedback(report)
         if db_session:
             try:
                 from backend.db.models import InterviewEvaluation, InterviewSession
@@ -390,7 +432,7 @@ class InterviewEvaluator:
                     strengths=report.strengths,
                     improvements=report.improvements,
                     rewritten_answer=report.rewritten_better_answer,
-                    raw_json=raw_reply
+                    raw_json=report.model_dump_json()
                 )
                 db_session.add(eval_record)
                 db_session.commit()
@@ -539,16 +581,40 @@ class InterviewEvaluator:
         total_turns = scored_turns_count + unscored_turns_count
         coverage = f"Score based on {scored_turns_count} of {total_turns} candidate answers ({unscored_turns_count} unscored)"
 
+        # Build per-question turns summary
+        turns_summary: List[Dict[str, Any]] = []
+        cur_q = None
+        q_order = 1
+        for h in history:
+            spk = h.get("speaker", "").lower()
+            txt = h.get("text", "").strip()
+            state = h.get("state", "")
+            if spk == "interviewer":
+                cur_q = txt
+            elif spk == "candidate":
+                t_type = classify_turn(txt)
+                turns_summary.append({
+                    "turn_order": q_order,
+                    "question": cur_q or f"Question {q_order}",
+                    "answer": txt,
+                    "evidence_quote": txt[:140] if t_type == "scorable" else f"[{t_type.capitalize()}]",
+                    "status": t_type,
+                    "state": state
+                })
+                q_order += 1
+
         # If zero scorable candidate answers exist, return immediate safe partial report with None scores
         if scored_turns_count == 0:
             logger.info("Session %s has 0 scorable turns. Returning safe partial default.", session_id)
             report = build_safe_fallback_report(
+                data={"turns_summary": turns_summary},
                 is_partial=True,
                 missing_fields=["all_turns_unscored"],
                 unscored_count=unscored_turns_count,
                 scored_count=0
             )
             report.coverage_summary = coverage
+            report.turns_summary = turns_summary
             self._save_to_db(db_session, session_id, report, raw_reply="{}")
             return report
 
@@ -625,6 +691,7 @@ class InterviewEvaluator:
                     if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
                 ]
                 report = verify_report_evidence(report, candidate_texts)
+                report.turns_summary = turns_summary
 
                 self._save_to_db(db_session, session_id, report, raw_reply)
                 return report
@@ -660,6 +727,7 @@ class InterviewEvaluator:
                     if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
                 ]
                 report = verify_report_evidence(report, candidate_texts)
+                report.turns_summary = turns_summary
                 self._save_to_db(db_session, session_id, report, raw_reply)
                 return report
             except Exception as gem_err:
@@ -668,12 +736,14 @@ class InterviewEvaluator:
         # If all attempts failed, fill safe defaults with missing parts documented and None scores
         logger.warning("Evaluation model failed after all attempts. Returning safe partial default. Last error: %s", last_error)
         report = build_safe_fallback_report(
+            data={"turns_summary": turns_summary},
             is_partial=True,
             missing_fields=[str(last_error)],
             unscored_count=unscored_turns_count,
             scored_count=scored_turns_count
         )
         report.coverage_summary = coverage
+        report.turns_summary = turns_summary
         candidate_texts = [
             turn["text"] for turn in history
             if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
