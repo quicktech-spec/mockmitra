@@ -39,6 +39,14 @@ class DecisionEngine:
         self.t_low_10 = self.t_low_100 / 10.0
         self.t_high_10 = self.t_high_100 / 10.0
 
+    def get_thresholds_for_model(self, model_name: Optional[str] = None) -> Tuple[float, float]:
+        """Returns calibrated (t_low_100, t_high_100) for target model if available, else defaults."""
+        if model_name and hasattr(self.settings, "evaluator_thresholds"):
+            eth = self.settings.evaluator_thresholds.get(model_name)
+            if eth and "t_low" in eth and "t_high" in eth:
+                return float(eth["t_low"]), float(eth["t_high"])
+        return self.t_low_100, self.t_high_100
+
     def compute_score(self, dimension_scores: Dict[str, Optional[float]]) -> Tuple[float, float]:
         """
         Calculates weighted average and formula-based scores:
@@ -73,7 +81,8 @@ class DecisionEngine:
         turn_type: str = "scorable",
         current_difficulty: int = 2,
         current_followup_count: int = 0,
-        is_closing: bool = False
+        is_closing: bool = False,
+        model_name: Optional[str] = None
     ) -> DecisionOutput:
         """
         Pure deterministic decision engine logic.
@@ -123,10 +132,11 @@ class DecisionEngine:
         dim_scores = dimension_scores or {}
         score_10, score_100 = self.compute_score(dim_scores)
 
-        # Determine band
-        if score_100 >= self.t_high_100:
+        # Determine band with model-specific calibrated thresholds
+        t_low, t_high = self.get_thresholds_for_model(model_name)
+        if score_100 >= t_high:
             band = "HIGH"
-        elif score_100 <= self.t_low_100:
+        elif score_100 <= t_low:
             band = "LOW"
         else:
             band = "MID"

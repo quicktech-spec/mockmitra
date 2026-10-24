@@ -1,54 +1,51 @@
-# config.yaml: Central application configuration, models, weights, and thresholds
-# Secrets (API keys) live ONLY in .env per AGENTS.md rule 10.
-
 models:
-  live_chat_model: "qwen/qwen3.8-27b"
-  fallback_chat_model: "openai/gpt-oss-20b"
-  gemini_fallback_model: "gemini-3.5-flash-lite"
-  per_answer_model: "qwen/qwen3.8-27b"
-  evaluation_model: "openai/gpt-oss-120b"
-  planner_model: "qwen/qwen3.8-27b"
-  stt_model: "whisper-large-v3-turbo"
-  tts_voice_en: "en-IN-NeerjaNeural"
-  tts_voice_hi: "hi-IN-SwaraNeural"
+  live_chat_model: qwen/qwen3.8-27b
+  fallback_chat_model: openai/gpt-oss-20b
+  gemini_fallback_model: gemini-3.5-flash-lite
+  per_answer_model: qwen/qwen3.8-27b
+  evaluation_model: openai/gpt-oss-120b
+  planner_model: qwen/qwen3.8-27b
+  stt_model: whisper-large-v3-turbo
+  tts_voice_en: en-IN-NeerjaNeural
+  tts_voice_hi: hi-IN-SwaraNeural
   gemini_timeout_s: 10.0
-
 tts:
-  engine: "kokoro"
-  voice: "af_heart"
+  engine: kokoro
+  voice: af_heart
   speed: 1.0
-  model_type: "fp32"
-
-
+  model_type: fp32
 scoring_weights:
-  relevance: 0.30
-  depth_and_evidence: 0.30
-  structure_and_clarity: 0.20
-  professionalism: 0.20
-
+  relevance: 0.3
+  depth_and_evidence: 0.3
+  structure_and_clarity: 0.2
+  professionalism: 0.2
 thresholds:
   t_low: 25.0
   t_high: 71.9
-
+evaluator_thresholds:
+  qwen/qwen3.8-27b:
+    t_low: 25.0
+    t_high: 71.9
+  gemini-3.5-flash-lite:
+    t_low: 40.0
+    t_high: 80.0
 vad:
-  backend: "silero_onnx"
+  backend: silero_onnx
   silence_after_speech_s: 1.5
   min_speech_duration_s: 0.3
   max_answer_duration_s: 120.0
   sample_rate: 16000
   speech_threshold: 0.5
-
 duration_questions:
-  "5 minutes":
+  5 minutes:
     min: 4
     max: 5
-  "10 minutes":
+  10 minutes:
     min: 6
     max: 8
-  "15 minutes":
+  15 minutes:
     min: 9
     max: 12
-
 limits:
   max_role_length: 100
   max_jd_length: 5000
@@ -58,4 +55,3 @@ limits:
   groq_timeout_s: 12.0
   gemini_timeout_s: 10.0
   edge_tts_timeout_s: 10.0
-

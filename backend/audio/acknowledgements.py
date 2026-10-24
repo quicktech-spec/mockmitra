@@ -5,16 +5,14 @@ import random
 logger = logging.getLogger("ai_interviewer.acknowledgements")
 
 ACKNOWLEDGEMENT_PHRASES = [
-    "Understood, that makes complete sense.",
-    "Got it, thank you for clarifying that.",
-    "Interesting perspective, I appreciate that example.",
-    "Fair point, that is very helpful context.",
-    "I see what you mean, thanks for elaborating.",
-    "Great, that gives a clear picture.",
-    "Noted, thank you for walking me through that.",
-    "Understood, that aligns well with the scenario.",
-    "Got it, thanks for explaining your thought process.",
-    "Clear, let us build on that."
+    "Okay.",
+    "Alright.",
+    "Mm-hm.",
+    "Thank you.",
+    "I see.",
+    "Noted.",
+    "Understood.",
+    "Acknowledged."
 ]
 
 class AcknowledgementManager:

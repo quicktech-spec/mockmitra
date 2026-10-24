@@ -19,6 +19,11 @@ export class AudioRecorder {
     this.processorNode = null;
     this.isStreaming = false;
     this.isActive = false;
+    this.isMuted = false;
+  }
+
+  setMuted(muted) {
+    this.isMuted = Boolean(muted);
   }
 
   async start() {
@@ -48,6 +53,10 @@ export class AudioRecorder {
       this.processorNode = this.audioCtx.createScriptProcessor(this.bufferSize, 1, 1);
 
       this.processorNode.onaudioprocess = (event) => {
+        if (this.isMuted) {
+          this.onLoudness(0);
+          return;
+        }
         const inputData = event.inputBuffer.getChannelData(0);
         
         // 1. Calculate RMS volume

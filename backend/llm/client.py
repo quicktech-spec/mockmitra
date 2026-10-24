@@ -91,37 +91,43 @@ class MultiProviderLLMClient:
         if not self.gemini_client:
             raise ValueError("GEMINI_API_KEY is not configured for fallback.")
 
-        t0 = time.perf_counter()
-        try:
-            response = self.gemini_client.models.generate_content(
-                model=model,
-                contents=prompt
-            )
-            content = response.text or ""
-            latency_ms = (time.perf_counter() - t0) * 1000
-            p_tok = getattr(getattr(response, "usage_metadata", None), "prompt_token_count", 0) or 0
-            c_tok = getattr(getattr(response, "usage_metadata", None), "candidates_token_count", 0) or 0
-            log_call(
-                call_type="llm",
-                provider="gemini",
-                model=model,
-                input_tokens=p_tok,
-                output_tokens=c_tok,
-                latency_ms=latency_ms,
-                status="success"
-            )
-            return content
-        except Exception as e:
-            latency_ms = (time.perf_counter() - t0) * 1000
-            log_call(
-                call_type="llm",
-                provider="gemini",
-                model=model,
-                latency_ms=latency_ms,
-                status="rate_limited" if "429" in str(e) else "error",
-                error_message=str(e)
-            )
-            raise
+        for attempt in range(2):
+            t0 = time.perf_counter()
+            try:
+                response = self.gemini_client.models.generate_content(
+                    model=model,
+                    contents=prompt
+                )
+                content = response.text or ""
+                latency_ms = (time.perf_counter() - t0) * 1000
+                p_tok = getattr(getattr(response, "usage_metadata", None), "prompt_token_count", 0) or 0
+                c_tok = getattr(getattr(response, "usage_metadata", None), "candidates_token_count", 0) or 0
+                log_call(
+                    call_type="llm",
+                    provider="gemini",
+                    model=model,
+                    input_tokens=p_tok,
+                    output_tokens=c_tok,
+                    latency_ms=latency_ms,
+                    status="success"
+                )
+                return content
+            except Exception as e:
+                latency_ms = (time.perf_counter() - t0) * 1000
+                is_429 = "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)
+                log_call(
+                    call_type="llm",
+                    provider="gemini",
+                    model=model,
+                    latency_ms=latency_ms,
+                    status="rate_limited" if is_429 else "error",
+                    error_message=str(e)
+                )
+                if is_429 and attempt == 0:
+                    logger.warning("Gemini hit rate limit (429). Waiting 12s backoff per Rule 5...")
+                    time.sleep(12)
+                    continue
+                raise
 
     def generate(self, messages: List[Dict[str, str]], temperature: float = 0.3, max_tokens: int = 350) -> LLMResponse:
         """

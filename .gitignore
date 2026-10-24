@@ -11,6 +11,10 @@ data/*.db
 data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
+*.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 reports/
 logs/
 models/

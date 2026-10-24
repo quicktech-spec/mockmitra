@@ -23,6 +23,10 @@ class Settings(BaseModel):
     gemini_timeout_s: float = Field(default=10.0, description="Gemini call timeout in seconds")
     t_low: float = Field(default=50.0, description="Decision engine low threshold")
     t_high: float = Field(default=72.0, description="Decision engine high threshold")
+    evaluator_thresholds: Dict[str, Dict[str, float]] = Field(
+        default_factory=dict,
+        description="Per-model calibrated decision thresholds"
+    )
     vad_backend: str = Field(default="silero_onnx", description="VAD engine: silero_onnx or webrtcvad")
     vad_silence_after_speech_s: float = Field(default=1.5, description="Silence after speech to trigger end-of-speech")
     vad_min_speech_duration_s: float = Field(default=0.3, description="Minimum speech duration to count as an utterance")
@@ -145,6 +149,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         gemini_timeout_s=gemini_timeout,
         t_low=t_low,
         t_high=t_high,
+        evaluator_thresholds=yaml_data.get("evaluator_thresholds", {}),
         vad_backend=str(vad_cfg.get("backend", "silero_onnx")),
         vad_silence_after_speech_s=float(vad_cfg.get("silence_after_speech_s", 1.5)),
         vad_min_speech_duration_s=float(vad_cfg.get("min_speech_duration_s", 0.3)),

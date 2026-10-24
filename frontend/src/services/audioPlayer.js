@@ -10,6 +10,7 @@ export class AudioPlayer {
   constructor(options = {}) {
     this.onLoudness = options.onLoudness || (() => {});
     this.onPlaybackComplete = options.onPlaybackComplete || (() => {});
+    this.onAudioStarted = options.onAudioStarted || null;
     this.onError = options.onError || (() => {});
 
     this.audioCtx = null;
@@ -62,7 +63,7 @@ export class AudioPlayer {
     this._stopLoudnessTracking();
   }
 
-  async queueChunk({ audioBase64, sentenceIdx, isLast, turnId }) {
+  async queueChunk({ audioBase64, sentenceIdx, isLast, turnId, isAck }) {
     if (this.isCancelled) return;
     if (turnId && this.activeTurnId && turnId < this.activeTurnId) {
       console.log(`[AudioPlayer] Dropping stale audio chunk from turn ${turnId} (current active turn is ${this.activeTurnId}).`);
@@ -89,7 +90,8 @@ export class AudioPlayer {
         buffer: audioBuffer,
         sentenceIdx,
         isLast: Boolean(isLast),
-        turnId: turnId || this.activeTurnId
+        turnId: turnId || this.activeTurnId,
+        isAck: Boolean(isAck)
       });
 
       this._scheduleQueue();
@@ -121,12 +123,32 @@ export class AudioPlayer {
       source.start(startTime);
       this.activeSources.push(source);
 
+      const playDelayMs = Math.max(0, (startTime - now) * 1000);
+      const physicalStartTime = performance.now() + playDelayMs;
+
+      if (this.onAudioStarted) {
+        try {
+          this.onAudioStarted({
+            turnId: item.turnId,
+            sentenceIdx: item.sentenceIdx,
+            isAck: Boolean(item.isAck),
+            physicalStartTime,
+            scheduledStart: startTime,
+            duration
+          });
+        } catch (e) {
+          console.warn('[AudioPlayer] Error in onAudioStarted callback:', e);
+        }
+      }
+
       this.playbackLog.push({
         sentenceIdx: item.sentenceIdx,
         turnId: item.turnId,
+        isAck: Boolean(item.isAck),
         scheduledStart: startTime,
         duration: duration,
-        scheduledEnd: endTime
+        scheduledEnd: endTime,
+        physicalStartTime
       });
 
       scheduledTime = endTime;

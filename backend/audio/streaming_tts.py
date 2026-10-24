@@ -25,7 +25,7 @@ class StreamingTTSManager:
 
     async def prewarm_acks(self, voice: Optional[str] = None):
         """Pre-warms and caches short conversational acknowledgements for zero-overhead streaming."""
-        acks = ["Understood.", "Got it.", "I see.", "Interesting.", "Fair point."]
+        acks = ["Okay.", "Alright.", "Mm-hm.", "Thank you.", "I see.", "Noted.", "Understood.", "Acknowledged."]
         for a in acks:
             async for _ in self.stream_audio_for_text(a, voice=voice):
                 pass
@@ -64,7 +64,8 @@ class StreamingTTSManager:
         voice: Optional[str] = None,
         cancel_event: Optional[asyncio.Event] = None,
         turn_id: Optional[int] = None,
-        question_id: Optional[str] = None
+        question_id: Optional[str] = None,
+        start_sentence_idx: int = 0
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Splits text into sentences, synthesizes audio with concurrent pre-fetching
@@ -77,6 +78,26 @@ class StreamingTTSManager:
             raw_sentences = [clean_text.strip()] if clean_text.strip() else []
 
         valid_sentences = [s.strip() for s in raw_sentences if s.strip()]
+
+        # TTFA Optimization: Split first sentence into a micro opening clause (3-5 words or comma)
+        # so first audio is synthesized and dispatched to the browser in <= 1.0s.
+        if valid_sentences:
+            import re
+            first_s = valid_sentences[0]
+            words = first_s.split()
+            if len(words) > 6:
+                m = re.search(r"^([^,;:\.\?!]+[,;:\.\?!])", first_s)
+                if m and 2 <= len(m.group(1).split()) <= 6:
+                    c1 = m.group(1).strip()
+                    c2 = first_s[len(m.group(1)):].strip()
+                    if c2:
+                        valid_sentences = [c1, c2] + valid_sentences[1:]
+                else:
+                    c1 = " ".join(words[:4])
+                    c2 = " ".join(words[4:])
+                    if c2:
+                        valid_sentences = [c1, c2] + valid_sentences[1:]
+
         total_sentences = len(valid_sentences)
         if total_sentences == 0:
             return
@@ -109,7 +130,7 @@ class StreamingTTSManager:
                     "question_id": question_id,
                     "voice": selected_voice,
                     "audio_base64": base64.b64encode(full_sentence_bytes).decode("ascii"),
-                    "sentence_idx": idx,
+                    "sentence_idx": start_sentence_idx + idx,
                     "sentence_text": s_text,
                     "is_last": (idx == total_sentences - 1)
                 }

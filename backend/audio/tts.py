@@ -196,13 +196,16 @@ class KokoroTTSAdapter(BaseTTSAdapter):
                 self._fallback_logged = True
             return await self._edge_adapter.synthesize_sentence_bytes(s_text, voice=fallback_voice, speed=target_speed)
 
-        # 3. Primary Kokoro ONNX local synthesis
+        # 3. Primary Kokoro ONNX local synthesis (offloaded to thread to avoid event loop stalls)
         try:
             lang = "en-gb" if target_voice.startswith("bm_") else "en-us"
-            samples, sr = self.kokoro.create(s_text, voice=target_voice, speed=target_speed, lang=lang)
-            bio = io.BytesIO()
-            sf.write(bio, samples, sr, format="WAV", subtype="PCM_16")
-            return bio.getvalue()
+            def _run_kokoro():
+                samples, sr = self.kokoro.create(s_text, voice=target_voice, speed=target_speed, lang=lang)
+                bio = io.BytesIO()
+                sf.write(bio, samples, sr, format="WAV", subtype="PCM_16")
+                return bio.getvalue()
+
+            return await asyncio.to_thread(_run_kokoro)
         except Exception as e:
             fallback_voice = self.get_fallback_voice(target_voice, is_hindi=False)
             if not self._fallback_logged:

@@ -224,6 +224,7 @@ export default function App() {
       });
 
       audioRecorderRef.current = recorder;
+      window.__interviewAudioRecorder = recorder;
       recorder.start().then(() => {
         if (interviewStateRef.current === INTERVIEW_STATES.LISTENING) {
           recorder.setStreaming(true);
@@ -480,6 +481,9 @@ export default function App() {
               },
               onPlaybackComplete: () => {
                 setAudioLevel(0);
+              },
+              onAudioStarted: (meta) => {
+                wsClientRef.current?.recordAudioStart(meta);
               }
             });
             window.__interviewAudioPlayer = audioPlayerRef.current;
@@ -668,6 +672,9 @@ export default function App() {
   };
 
   const toggleCandidateSpeaking = async () => {
+    if (interviewState === INTERVIEW_STATES.THINKING) {
+      return; // Do not toggle mic while server is analyzing / generating
+    }
     if (interviewState === INTERVIEW_STATES.SPEAKING) {
       // Barge-in: Candidate speaks / taps while interviewer is speaking
       handleInterrupt();
@@ -679,7 +686,7 @@ export default function App() {
         await audioRecorderRef.current.stopStreamingAndFlush();
       }
       if (wsClientRef.current) {
-        wsClientRef.current.sendEndAnswer(activeTurnIdRef.current);
+        wsClientRef.current.sendEndAnswer(activeTurnIdRef.current, { mode: 'done_button' });
       } else {
         acceptAnswerAndAdvance();
       }

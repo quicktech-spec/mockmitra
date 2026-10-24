@@ -145,33 +145,49 @@ export class InterviewWsClient {
     if (payload.type === 'tts_audio_chunk') {
       if (this.pendingTurnMetrics) {
         const sText = (payload.sentence_text || '').trim();
-        const isAck = payload.sentence_idx === 0 && /^(got it|understood|theek hai|okay|great|sure)/i.test(sText);
+        const isAck = Boolean(payload.is_ack);
 
-        if (!this.pendingTurnMetrics.ackTime) {
-          this.pendingTurnMetrics.ackTime = now;
-          this.pendingTurnMetrics.ackLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
-          this.pendingTurnMetrics.ackText = sText;
+        if (isAck) {
+          if (!this.pendingTurnMetrics.ackTime) {
+            this.pendingTurnMetrics.ackTime = now;
+            this.pendingTurnMetrics.ackLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+            this.pendingTurnMetrics.ackText = sText;
+          }
+        } else {
+          if (!this.pendingTurnMetrics.headlineTime) {
+            this.pendingTurnMetrics.headlineTime = now;
+            this.pendingTurnMetrics.headlineLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+            this.pendingTurnMetrics.headlineText = sText;
+          }
         }
+      }
+    }
 
-        if (!isAck && !this.pendingTurnMetrics.headlineTime) {
-          this.pendingTurnMetrics.headlineTime = now;
-          this.pendingTurnMetrics.headlineLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
-          this.pendingTurnMetrics.headlineText = sText;
-        } else if (isAck && payload.is_last && !this.pendingTurnMetrics.headlineTime) {
-          this.pendingTurnMetrics.headlineTime = now;
-          this.pendingTurnMetrics.headlineLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
-          this.pendingTurnMetrics.headlineText = sText;
-        }
+    if (payload.type === 'state_change' && payload.state === 'thinking') {
+      if (!this.pendingTurnMetrics) {
+        // VAD triggered turn end on the server after 1.5s silence
+        this.pendingTurnMetrics = {
+          turnId: payload.turn_id,
+          tDone: now,
+          mode: 'vad_end',
+          lastVoicedFrameTime: now - 1500,
+          vadWaitMs: 1500,
+          ackTime: null,
+          ackLatency: null,
+          ackPhysicalTime: null,
+          ackPhysicalLatency: null,
+          ackText: null,
+          headlineTime: null,
+          headlineLatency: null,
+          headlinePhysicalTime: null,
+          headlinePhysicalLatency: null,
+          headlineText: null
+        };
       }
     }
 
     if (payload.type === 'state_change' && payload.state === 'listening') {
       if (this.pendingTurnMetrics) {
-        if (!this.pendingTurnMetrics.headlineTime && this.pendingTurnMetrics.ackTime) {
-          this.pendingTurnMetrics.headlineTime = this.pendingTurnMetrics.ackTime;
-          this.pendingTurnMetrics.headlineLatency = this.pendingTurnMetrics.ackLatency;
-          this.pendingTurnMetrics.headlineText = this.pendingTurnMetrics.ackText;
-        }
         this.latencies.push({ ...this.pendingTurnMetrics });
         this.pendingTurnMetrics = null;
       }
@@ -226,6 +242,7 @@ export class InterviewWsClient {
           audioBase64: payload.audio_base64,
           sentenceIdx: payload.sentence_idx,
           sentenceText: payload.sentence_text,
+          isAck: Boolean(payload.is_ack),
           isLast: !!payload.is_last
         });
         break;
@@ -328,19 +345,42 @@ export class InterviewWsClient {
     this.sendJson({ type: 'interrupt' });
   }
 
-  sendEndAnswer(turnId = null) {
+  sendEndAnswer(turnId = null, extra = {}) {
     const tDone = performance.now();
     this.pendingTurnMetrics = {
       turnId,
       tDone,
+      mode: extra.mode || 'done_button',
+      lastVoicedFrameTime: extra.lastVoicedFrameTime || tDone,
+      vadWaitMs: extra.vadWaitMs || 0,
       ackTime: null,
       ackLatency: null,
+      ackPhysicalTime: null,
+      ackPhysicalLatency: null,
       ackText: null,
       headlineTime: null,
       headlineLatency: null,
+      headlinePhysicalTime: null,
+      headlinePhysicalLatency: null,
       headlineText: null
     };
     this.sendJson({ type: 'end_answer', turn_id: turnId });
+  }
+
+  recordAudioStart({ turnId, sentenceIdx, isAck, physicalStartTime }) {
+    if (!this.pendingTurnMetrics) return;
+    const now = physicalStartTime || performance.now();
+    if (isAck) {
+      if (!this.pendingTurnMetrics.ackPhysicalTime) {
+        this.pendingTurnMetrics.ackPhysicalTime = now;
+        this.pendingTurnMetrics.ackPhysicalLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+      }
+    } else {
+      if (!this.pendingTurnMetrics.headlinePhysicalTime) {
+        this.pendingTurnMetrics.headlinePhysicalTime = now;
+        this.pendingTurnMetrics.headlinePhysicalLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+      }
+    }
   }
 
   sendEndInterview() {

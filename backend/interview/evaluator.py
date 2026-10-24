@@ -122,6 +122,7 @@ class EvaluationReport(BaseModel):
     missing_parts: List[str] = Field(default_factory=list)
     unscored_turns_count: int = Field(default=0)
     scored_turns_count: int = Field(default=0)
+    had_fallback: bool = Field(default=False)
     turns_summary: List[Dict[str, Any]] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -526,11 +527,15 @@ def _finalize_evaluation_report(
     report.answered_average_10 = ans_avg
     report.answered_count = ans_count
     report.total_planned_questions = total_n
+    report.scored_turns_count = scored_turns_count
     total_answers = scored_turns_count + report.unscored_turns_count
     report.coverage_summary = (
         f"Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) "
         f"— Score based on {scored_turns_count} of {total_answers} candidate answers ({report.unscored_turns_count} unscored)"
     )
+    any_fallback = any(t.get("had_fallback", False) for t in turns_summary)
+    if any_fallback and "scored partly with a fallback model" not in report.coverage_summary:
+        report.coverage_summary += " — scored partly with a fallback model"
     report.calculation_explanation = (
         f"Question score = mean(4 dimensions). "
         f"Top dimension cards = mean of that dimension across all {total_n} questions (unanswered = 0.0). "
@@ -1010,6 +1015,9 @@ class PerAnswerEvaluation(BaseModel):
     ideal_points_covered: List[str] = Field(default_factory=list)
     ideal_points_missed: List[str] = Field(default_factory=list)
     latency_s: float = 0.0
+    model_used: str = "qwen/qwen3.8-27b"
+    had_fallback: bool = False
+    had_429_retry: bool = False
 
 class PerAnswerEvaluator:
     """Lightweight evaluator used after every answer (< 1.5s)."""
@@ -1040,7 +1048,9 @@ class PerAnswerEvaluator:
         question: str,
         answer: str,
         ideal_points: Optional[List[str]] = None,
-        restate_first: bool = False
+        restate_first: bool = False,
+        override_model: Optional[str] = None,
+        allow_fallback: bool = True
     ) -> PerAnswerEvaluation:
         """
         Lightweight evaluation of a single turn.
@@ -1050,6 +1060,7 @@ class PerAnswerEvaluator:
         """
         t0 = time.perf_counter()
         turn_type = classify_turn(answer)
+        eval_model = override_model or getattr(self.settings, "per_answer_model", self.settings.evaluation_model)
         if turn_type != "scorable":
             sb = ScoreBreakdown(relevance=None, depth_and_evidence=None, structure_and_clarity=None, professionalism=None, overall=None)
             return PerAnswerEvaluation(
@@ -1057,7 +1068,10 @@ class PerAnswerEvaluator:
                 evidence={"status": f"not scored ({turn_type})"},
                 ideal_points_covered=[],
                 ideal_points_missed=list(ideal_points or []),
-                latency_s=round(time.perf_counter() - t0, 3)
+                latency_s=round(time.perf_counter() - t0, 3),
+                model_used=eval_model,
+                had_fallback=False,
+                had_429_retry=False
             )
 
         from backend.interview.prompts import LIGHT_PER_ANSWER_SYSTEM_PROMPT
@@ -1082,15 +1096,18 @@ class PerAnswerEvaluator:
             "Evaluate now and return strictly valid JSON conforming to schema."
         )
 
-        model = getattr(self.settings, "per_answer_model", self.settings.evaluation_model)
         data = {}
+        had_fallback = False
+        had_429 = False
+        actual_model_used = eval_model
 
-        if "gemini" in model.lower() and self.gemini_client is not None:
+        if "gemini" in eval_model.lower() and self.gemini_client is not None:
+            actual_model_used = eval_model
             combined_prompt = f"{sys_prompt}\n\n{user_msg}"
-            for attempt in range(4):
+            for attempt in range(5):
                 try:
                     resp = self.gemini_client.models.generate_content(
-                        model=model,
+                        model=eval_model,
                         contents=combined_prompt,
                         config={"response_mime_type": "application/json", "temperature": 0.0}
                     )
@@ -1102,9 +1119,12 @@ class PerAnswerEvaluator:
                     break
                 except Exception as e:
                     err_str = str(e)
-                    if "429" in err_str or "503" in err_str:
-                        logger.warning("Gemini light evaluator rate limit/unavailable (attempt %d). Waiting 3s...", attempt + 1)
-                        time.sleep(3.0 * (attempt + 1))
+                    if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        had_429 = True
+                        m_wait = re.search(r"retry in ([\d\.]+)s", err_str)
+                        wait_time = float(m_wait.group(1)) + 2.0 if m_wait else (6.0 * (attempt + 1))
+                        logger.warning("Gemini light evaluator rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
+                        time.sleep(wait_time)
                     else:
                         logger.warning("Gemini light evaluator attempt %d failed: %s", attempt + 1, e)
                         time.sleep(1.0)
@@ -1113,10 +1133,10 @@ class PerAnswerEvaluator:
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_msg}
             ]
-            for attempt in range(5):
+            for attempt in range(6):
                 try:
                     resp = self.groq_client.chat.completions.create(
-                        model=model,
+                        model=eval_model,
                         messages=messages,
                         temperature=0.0,
                         max_tokens=600
@@ -1131,13 +1151,15 @@ class PerAnswerEvaluator:
                         data = json.loads(m.group(1))
                     else:
                         data = json.loads(clean_raw)
+                    actual_model_used = eval_model
                     break
                 except Exception as e:
                     err_str = str(e)
                     if "429" in err_str:
-                        # Fallback to Gemini if Groq rate limit (TPD or OTPM) hit
-                        if self.gemini_client is not None:
-                            logger.warning("Groq rate limit reached on %s. Falling back immediately to Gemini...", model)
+                        had_429 = True
+                        # Fallback to Gemini if Groq rate limit hit AND fallback allowed
+                        if allow_fallback and self.gemini_client is not None:
+                            logger.warning("Groq rate limit reached on %s. Falling back to Gemini...", eval_model)
                             try:
                                 combined_prompt = f"{sys_prompt}\n\n{user_msg}"
                                 resp = self.gemini_client.models.generate_content(
@@ -1150,12 +1172,19 @@ class PerAnswerEvaluator:
                                 clean_raw = re.sub(r"\s*```$", "", clean_raw)
                                 m = re.search(r"(\{.*\})", clean_raw, re.DOTALL)
                                 data = json.loads(m.group(1)) if m else json.loads(clean_raw)
+                                had_fallback = True
+                                actual_model_used = "gemini-3.5-flash-lite"
                                 break
                             except Exception as gem_e:
                                 logger.warning("Gemini fallback also failed: %s", gem_e)
 
-                        m_wait = re.search(r"try again in ([\d\.]+)s", err_str)
-                        wait_time = float(m_wait.group(1)) + 2.0 if m_wait else (15.0 * (attempt + 1))
+                        m_wait = re.search(r"(?:try again|retry) in (?:(\d+)m)?([\d\.]+)s", err_str)
+                        if m_wait:
+                            m_min = float(m_wait.group(1)) if m_wait.group(1) else 0.0
+                            m_sec = float(m_wait.group(2)) if m_wait.group(2) else 0.0
+                            wait_time = (m_min * 60.0) + m_sec + 2.0
+                        else:
+                            wait_time = 15.0 * (attempt + 1)
                         logger.warning("Per-answer call hit 429 rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
                         time.sleep(wait_time)
                     else:
@@ -1182,5 +1211,8 @@ class PerAnswerEvaluator:
             evidence=evidence,
             ideal_points_covered=covered,
             ideal_points_missed=missed,
-            latency_s=latency
+            latency_s=latency,
+            model_used=actual_model_used,
+            had_fallback=had_fallback,
+            had_429_retry=had_429
         )

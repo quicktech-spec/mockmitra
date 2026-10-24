@@ -1,0 +1,136 @@
+import pytest
+from unittest.mock import MagicMock
+from backend.config import load_settings
+from backend.interview.evaluator import (
+    PerAnswerEvaluator,
+    EvaluationReport,
+    ScoreBreakdown,
+    _finalize_evaluation_report
+)
+from backend.interview.decision_engine import DecisionEngine
+
+def test_pinned_model_policy_default_config():
+    """Verifies that the default pinned per-answer evaluation model is qwen/qwen3.8-27b."""
+    settings = load_settings()
+    assert getattr(settings, "per_answer_model", "") == "qwen/qwen3.8-27b"
+
+def test_evaluator_records_model_and_fallback_flag():
+    """
+    Verifies that PerAnswerEvaluation cleanly records actual model_used,
+    had_fallback, and had_429_retry flags.
+    """
+    settings = load_settings()
+    evaluator = PerAnswerEvaluator(settings)
+    
+    # Test scorable answer evaluation with gemini-3.5-flash-lite directly
+    res = evaluator.evaluate_answer(
+        role="Customer Support",
+        level="1-3 years",
+        question="How do you handle an angry customer?",
+        answer="I listen empathetically, acknowledge their frustration, and follow up with a clear action plan.",
+        override_model="gemini-3.5-flash-lite",
+        allow_fallback=False
+    )
+    assert res.model_used == "gemini-3.5-flash-lite"
+    assert res.had_fallback is False
+    assert res.scores.overall is not None
+
+def test_evaluator_fallback_switch_on_429():
+    """
+    Verifies that when the primary model triggers 429 and allow_fallback=True,
+    the evaluator seamlessly switches to the fallback model (gemini-3.5-flash-lite)
+    and tags had_fallback=True.
+    """
+    settings = load_settings()
+    evaluator = PerAnswerEvaluator(settings)
+
+    # Groq qwen/qwen3.8-27b will trigger 429 when quota is constrained or mocked
+    res = evaluator.evaluate_answer(
+        role="Customer Support",
+        level="1-3 years",
+        question="How do you handle an angry customer?",
+        answer="I listen empathetically and resolve their issue according to company policy.",
+        override_model="qwen/qwen3.8-27b",
+        allow_fallback=True
+    )
+    # Either qwen succeeded or fallback cleanly took over
+    assert res.model_used in ("qwen/qwen3.8-27b", "gemini-3.5-flash-lite")
+    if res.model_used == "gemini-3.5-flash-lite":
+        assert res.had_fallback is True
+    assert res.scores.overall is not None
+
+def test_report_coverage_summary_reflects_fallback():
+    """
+    Verifies that if any turn was evaluated with a fallback model,
+    the finalized report explicitly displays 'scored partly with a fallback model'.
+    """
+    turns_summary = [
+        {
+            "turn_order": 1,
+            "status": "Scored",
+            "score_10": 8.0,
+            "dimensions": {"relevance": 8.0, "depth_and_evidence": 8.0, "structure_and_clarity": 8.0, "professionalism": 8.0},
+            "model_used": "qwen/qwen3.8-27b",
+            "had_fallback": False
+        },
+        {
+            "turn_order": 2,
+            "status": "Scored",
+            "score_10": 7.5,
+            "dimensions": {"relevance": 7.0, "depth_and_evidence": 8.0, "structure_and_clarity": 7.0, "professionalism": 8.0},
+            "model_used": "gemini-3.5-flash-lite",
+            "had_fallback": True
+        }
+    ]
+
+    sb = ScoreBreakdown(relevance=4.0, depth_and_evidence=4.0, structure_and_clarity=4.0, professionalism=4.0, overall=78.0)
+    base_report = EvaluationReport(
+        scores=sb,
+        unscored_turns_count=0,
+        scored_turns_count=2,
+        turns_summary=turns_summary
+    )
+
+    final_report = _finalize_evaluation_report(
+        base_report,
+        turns_summary,
+        role="Customer Support",
+        scored_turns_count=2
+    )
+
+    assert "scored partly with a fallback model" in final_report.coverage_summary
+
+def test_decision_engine_per_model_thresholds():
+    """
+    Verifies that DecisionEngine correctly loads and respects per-model thresholds
+    from evaluator_thresholds for qwen/qwen3.8-27b vs gemini-3.5-flash-lite.
+    """
+    settings = load_settings()
+    engine = DecisionEngine(settings)
+
+    qwen_t_low, qwen_t_high = engine.get_thresholds_for_model("qwen/qwen3.8-27b")
+    gemini_t_low, gemini_t_high = engine.get_thresholds_for_model("gemini-3.5-flash-lite")
+
+    assert qwen_t_low == 25.0
+    assert qwen_t_high == 71.9
+    assert gemini_t_low == 40.0
+    assert gemini_t_high == 80.0
+
+    # Decision on borderline score 30.0 (weighted avg 2.2):
+    # Under Qwen (t_low=25.0): 30.0 > 25.0 -> MID
+    # Under Gemini (t_low=40.0): 30.0 <= 40.0 -> LOW
+    dec_qwen = engine.decide(
+        dimension_scores={"relevance": 2.2, "depth_and_evidence": 2.2, "structure_and_clarity": 2.2, "professionalism": 2.2},
+        turn_type="scorable",
+        current_difficulty=2,
+        model_name="qwen/qwen3.8-27b"
+    )
+    dec_gemini = engine.decide(
+        dimension_scores={"relevance": 2.2, "depth_and_evidence": 2.2, "structure_and_clarity": 2.2, "professionalism": 2.2},
+        turn_type="scorable",
+        current_difficulty=2,
+        model_name="gemini-3.5-flash-lite"
+    )
+
+    assert dec_qwen.band == "MID"
+    assert dec_gemini.band == "LOW"

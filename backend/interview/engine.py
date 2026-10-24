@@ -171,7 +171,10 @@ class InterviewEngine:
                 "cross_answer": cross_a,
                 "evidence_quote": main_a[:140],
                 "ideal_points_covered": eval_res.ideal_points_covered,
-                "ideal_points_missed": eval_res.ideal_points_missed
+                "ideal_points_missed": eval_res.ideal_points_missed,
+                "model_used": eval_res.model_used,
+                "had_fallback": eval_res.had_fallback,
+                "had_429_retry": eval_res.had_429_retry
             }
         except Exception as e:
             logger.warning("Composite evaluation error: %s", e)
@@ -302,7 +305,10 @@ class InterviewEngine:
                     },
                     "status": "Scored",
                     "ideal_points_covered": res.get("ideal_points_covered", []),
-                    "ideal_points_missed": res.get("ideal_points_missed", [])
+                    "ideal_points_missed": res.get("ideal_points_missed", []),
+                    "model_used": res.get("model_used", getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")),
+                    "had_fallback": bool(res.get("had_fallback", False)),
+                    "had_429_retry": bool(res.get("had_429_retry", False))
                 })
             else:
                 summary.append({
@@ -771,6 +777,9 @@ class InterviewEngine:
         """Advances to the next question in the bank, or closes the interview."""
         self.current_question_idx += 1
         self.current_followup_count = 0
+        self.last_main_answer = None
+        self.last_cross_answer = None
+        self._main_eval_future = None
 
         total_allowed = len(self.main_questions) if self.main_questions else 4
         if self.current_question_idx < total_allowed:
