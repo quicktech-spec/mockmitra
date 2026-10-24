@@ -330,6 +330,9 @@ class InterviewWebSocketHandler:
                 "final": True
             })
 
+            if not is_fu and self.engine and self.engine.state not in ("warm_up", "closing"):
+                self.engine.record_asked_question(self.current_question_id, self.turn_id, reply)
+
             if self.tracer:
                 self.tracer.log_event("INTERVIEWER_REPLY", {
                     "turn_id": self.turn_id,
@@ -356,8 +359,16 @@ class InterviewWebSocketHandler:
     async def handle_end_interview(self):
         """Compiles final evaluation, updates database row, and saves markdown report."""
         await self.set_state("thinking")
+
+        # Task 2: Ensure any in-flight turn finishes processing before evaluating
+        wait_seconds = 0.0
+        while self.is_processing_turn and wait_seconds < 15.0:
+            await asyncio.sleep(0.2)
+            wait_seconds += 0.2
+
         evaluator = InterviewEvaluator(settings=self.settings)
 
+        # In get_evaluated_turns_summary, all pending composite futures are awaited (up to 20s)
         turns_summary = self.engine.get_evaluated_turns_summary() if self.engine else []
         planned_questions = self.engine.main_questions if self.engine else []
 

@@ -1213,7 +1213,12 @@ export default function App() {
                 </h3>
                 <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '8px', lineHeight: 1.5 }}>
                   Unified 0–10 scale: each dimension and question is converted via <code>(x - 1) / 4 &times; 10</code>. Unanswered or skipped questions count as <code>0.0/10</code>.
-                  Headline score: <code>Overall Score / 100 = (Sum of all {totalPlannedQuestions} question scores) / ({totalPlannedQuestions} &times; 10) &times; 100</code>.
+                  <br />
+                  <strong>Question score:</strong> <code>Score = (Relevance + Depth + Structure + Professionalism) / 4</code>.
+                  <br />
+                  <strong>Top dimension cards:</strong> Mean of that dimension across all {totalPlannedQuestions} planned questions (unanswered count as 0.0).
+                  <br />
+                  <strong>Headline score:</strong> <code>Overall Score / 100 = (Sum of all {totalPlannedQuestions} question scores) / ({totalPlannedQuestions} &times; 10) &times; 100</code>.
                 </p>
                 <div style={{ fontSize: '0.82rem', color: 'var(--text-primary)', fontFamily: 'monospace', background: 'rgba(0,0,0,0.3)', padding: '8px 12px', borderRadius: '6px' }}>
                   {calculationExplanation || `Overall = (Sum of question scores) / (${totalPlannedQuestions} * 10) * 100 = ${Number(overallScore).toFixed(1)}/100`}
@@ -1311,7 +1316,12 @@ export default function App() {
                               )}
                             </td>
                             <td style={{ fontWeight: 700, color: isAnswered ? 'var(--accent-teal)' : 'var(--text-muted)' }}>
-                              {scoreVal} / 10
+                              <div className="question-score-cell-val">{scoreVal} / 10</div>
+                              {t.dimensions && (
+                                <div className="question-dim-subscores" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: '3px' }}>
+                                  Rel: {Number(t.dimensions.relevance || 0).toFixed(1)} | Dep: {Number(t.dimensions.depth_and_evidence || 0).toFixed(1)} | Str: {Number(t.dimensions.structure_and_clarity || 0).toFixed(1)} | Prof: {Number(t.dimensions.professionalism || 0).toFixed(1)}
+                                </div>
+                              )}
                             </td>
                           </tr>
                         );

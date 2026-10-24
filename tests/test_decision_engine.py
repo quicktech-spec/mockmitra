@@ -5,9 +5,9 @@ from backend.interview.decision_engine import DecisionEngine
 @pytest.fixture
 def engine():
     settings = load_settings()
-    # Calibrated thresholds from config.yaml: separating Weak (10.0), Average (60.0-65.0), and Strong (75.0-98.0)
-    settings.t_low = 30.0
-    settings.t_high = 70.0
+    # Calibrated thresholds from config.yaml: separating Weak (0.0), Average (50.0), and Strong (87.5)
+    settings.t_low = 25.0
+    settings.t_high = 68.8
     settings.weights = {
         "relevance": 0.30,
         "depth_and_evidence": 0.30,
@@ -52,29 +52,29 @@ def test_formula_weighted_midpoint(engine):
     assert s100 == 50.0
 
 def test_float_boundary_t_low(engine):
-    # T_low is 30.0 (calibrated)
-    # Exact boundary 30.00 should classify as LOW (<= 30.0)
-    # ((2.2 - 1.0)/4.0)*100 = 30.00
-    scores_boundary = {"relevance": 2.2, "depth_and_evidence": 2.2, "structure_and_clarity": 2.2, "professionalism": 2.2}
+    # T_low is 25.0 (calibrated)
+    # Exact boundary 25.00 should classify as LOW (<= 25.0)
+    # ((2.0 - 1.0)/4.0)*100 = 25.00
+    scores_boundary = {"relevance": 2.0, "depth_and_evidence": 2.0, "structure_and_clarity": 2.0, "professionalism": 2.0}
     dec = engine.decide(dimension_scores=scores_boundary, current_difficulty=2, current_followup_count=0)
-    assert dec.score_100 == 30.00
+    assert dec.score_100 == 25.00
     assert dec.band == "LOW"
     assert dec.current_difficulty == 1 # 2 -> 1
     assert dec.action == "retry_simpler"
 
-    # Just above boundary: weighted avg 2.215 -> score_100 = 30.38 -> MID
-    scores_just_above = {"relevance": 2.25, "depth_and_evidence": 2.2, "structure_and_clarity": 2.2, "professionalism": 2.2}
+    # Just above boundary: weighted avg 2.05 -> score_100 > 25.0 -> MID
+    scores_just_above = {"relevance": 2.1, "depth_and_evidence": 2.0, "structure_and_clarity": 2.0, "professionalism": 2.0}
     dec_mid = engine.decide(dimension_scores=scores_just_above, current_difficulty=2, current_followup_count=0)
-    assert dec_mid.score_100 > 30.0
+    assert dec_mid.score_100 > 25.0
     assert dec_mid.band == "MID"
     assert dec_mid.current_difficulty == 2 # Unchanged
 
 def test_float_boundary_t_high(engine):
-    # T_high is 70.0 (calibrated)
-    # Weighted avg needed for 70.0: (weighted_avg - 1)/4 * 100 = 70.0 => weighted_avg = 3.8
-    scores_exact_high = {"relevance": 3.8, "depth_and_evidence": 3.8, "structure_and_clarity": 3.8, "professionalism": 3.8}
+    # T_high is 68.8 (calibrated)
+    # Weighted avg needed for 68.8: (weighted_avg - 1)/4 * 100 = 68.8 => weighted_avg = 3.752
+    scores_exact_high = {"relevance": 3.752, "depth_and_evidence": 3.752, "structure_and_clarity": 3.752, "professionalism": 3.752}
     s10, s100 = engine.compute_score(scores_exact_high)
-    assert s100 == 70.00
+    assert s100 == 68.80
 
     dec_high = engine.decide(dimension_scores=scores_exact_high, current_difficulty=2, current_followup_count=0)
     assert dec_high.band == "HIGH"
@@ -82,10 +82,10 @@ def test_float_boundary_t_high(engine):
     assert dec_high.action == "push_deeper"
     assert dec_high.should_followup is True
 
-    # Just below boundary: weighted avg 3.785 -> score_100 = 69.62 -> MID
-    scores_just_below = {"relevance": 3.75, "depth_and_evidence": 3.8, "structure_and_clarity": 3.8, "professionalism": 3.8}
+    # Just below boundary: weighted avg < 3.752 -> score_100 < 68.80 -> MID
+    scores_just_below = {"relevance": 3.70, "depth_and_evidence": 3.752, "structure_and_clarity": 3.752, "professionalism": 3.752}
     dec_below = engine.decide(dimension_scores=scores_just_below, current_difficulty=2, current_followup_count=0)
-    assert dec_below.score_100 < 70.00
+    assert dec_below.score_100 < 68.80
     assert dec_below.band == "MID"
     assert dec_below.current_difficulty == 2
 

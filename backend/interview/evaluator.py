@@ -69,27 +69,13 @@ class ScoreBreakdown(BaseModel):
         normalized["content_and_examples"] = normalized["depth_and_evidence"]
         normalized["confidence_and_structure"] = normalized["structure_and_clarity"]
 
-        overall_val = data.get("overall")
-        if overall_val is not None and str(overall_val).strip() != "":
-            try:
-                fov = float(overall_val)
-                # If model outputs 0-10 scale, scale up to 0-100
-                if fov <= 10.0:
-                    fov = fov * 10.0
-                fov = max(0.0, min(100.0, fov))
-                normalized["overall"] = round(fov, 1)
-            except (ValueError, TypeError):
-                if scored_dims:
-                    avg_dim = sum(scored_dims) / len(scored_dims)
-                    normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
-                else:
-                    normalized["overall"] = None
+        # Unified scoring rule: overall on 0-100 scale is always exactly derived
+        # from the mean of dimension scores: ((avg_dim - 1.0) / 4.0) * 100.0
+        if scored_dims:
+            avg_dim = sum(scored_dims) / len(scored_dims)
+            normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
         else:
-            if scored_dims:
-                avg_dim = sum(scored_dims) / len(scored_dims)
-                normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
-            else:
-                normalized["overall"] = None
+            normalized["overall"] = None
 
         return normalized
 
@@ -458,24 +444,61 @@ def _finalize_evaluation_report(
         if t.get("status") == "Not answered":
             t["score"] = 0.0
             t["score_10"] = 0.0
+            t["dimensions"] = {
+                "relevance": 0.0,
+                "depth_and_evidence": 0.0,
+                "structure_and_clarity": 0.0,
+                "professionalism": 0.0
+            }
             if not t.get("evidence_quote") or t.get("evidence_quote") == "":
                 t["evidence_quote"] = "[Not answered]"
         else:
-            if t.get("score") is None:
-                t["score"] = fallback_turn_score
-            else:
+            dims = t.get("dimensions")
+            if not dims or not isinstance(dims, dict):
+                sc = t.get("score") or fallback_turn_score
                 try:
-                    s_val = float(t["score"])
-                    if s_val <= 5.0 and s_val > 0.0:
-                        s_val = ((s_val - 1.0) / 4.0) * 10.0
-                    t["score"] = round(max(0.0, min(10.0, s_val)), 1)
+                    sc = float(sc)
+                    if sc <= 5.0 and sc > 0.0:
+                        sc = ((sc - 1.0) / 4.0) * 10.0
+                    sc = round(max(0.0, min(10.0, sc)), 1)
                 except (ValueError, TypeError):
-                    t["score"] = fallback_turn_score
-            t["score_10"] = t.get("score", 0.0)
+                    sc = fallback_turn_score
+                dims = {"relevance": sc, "depth_and_evidence": sc, "structure_and_clarity": sc, "professionalism": sc}
+            
+            # Normalize each dimension to 0-10
+            normalized_dims = {}
+            for dim_k in ["relevance", "depth_and_evidence", "structure_and_clarity", "professionalism"]:
+                v = dims.get(dim_k)
+                try:
+                    fv = float(v)
+                    if fv <= 5.0 and fv > 0.0:
+                        fv = ((fv - 1.0) / 4.0) * 10.0
+                    normalized_dims[dim_k] = round(max(0.0, min(10.0, fv)), 1)
+                except (ValueError, TypeError):
+                    normalized_dims[dim_k] = fallback_turn_score
+
+            t["dimensions"] = normalized_dims
+            # Rule: Question score = mean of its 4 dimension values on 0-10 scale
+            q_mean = round(sum(normalized_dims.values()) / 4.0, 1)
+            t["score"] = q_mean
+            t["score_10"] = q_mean
+            
         t["question_number"] = t.get("question_number") or t.get("turn_order") or idx
         t["question_text"] = t.get("question_text") or t.get("question", "")
 
-    sum_scores = sum(float(t.get("score", 0.0)) for t in turns_summary)
+    # Top dimension averages = mean of that dimension over ALL N questions (unanswered count as 0.0)
+    dim_sums = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+    for t in turns_summary:
+        dims = t.get("dimensions") or {}
+        for k in dim_sums:
+            dim_sums[k] += float(dims.get(k, 0.0) or 0.0)
+
+    top_dims_10 = {
+        k: round(dim_sums[k] / total_n, 1)
+        for k in dim_sums
+    }
+
+    sum_scores = sum(float(t.get("score_10", 0.0)) for t in turns_summary)
     
     if preserve_given_overall and report.scores.overall is not None and report.scores.overall > 0:
         overall = float(report.scores.overall)
@@ -485,7 +508,7 @@ def _finalize_evaluation_report(
 
     answered = [t for t in turns_summary if t.get("status") != "Not answered"]
     ans_count = len(answered)
-    ans_avg = round(sum(float(t.get("score", 0.0)) for t in answered) / ans_count, 1) if ans_count > 0 else 0.0
+    ans_avg = round(sum(float(t.get("score_10", 0.0)) for t in answered) / ans_count, 1) if ans_count > 0 else 0.0
     report.answered_average_10 = ans_avg
     report.answered_count = ans_count
     report.total_planned_questions = total_n
@@ -494,15 +517,18 @@ def _finalize_evaluation_report(
         f"Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) "
         f"— Score based on {scored_turns_count} of {total_answers} candidate answers ({report.unscored_turns_count} unscored)"
     )
-    report.calculation_explanation = f"Overall / 100 = ({sum_scores:.1f}) / ({total_n} * 10) * 100 = {overall:.1f} / 100"
+    report.calculation_explanation = (
+        f"Question score = mean(4 dimensions). "
+        f"Top dimension cards = mean of that dimension across all {total_n} questions (unanswered = 0.0). "
+        f"Overall / 100 = ({sum_scores:.1f}) / ({total_n} * 10) * 100 = {overall:.1f} / 100"
+    )
 
-    report.scores_10 = {
-        "relevance": to_scale_10(report.scores.relevance),
-        "depth_and_evidence": to_scale_10(report.scores.depth_and_evidence),
-        "structure_and_clarity": to_scale_10(report.scores.structure_and_clarity),
-        "professionalism": to_scale_10(report.scores.professionalism),
-        "overall": overall
-    }
+    top_dims_10["overall"] = overall
+    report.scores_10 = top_dims_10
+    report.scores.relevance = round((top_dims_10["relevance"] / 10.0) * 4.0 + 1.0, 1)
+    report.scores.depth_and_evidence = round((top_dims_10["depth_and_evidence"] / 10.0) * 4.0 + 1.0, 1)
+    report.scores.structure_and_clarity = round((top_dims_10["structure_and_clarity"] / 10.0) * 4.0 + 1.0, 1)
+    report.scores.professionalism = round((top_dims_10["professionalism"] / 10.0) * 4.0 + 1.0, 1)
     report.turns_summary = turns_summary
     return report
 

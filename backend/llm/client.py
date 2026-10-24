@@ -123,7 +123,7 @@ class MultiProviderLLMClient:
             )
             raise
 
-    def generate(self, messages: List[Dict[str, str]], temperature: float = 0.3) -> LLMResponse:
+    def generate(self, messages: List[Dict[str, str]], temperature: float = 0.3, max_tokens: int = 350) -> LLMResponse:
         """
         Executes non-streaming generation following the fallback chain:
         1. Primary Groq model (e.g. qwen/qwen3.8-27b)
@@ -136,7 +136,7 @@ class MultiProviderLLMClient:
         primary_model = self.settings.live_chat_model
         t0 = time.perf_counter()
         try:
-            raw_reply = self._call_groq(primary_model, messages, temperature)
+            raw_reply = self._call_groq(primary_model, messages, temperature, max_tokens=max_tokens)
             clean_reply = strip_reasoning(raw_reply)
             if not clean_reply.strip():
                 raise ValueError(f"Empty response from {primary_model}")
@@ -153,7 +153,7 @@ class MultiProviderLLMClient:
         t0 = time.perf_counter()
         try:
             logger.info("Falling back to secondary Groq model: %s", fallback_groq_model)
-            raw_reply = self._call_groq(fallback_groq_model, messages, temperature)
+            raw_reply = self._call_groq(fallback_groq_model, messages, temperature, max_tokens=max_tokens)
             clean_reply = strip_reasoning(raw_reply)
             if not clean_reply.strip():
                 raise ValueError(f"Empty response from {fallback_groq_model}")

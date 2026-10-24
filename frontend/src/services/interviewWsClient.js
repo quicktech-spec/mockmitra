@@ -26,6 +26,13 @@ export class InterviewWsClient {
     this.reconnectTimer = null;
     this.isExplicitlyClosed = false;
     this.queuedChunks = [];
+    this.events = [];
+    this.latencies = [];
+    this.pendingTurnMetrics = null;
+    if (typeof window !== 'undefined') {
+      window.__interviewServerEvents = this.events;
+      window.__interviewLatencies = this.latencies;
+    }
 
     // Callbacks
     this.onStateChange = options.onStateChange || (() => {});
@@ -128,6 +135,46 @@ export class InterviewWsClient {
     } catch (e) {
       console.warn('[WS] Received non-JSON frame:', rawData);
       return;
+    }
+
+    const now = performance.now();
+    this.events.push({ ...payload, receivedAt: Date.now() });
+    if (payload.turn_id !== undefined) this.turnId = payload.turn_id;
+    if (payload.question_id !== undefined) this.questionId = payload.question_id;
+
+    if (payload.type === 'tts_audio_chunk') {
+      if (this.pendingTurnMetrics) {
+        const sText = (payload.sentence_text || '').trim();
+        const isAck = payload.sentence_idx === 0 && /^(got it|understood|theek hai|okay|great|sure)/i.test(sText);
+
+        if (!this.pendingTurnMetrics.ackTime) {
+          this.pendingTurnMetrics.ackTime = now;
+          this.pendingTurnMetrics.ackLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+          this.pendingTurnMetrics.ackText = sText;
+        }
+
+        if (!isAck && !this.pendingTurnMetrics.headlineTime) {
+          this.pendingTurnMetrics.headlineTime = now;
+          this.pendingTurnMetrics.headlineLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+          this.pendingTurnMetrics.headlineText = sText;
+        } else if (isAck && payload.is_last && !this.pendingTurnMetrics.headlineTime) {
+          this.pendingTurnMetrics.headlineTime = now;
+          this.pendingTurnMetrics.headlineLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
+          this.pendingTurnMetrics.headlineText = sText;
+        }
+      }
+    }
+
+    if (payload.type === 'state_change' && payload.state === 'listening') {
+      if (this.pendingTurnMetrics) {
+        if (!this.pendingTurnMetrics.headlineTime && this.pendingTurnMetrics.ackTime) {
+          this.pendingTurnMetrics.headlineTime = this.pendingTurnMetrics.ackTime;
+          this.pendingTurnMetrics.headlineLatency = this.pendingTurnMetrics.ackLatency;
+          this.pendingTurnMetrics.headlineText = this.pendingTurnMetrics.ackText;
+        }
+        this.latencies.push({ ...this.pendingTurnMetrics });
+        this.pendingTurnMetrics = null;
+      }
     }
 
     const { type } = payload;
@@ -282,6 +329,17 @@ export class InterviewWsClient {
   }
 
   sendEndAnswer(turnId = null) {
+    const tDone = performance.now();
+    this.pendingTurnMetrics = {
+      turnId,
+      tDone,
+      ackTime: null,
+      ackLatency: null,
+      ackText: null,
+      headlineTime: null,
+      headlineLatency: null,
+      headlineText: null
+    };
     this.sendJson({ type: 'end_answer', turn_id: turnId });
   }
 
@@ -306,5 +364,12 @@ export class InterviewWsClient {
       this.ws = null;
     }
     this.queuedChunks = [];
+    this.events = [];
+    this.latencies = [];
+    this.pendingTurnMetrics = null;
+    if (typeof window !== 'undefined') {
+      window.__interviewServerEvents = this.events;
+      window.__interviewLatencies = this.latencies;
+    }
   }
 }

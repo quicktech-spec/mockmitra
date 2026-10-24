@@ -109,6 +109,7 @@ class InterviewEngine:
         self.last_main_answer = ""
         self.last_cross_question = ""
         self.last_cross_answer = ""
+        self.asked_main_questions: List[Dict[str, Any]] = []
 
         if self.plan is not None:
             planned = self.plan.questions[1:-1] if len(self.plan.questions) > 2 else self.plan.questions[1:]
@@ -121,6 +122,24 @@ class InterviewEngine:
         self.last_decision: Optional[DecisionOutput] = None
         self.last_overhead_ms: float = 0.0
 
+    def record_asked_question(self, question_id: str, turn_id: int, text: str, raw_question: str = ""):
+        """Records an actually asked main question with exact on-screen/spoken text."""
+        if question_id.startswith("q_") and not question_id.endswith("_fu") and question_id not in ("q_0", "q_closing"):
+            for item in self.asked_main_questions:
+                if item["question_id"] == question_id:
+                    item["text"] = text
+                    item["turn_id"] = turn_id
+                    if raw_question:
+                        item["raw_question"] = raw_question
+                    return
+            self.asked_main_questions.append({
+                "question_id": question_id,
+                "turn_id": turn_id,
+                "text": text,
+                "raw_question": raw_question or text,
+                "q_idx": len(self.asked_main_questions)
+            })
+
     def _eval_composite_exchange(self, main_q: str, main_a: str, cross_q: str, cross_a: str) -> Dict[str, Any]:
         """Evaluates composite exchange of main + cross answer."""
         combined_answer = f"{main_a}\n\n[Clarification / Follow-up]: {cross_a}" if cross_a else main_a
@@ -131,9 +150,22 @@ class InterviewEngine:
                 question=main_q,
                 answer=combined_answer
             )
-            score_10 = round(max(0.0, min(10.0, float(eval_res.scores.overall) / 10.0)), 1) if eval_res.scores.overall is not None else 5.0
+            from backend.interview.evaluator import to_scale_10
+            d_rel = to_scale_10(eval_res.scores.relevance) if eval_res.scores.relevance is not None else 5.0
+            d_dep = to_scale_10(eval_res.scores.depth_and_evidence) if eval_res.scores.depth_and_evidence is not None else 5.0
+            d_st = to_scale_10(eval_res.scores.structure_and_clarity) if eval_res.scores.structure_and_clarity is not None else 5.0
+            d_pr = to_scale_10(eval_res.scores.professionalism) if eval_res.scores.professionalism is not None else 5.0
+            mean_q_score = round((d_rel + d_dep + d_st + d_pr) / 4.0, 1)
+
             return {
-                "score": score_10,
+                "score": mean_q_score,
+                "score_10": mean_q_score,
+                "dimensions": {
+                    "relevance": d_rel,
+                    "depth_and_evidence": d_dep,
+                    "structure_and_clarity": d_st,
+                    "professionalism": d_pr
+                },
                 "status": "scored",
                 "main_answer": main_a,
                 "cross_answer": cross_a,
@@ -145,6 +177,13 @@ class InterviewEngine:
             logger.warning("Composite evaluation error: %s", e)
             return {
                 "score": 5.0,
+                "score_10": 5.0,
+                "dimensions": {
+                    "relevance": 5.0,
+                    "depth_and_evidence": 5.0,
+                    "structure_and_clarity": 5.0,
+                    "professionalism": 5.0
+                },
                 "status": "scored",
                 "main_answer": main_a,
                 "cross_answer": cross_a,
@@ -156,62 +195,163 @@ class InterviewEngine:
     def get_evaluated_turns_summary(self) -> List[Dict[str, Any]]:
         """
         Builds the complete turns_summary for ALL N planned main questions.
-        Any unanswered or skipped question counts as 0/10 and is marked 'Not answered'.
+        Builds report rows strictly from asked turns (question_id and exact text spoken/shown),
+        never from the plan by index. Unasked planned questions appear as 'Not answered' after them.
         """
+        from backend.interview.evaluator import to_scale_10
         summary = []
-        for idx, q_text in enumerate(self.main_questions, start=1):
-            q_idx = idx - 1
+        total_n = len(self.main_questions) if self.main_questions else 6
+        asked_texts = set()
+
+        # If asked_main_questions was not populated (e.g. legacy/unit tests), populate from main_questions
+        if not self.asked_main_questions and self.main_questions:
+            for idx, q_text in enumerate(self.main_questions, start=1):
+                self.asked_main_questions.append({
+                    "question_id": f"q_{idx}",
+                    "turn_id": idx,
+                    "text": q_text,
+                    "raw_question": q_text,
+                    "q_idx": idx - 1
+                })
+
+        # 1. First, build rows from actually asked main questions in exact order asked
+        for idx, asked in enumerate(self.asked_main_questions, start=1):
+            q_idx = asked.get("q_idx", idx - 1)
+            q_id = asked.get("question_id", f"q_{idx}")
+            q_text = asked.get("text", "")
+            raw_q = asked.get("raw_question", q_text)
+            asked_texts.add(raw_q)
+            asked_texts.add(q_text)
+
+            res = None
             if q_idx in self._composite_futures:
                 fut = self._composite_futures[q_idx]
                 try:
-                    res = fut.result(timeout=10.0) if hasattr(fut, "result") else fut
+                    res = fut.result(timeout=20.0) if hasattr(fut, "result") else fut
                 except Exception as e:
                     logger.warning("Error awaiting composite future for Q%d: %s", idx, e)
-                    res = {"score": 5.0, "status": "scored", "evidence_quote": "Answer recorded"}
+                    res = {
+                        "score": 5.0,
+                        "status": "scored",
+                        "evidence_quote": "Answer recorded",
+                        "dimensions": {"relevance": 5.0, "depth_and_evidence": 5.0, "structure_and_clarity": 5.0, "professionalism": 5.0}
+                    }
+
+            if res is None:
+                recorded = next((ex for ex in self.question_exchanges if ex.get("idx") == q_idx or ex.get("question_id") == q_id), None)
+                if recorded and str(recorded.get("status", "")).lower() == "scored":
+                    sc = recorded.get("score_10") or recorded.get("score", 5.0)
+                    dims = recorded.get("dimensions") or {"relevance": sc, "depth_and_evidence": sc, "structure_and_clarity": sc, "professionalism": sc}
+                    res = {
+                        "score": sc,
+                        "status": "scored",
+                        "main_answer": recorded.get("main_answer", ""),
+                        "evidence_quote": recorded.get("main_answer", "")[:140],
+                        "dimensions": dims,
+                        "ideal_points_covered": [],
+                        "ideal_points_missed": []
+                    }
+
+            # If still None, check if candidate answered main question before end
+            if res is None and q_idx == self.current_question_idx and self.last_main_answer:
+                if self._main_eval_future is not None:
+                    try:
+                        eval_m = self._main_eval_future.result(timeout=10.0)
+                        dim_map = {
+                            "relevance": to_scale_10(eval_m.scores.relevance) if eval_m.scores.relevance is not None else 5.0,
+                            "depth_and_evidence": to_scale_10(eval_m.scores.depth_and_evidence) if eval_m.scores.depth_and_evidence is not None else 5.0,
+                            "structure_and_clarity": to_scale_10(eval_m.scores.structure_and_clarity) if eval_m.scores.structure_and_clarity is not None else 5.0,
+                            "professionalism": to_scale_10(eval_m.scores.professionalism) if eval_m.scores.professionalism is not None else 5.0,
+                        }
+                        sc = round(sum(dim_map.values()) / 4.0, 1)
+                        res = {
+                            "score": sc,
+                            "status": "scored",
+                            "main_answer": self.last_main_answer,
+                            "evidence_quote": self.last_main_answer[:140],
+                            "dimensions": dim_map,
+                            "ideal_points_covered": eval_m.ideal_points_covered,
+                            "ideal_points_missed": eval_m.ideal_points_missed
+                        }
+                    except Exception as e:
+                        logger.warning("Error awaiting main eval future: %s", e)
+
+            if res is not None and str(res.get("status", "")).lower() == "scored":
+                dims = res.get("dimensions") or {}
+                rel = dims.get("relevance", res.get("score", 5.0))
+                dep = dims.get("depth_and_evidence", res.get("score", 5.0))
+                st = dims.get("structure_and_clarity", res.get("score", 5.0))
+                pr = dims.get("professionalism", res.get("score", 5.0))
+                mean_q_score = round((rel + dep + st + pr) / 4.0, 1)
+
                 summary.append({
                     "turn_order": idx,
                     "question_number": idx,
+                    "question_id": q_id,
                     "question": q_text,
                     "question_text": q_text,
                     "answer": res.get("main_answer", ""),
                     "evidence_quote": res.get("evidence_quote", res.get("main_answer", "")[:140]),
-                    "score": res.get("score", 0.0),
-                    "score_10": res.get("score", 0.0),
-                    "status": "Scored" if str(res.get("status", "")).lower() == "scored" else res.get("status", "Not answered"),
+                    "score": mean_q_score,
+                    "score_10": mean_q_score,
+                    "dimensions": {
+                        "relevance": rel,
+                        "depth_and_evidence": dep,
+                        "structure_and_clarity": st,
+                        "professionalism": pr
+                    },
+                    "status": "Scored",
                     "ideal_points_covered": res.get("ideal_points_covered", []),
                     "ideal_points_missed": res.get("ideal_points_missed", [])
                 })
             else:
-                recorded = next((ex for ex in self.question_exchanges if ex.get("idx") == q_idx), None)
-                if recorded and str(recorded.get("status", "")).lower() == "scored":
-                    sc = recorded.get("score_10") or recorded.get("score", 5.0)
-                    summary.append({
-                        "turn_order": idx,
-                        "question_number": idx,
-                        "question": q_text,
-                        "question_text": q_text,
-                        "answer": recorded.get("main_answer", ""),
-                        "evidence_quote": recorded.get("main_answer", "")[:140],
-                        "score": sc,
-                        "score_10": sc,
-                        "status": "Scored",
-                        "ideal_points_covered": [],
-                        "ideal_points_missed": []
-                    })
-                else:
-                    summary.append({
-                        "turn_order": idx,
-                        "question_number": idx,
-                        "question": q_text,
-                        "question_text": q_text,
-                        "answer": "",
-                        "evidence_quote": "[Not answered]",
-                        "score": 0.0,
-                        "score_10": 0.0,
-                        "status": "Not answered",
-                        "ideal_points_covered": [],
-                        "ideal_points_missed": []
-                    })
+                summary.append({
+                    "turn_order": idx,
+                    "question_number": idx,
+                    "question_id": q_id,
+                    "question": q_text,
+                    "question_text": q_text,
+                    "answer": "",
+                    "evidence_quote": "[Not answered]",
+                    "score": 0.0,
+                    "score_10": 0.0,
+                    "dimensions": {
+                        "relevance": 0.0,
+                        "depth_and_evidence": 0.0,
+                        "structure_and_clarity": 0.0,
+                        "professionalism": 0.0
+                    },
+                    "status": "Not answered",
+                    "ideal_points_covered": [],
+                    "ideal_points_missed": []
+                })
+
+        # 2. Append unasked planned questions to reach N
+        unasked_pool = [q for q in self.main_questions if q not in asked_texts]
+        curr_len = len(summary)
+        for i in range(total_n - curr_len):
+            unasked_q = unasked_pool[i] if i < len(unasked_pool) else f"Planned Question {curr_len + i + 1}"
+            summary.append({
+                "turn_order": curr_len + i + 1,
+                "question_number": curr_len + i + 1,
+                "question_id": f"q_{curr_len + i + 1}",
+                "question": unasked_q,
+                "question_text": unasked_q,
+                "answer": "",
+                "evidence_quote": "[Not answered]",
+                "score": 0.0,
+                "score_10": 0.0,
+                "dimensions": {
+                    "relevance": 0.0,
+                    "depth_and_evidence": 0.0,
+                    "structure_and_clarity": 0.0,
+                    "professionalism": 0.0
+                },
+                "status": "Not answered",
+                "ideal_points_covered": [],
+                "ideal_points_missed": []
+            })
+
         return summary
 
     def _load_question_bank(self, total_main_questions: int):
@@ -412,8 +552,22 @@ class InterviewEngine:
             {"role": "user", "content": user_prompt}
         ]
 
-        llm_resp = self.llm_client.generate(messages, temperature=0.3)
-        return strip_reasoning(llm_resp.content).strip()
+        llm_resp = self.llm_client.generate(messages, temperature=0.3, max_tokens=70)
+        candidate_fu = strip_reasoning(llm_resp.content).strip()
+
+        # Task 4 Guard: Ensure similarity to main question is <= 0.60
+        # and not a near-verbatim repeat of the main question.
+        import re
+        words_main = set(re.findall(r"\w+", q_curr.lower()))
+        words_fu = set(re.findall(r"\w+", candidate_fu.lower()))
+        similarity = len(words_main.intersection(words_fu)) / len(words_main.union(words_fu)) if (words_main and words_fu) else 0.0
+
+        if similarity > 0.60 or candidate_fu.lower() == q_curr.lower():
+            logger.warning("Cross-question similarity to main question too high (%.2f). Regenerating grounded follow-up...", similarity)
+            candidate_snippet = safe_input[:60].strip() or "that aspect"
+            candidate_fu = f"You mentioned '{candidate_snippet}'. Could you walk me through the specific steps and measurable outcome of that situation?"
+
+        return candidate_fu
 
     def process_candidate_turn(
         self,
@@ -488,7 +642,14 @@ class InterviewEngine:
             ack = "Theek hai." if self.language == "hi" else "Got it."
             reply = f"{ack} {next_q}"
             self.last_interviewer_question = next_q
+            self.last_main_question = next_q
             self._save_turn_to_db("interviewer", reply, self.state)
+            self.record_asked_question(
+                question_id="q_1",
+                turn_id=self.turn_order,
+                text=reply,
+                raw_question=next_q
+            )
             self.last_decision = DecisionOutput(
                 score_10=5.0, score_100=50.0, band="MID", action="advance_topic",
                 current_difficulty=self.current_difficulty, followup_count=0,
@@ -620,6 +781,12 @@ class InterviewEngine:
             self.last_interviewer_question = next_q
             self.last_main_question = next_q
             self._save_turn_to_db("interviewer", reply, self.state)
+            self.record_asked_question(
+                question_id=f"q_{self.current_question_idx + 1}",
+                turn_id=self.turn_order,
+                text=reply,
+                raw_question=next_q
+            )
             return reply, False
         else:
             self.state = "completed"
