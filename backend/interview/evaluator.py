@@ -69,13 +69,27 @@ class ScoreBreakdown(BaseModel):
         normalized["content_and_examples"] = normalized["depth_and_evidence"]
         normalized["confidence_and_structure"] = normalized["structure_and_clarity"]
 
-        # Unified scoring rule: overall on 0-100 scale is always exactly derived
-        # from the mean of dimension scores: ((avg_dim - 1.0) / 4.0) * 100.0
-        if scored_dims:
-            avg_dim = sum(scored_dims) / len(scored_dims)
-            normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
+        overall_val = data.get("overall")
+        if overall_val is not None and str(overall_val).strip() != "":
+            try:
+                fov = float(overall_val)
+                # If model outputs 0-10 scale, scale up to 0-100
+                if fov <= 10.0:
+                    fov = fov * 10.0
+                fov = max(0.0, min(100.0, fov))
+                normalized["overall"] = round(fov, 1)
+            except (ValueError, TypeError):
+                if scored_dims:
+                    avg_dim = sum(scored_dims) / len(scored_dims)
+                    normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
+                else:
+                    normalized["overall"] = None
         else:
-            normalized["overall"] = None
+            if scored_dims:
+                avg_dim = sum(scored_dims) / len(scored_dims)
+                normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
+            else:
+                normalized["overall"] = None
 
         return normalized
 
@@ -525,10 +539,11 @@ def _finalize_evaluation_report(
 
     top_dims_10["overall"] = overall
     report.scores_10 = top_dims_10
-    report.scores.relevance = round((top_dims_10["relevance"] / 10.0) * 4.0 + 1.0, 1)
-    report.scores.depth_and_evidence = round((top_dims_10["depth_and_evidence"] / 10.0) * 4.0 + 1.0, 1)
-    report.scores.structure_and_clarity = round((top_dims_10["structure_and_clarity"] / 10.0) * 4.0 + 1.0, 1)
-    report.scores.professionalism = round((top_dims_10["professionalism"] / 10.0) * 4.0 + 1.0, 1)
+    if not preserve_given_overall and not report.is_partial:
+        report.scores.relevance = round((top_dims_10["relevance"] / 10.0) * 4.0 + 1.0, 1)
+        report.scores.depth_and_evidence = round((top_dims_10["depth_and_evidence"] / 10.0) * 4.0 + 1.0, 1)
+        report.scores.structure_and_clarity = round((top_dims_10["structure_and_clarity"] / 10.0) * 4.0 + 1.0, 1)
+        report.scores.professionalism = round((top_dims_10["professionalism"] / 10.0) * 4.0 + 1.0, 1)
     report.turns_summary = turns_summary
     return report
 
@@ -794,6 +809,8 @@ class InterviewEvaluator:
                         cur_q_ans.append(txt)
             if cur_q_text and cur_q_ans:
                 answered_by_q.append({"question": cur_q_text, "answers": cur_q_ans})
+            elif not answered_by_q and cur_q_ans:
+                answered_by_q.append({"question": plan_qs[0], "answers": cur_q_ans})
 
             turns_summary = []
             for idx, q_text in enumerate(plan_qs, start=1):
