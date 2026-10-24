@@ -73,3 +73,40 @@ def test_fallback_chain_all_fail_raises_runtime_error(mock_settings):
             client.generate(messages)
 
         assert "All LLM providers in fallback chain failed" in str(exc_info.value)
+
+
+def test_simulated_429_long_retry_does_not_delay_live_call_more_than_two_seconds(mock_settings):
+    """
+    Prompt 8E Requirement 2:
+    Simulates a primary Groq 429 error with 'retry in 1m30s' (90s wait).
+    In the live interview path (allow_long_backoff=False, default):
+    - Client must NOT sleep for 90s.
+    - Total elapsed latency must be well under 2.0s.
+    - Call falls back immediately to secondary provider.
+    """
+    import time
+    from backend.llm.client import MultiProviderLLMClient, parse_retry_after
+
+    # 1. Verify parser parses 1m30s to 90.0 seconds
+    parsed_s = parse_retry_after("Rate limit reached: Please try again in 1m30s.")
+    assert parsed_s == 90.0
+
+    client = MultiProviderLLMClient(settings=mock_settings, allow_long_backoff=False, max_backoff_s=2.0)
+    messages = [{"role": "user", "content": "What is Python?"}]
+
+    # Groq primary raises 429 with 1m30s retry demand
+    def mock_primary_call(model, *args, **kwargs):
+        if model == mock_settings.live_chat_model:
+            raise Exception("Rate limit reached for model `qwen/qwen3.8-27b`. Please try again in 1m30s.")
+        return "Response from fallback secondary Groq model"
+
+    with patch.object(client, "_call_groq", side_effect=mock_primary_call):
+        t0 = time.perf_counter()
+        response = client.generate(messages)
+        t_elapsed = time.perf_counter() - t0
+
+        # Must fall back immediately without waiting 90 seconds (elapsed < 2.0 seconds)
+        assert t_elapsed < 2.0, f"Live call delayed by {t_elapsed:.2f}s (> 2.0s)!"
+        assert response.content == "Response from fallback secondary Groq model"
+        assert response.provider == "Groq (Fallback)"
+

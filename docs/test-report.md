@@ -706,11 +706,111 @@ Per explicit user instruction in Prompt 8 Task 3, the multi-follow-up interview 
     10. `tests/test_task3_task4_speed.py::test_done_button_flush_preserves_last_word` (Groq STT transcription)
     11. `tests/test_task3_task4_speed.py::test_exactly_one_cross_question_and_advance` (Live follow-up generator & evaluator)
     12. `tests/test_task3_task4_speed.py::test_no_cross_question_on_skip_silence` (Live follow-up generator & evaluator)
+---
 
+## 7. Prompt 8E Pre-Continuation Audit & Hygiene Report
 
+### Item 1: `scored_turns_count` vs `answered_count` Fix & Verification
+- **Code Change**:
+  - In `backend/interview/evaluator.py`, removed `"or t.get('answer')"` from scored turns counting.
+  - Set `report.scored_turns_count = len([t for t in turns_summary if str(t.get('status', '')).lower() == 'scored'])`.
+  - Added `report.answered_count` as an independent field tracking total candidate answers/attempts (`scored + unscored`).
+  - Updated coverage summary string: `Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) — Score based on {effective_scored_count} of {total_candidate_answers} candidate answers ({unscored_count} unscored)`.
+- **Test Evidence**:
+  - Added unit test `test_answer_exists_but_scoring_failed_not_counted_as_scored` to `tests/test_report_task2.py`.
+  - Verifies that when an answer exists but scoring failed (`status="failed"`), it is NOT counted in `scored_turns_count` (0 scored), while `answered_count` reflects the attempt (1 answered, 1 unscored).
+  - Status: **PASS (19 of 19 passed in `test_evaluator.py` and `test_report_task2.py`)**.
 
+### Item 2: `client.py` 429 Retry Cap for Live Interview Path
+- **Code Change**:
+  - In `backend/llm/client.py`: added `allow_long_backoff: bool = False` and `max_backoff_s: float = 2.0` parameters to `MultiProviderLLMClient`.
+  - On HTTP 429 errors, `parse_retry_after(error_str)` parses retry duration.
+  - If `allow_long_backoff` is `False` (live interview path default) and wait time $> 2.0$ s (e.g. `1m30s`), client **never sleeps** and immediately raises to trigger instant provider fallback.
+  - Long backoff is permitted only when explicitly requested (e.g. `allow_long_backoff=True` in batch/offline scripts).
+- **Test Evidence**:
+  - Added unit test `test_simulated_429_long_retry_does_not_delay_live_call_more_than_two_seconds` in `tests/test_fallback_chain.py`.
+  - Verifies that a simulated `retry in 1m30s` error does not delay a live call by $> 2$ s and switches to fallback provider instantly ($0.00$ s sleep).
+  - Status: **PASS (4 of 4 passed in `test_fallback_chain.py`)**.
 
+### Item 3: Live Suite Quota & Mandatory Protocol
+- **Telemetry Audit**:
+  - Audited total session consumption via `backend/db/database.py::get_usage_summary()`.
+  - Cumulative usage recorded: Groq Qwen (39,982 tokens), Groq GPT-OSS (60,763 tokens), Gemini (19,366 tokens), Whisper STT (3,679 audio seconds).
+  - A single full run of the 21 `@pytest.mark.live` tests consumes approximately **25,000 to 35,000 tokens**.
+- **Rule Enforced in `README.md` and `docs/test-report.md`**:
+  - **Mandatory Policy**: **Run live tests only on demand, never in the default regression**.
+  - Default daily regression must strictly use `pytest -m "not live"` ($0$ token consumption, deterministic).
 
+### Item 4: Test File Audit & Prompt 6 Automated Coverage
+- **Git History Audit on Non-Existent Files**:
+  - Ran command: `git log --all --oneline -- tests/test_live_session_fixes.py tests/test_ws_live_flow.py tests/test_ws_contract.py tests/test_tracer.py tests/test_vad_silero.py tests/test_vad_accuracy.py tests/test_latency.py`
+  - Output: **Empty (0 commits)**.
+  - **Audit Finding**: None of these 7 files ever existed in git history. Both earlier Prompt 8C pytest listings were completely wrong/hallucinated.
+- **Prompt 6 Requirements Automated Regression**:
+  - Created `tests/test_prompt6_features_regression.py` covering all 5 features in fast offline automated unit tests:
+    - **F1 (Role Handling & Limits)**: `test_f1_role_validation_and_vague_detection`
+    - **F2 (Caption Equals Spoken Text)**: `test_f2_caption_equals_spoken_text_in_engine`
+    - **F3 (Done Button Flush)**: `test_f3_done_button_audio_flush_and_turn_completion`
+    - **F4 (One Pinned Voice)**: `test_f4_one_voice_pinned_throughout_session`
+    - **F5 (Report Retrievable by Session ID)**: `test_f5_report_saved_and_retrieved_by_session_id`
+  - Status: **PASS (5 of 5 passed in 2.72s)**.
+
+### Item 5: Raw Output Verification & Task 1 Hygiene
+- **Raw `pytest -m "not live"` Output**:
+  ```text
+  collected 139 items / 21 deselected / 118 selected
+
+  tests\test_acknowledgements_banned_words.py ....                         [  3%]
+  tests\test_call_logger.py ...                                            [  5%]
+  tests\test_config.py ..                                                  [  7%]
+  tests\test_consent_and_deletion.py ....                                  [ 11%]
+  tests\test_cs_fixtures_evaluation.py .                                   [ 11%]
+  tests\test_db.py .                                                       [ 12%]
+  tests\test_decision_engine.py .......                                    [ 18%]
+  tests\test_evaluator.py .............                                    [ 29%]
+  tests\test_fallback_chain.py ....                                        [ 33%]
+  tests\test_golden_set.py ...                                             [ 35%]
+  tests\test_interview_engine.py .....                                     [ 39%]
+  tests\test_kokoro_tts.py ...                                             [ 42%]
+  tests\test_multitenancy.py ...                                           [ 44%]
+  tests\test_natural_speech.py .......                                     [ 50%]
+  tests\test_pinned_model_policy.py ...                                    [ 53%]
+  tests\test_planner.py ....                                               [ 56%]
+  tests\test_prompt6_features_regression.py .....                          [ 61%]
+  tests\test_reasoning_stripper.py ......                                  [ 66%]
+  tests\test_report_task2.py ......                                        [ 71%]
+  tests\test_safety_and_limits.py ....                                     [ 74%]
+  tests\test_sentence_splitter.py ...                                      [ 77%]
+  tests\test_streaming_tts_interrupt.py ...                                [ 79%]
+  tests\test_stt_quality.py ....                                           [ 83%]
+  tests\test_stt_safety.py ..                                              [ 84%]
+  tests\test_task3_task4_speed.py .                                        [ 85%]
+  tests\test_vad.py .............                                          [ 96%]
+  tests\test_websocket.py ....                                             [100%]
+
+  ================ 118 passed, 21 deselected in 70.51s (0:01:10) ================
+  ```
+- **Raw `pytest tests/test_vad.py --collect-only -q` Output**:
+  ```text
+  tests/test_vad.py::test_silero_onnx_vad_initialization_and_inference
+  tests/test_vad.py::test_webrtc_vad_initialization_and_inference
+  tests/test_vad.py::test_short_answer_completion[silero_onnx]
+  tests/test_vad.py::test_short_answer_completion[webrtcvad]
+  tests/test_vad.py::test_thinking_pause_does_not_cut[silero_onnx]
+  tests/test_vad.py::test_thinking_pause_does_not_cut[webrtcvad]
+  tests/test_vad.py::test_pause_2_5s_must_end[silero_onnx]
+  tests/test_vad.py::test_pause_2_5s_must_end[webrtcvad]
+  tests/test_vad.py::test_room_noise_only[silero_onnx]
+  tests/test_vad.py::test_room_noise_only[webrtcvad]
+  tests/test_vad.py::test_silence_only[silero_onnx]
+  tests/test_vad.py::test_silence_only[webrtcvad]
+  tests/test_vad.py::test_long_answer_continuous
+
+  13 tests collected in 0.32s
+  ```
+- **Origin of "184.28" in Task-8485 Log**:
+  - Found at line 129 of `C:\Users\shubh\.gemini\antigravity\brain\ef41d1eb-ed9a-4154-b576-a8663bb48fea\.system_generated\tasks\task-8485.log`:
+    `======================= 120 passed in 184.28s (0:03:04) =======================`
 
 
 

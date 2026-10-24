@@ -1185,7 +1185,7 @@ export default function App() {
                     <strong>{role}</strong> &bull; {level} &bull; {language}
                   </p>
                   <div className="coverage-note">
-                    {evaluationReport?.coverage_summary || (hasAnswers ? `Score based on ${answeredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
+                    {evaluationReport?.coverage_summary || (hasAnswers ? `Score based on ${scoredCount} of ${answeredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
                   </div>
                   {hasAnswers && (
                     <div className="answered-only-note" style={{ marginTop: '8px', fontSize: '0.92rem', color: 'var(--accent-teal)', fontWeight: 500 }}>

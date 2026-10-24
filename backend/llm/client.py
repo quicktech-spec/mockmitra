@@ -1,4 +1,5 @@
 import time
+import re
 import logging
 from typing import List, Dict, Any, Optional, Generator, Tuple
 from dataclasses import dataclass
@@ -8,6 +9,18 @@ from backend.db.call_logger import log_call
 
 logger = logging.getLogger("ai_interviewer.llm")
 
+def parse_retry_after(err_str: str) -> float:
+    """Parses retry delay in seconds from error strings (e.g. 'try again in 1m30s' or 'retry after 20 seconds')."""
+    m = re.search(r"(?:try again|retry) in (?:(\d+)m)?([\d\.]+)s", err_str, re.IGNORECASE)
+    if m:
+        m_min = float(m.group(1)) if m.group(1) else 0.0
+        m_sec = float(m.group(2)) if m.group(2) else 0.0
+        return (m_min * 60.0) + m_sec
+    m_sec_only = re.search(r"retry after (\d+) seconds", err_str, re.IGNORECASE)
+    if m_sec_only:
+        return float(m_sec_only.group(1))
+    return 1.0
+
 @dataclass
 class LLMResponse:
     content: str
@@ -16,8 +29,15 @@ class LLMResponse:
     latency_ms: float
 
 class MultiProviderLLMClient:
-    def __init__(self, settings: Optional[Settings] = None):
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        allow_long_backoff: bool = False,
+        max_backoff_s: float = 2.0
+    ):
         self.settings = settings or load_settings()
+        self.allow_long_backoff = allow_long_backoff
+        self.max_backoff_s = max_backoff_s
         self._groq_client = None
         self._gemini_client = None
 
@@ -40,56 +60,94 @@ class MultiProviderLLMClient:
             )
         return self._gemini_client
 
-    def _call_groq(self, model: str, messages: List[Dict[str, str]], temperature: float = 0.3, max_tokens: int = 350) -> str:
+    def _call_groq(
+        self,
+        model: str,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.3,
+        max_tokens: int = 350,
+        allow_long_backoff: Optional[bool] = None,
+        max_backoff_s: Optional[float] = None
+    ) -> str:
         """Calls Groq with reasoning_format='hidden' to suppress thinking tokens at the API level."""
-        t0 = time.perf_counter()
-        try:
-            try:
-                resp = self.groq_client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    reasoning_format="hidden",
-                )
-            except TypeError:
-                # Fallback if reasoning_format parameter is not accepted by older endpoints
-                resp = self.groq_client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
-            content = resp.choices[0].message.content or ""
-            latency_ms = (time.perf_counter() - t0) * 1000
-            p_tok = getattr(getattr(resp, "usage", None), "prompt_tokens", 0) or 0
-            c_tok = getattr(getattr(resp, "usage", None), "completion_tokens", 0) or 0
-            log_call(
-                call_type="llm",
-                provider="groq",
-                model=model,
-                input_tokens=p_tok,
-                output_tokens=c_tok,
-                latency_ms=latency_ms,
-                status="success"
-            )
-            return content
-        except Exception as e:
-            latency_ms = (time.perf_counter() - t0) * 1000
-            log_call(
-                call_type="llm",
-                provider="groq",
-                model=model,
-                latency_ms=latency_ms,
-                status="rate_limited" if "429" in str(e) else "error",
-                error_message=str(e)
-            )
-            raise
+        long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
+        max_sleep = self.max_backoff_s if max_backoff_s is None else max_backoff_s
 
-    def _call_gemini(self, model: str, prompt: str) -> str:
+        for attempt in range(2):
+            t0 = time.perf_counter()
+            try:
+                try:
+                    resp = self.groq_client.chat.completions.create(
+                        model=model,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        reasoning_format="hidden",
+                    )
+                except TypeError:
+                    # Fallback if reasoning_format parameter is not accepted by older endpoints
+                    resp = self.groq_client.chat.completions.create(
+                        model=model,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                    )
+                content = resp.choices[0].message.content or ""
+                latency_ms = (time.perf_counter() - t0) * 1000
+                p_tok = getattr(getattr(resp, "usage", None), "prompt_tokens", 0) or 0
+                c_tok = getattr(getattr(resp, "usage", None), "completion_tokens", 0) or 0
+                log_call(
+                    call_type="llm",
+                    provider="groq",
+                    model=model,
+                    input_tokens=p_tok,
+                    output_tokens=c_tok,
+                    latency_ms=latency_ms,
+                    status="success"
+                )
+                return content
+            except Exception as e:
+                latency_ms = (time.perf_counter() - t0) * 1000
+                is_429 = "429" in str(e) or "rate_limit" in str(e).lower()
+                log_call(
+                    call_type="llm",
+                    provider="groq",
+                    model=model,
+                    latency_ms=latency_ms,
+                    status="rate_limited" if is_429 else "error",
+                    error_message=str(e)
+                )
+                if is_429 and attempt == 0:
+                    wait_time = parse_retry_after(str(e))
+                    if long_backoff:
+                        logger.warning("Groq 429 in batch/test mode. Waiting %.1fs...", wait_time)
+                        time.sleep(wait_time)
+                        continue
+                    elif wait_time <= max_sleep:
+                        logger.warning("Groq 429 short backoff (%.2fs <= %.1fs). Retrying once...", wait_time, max_sleep)
+                        time.sleep(wait_time)
+                        continue
+                    else:
+                        logger.warning(
+                            "Groq 429 requested long backoff (%.1fs > %.1fs). Falling back immediately to next provider.",
+                            wait_time, max_sleep
+                        )
+                        raise
+                raise
+
+    def _call_gemini(
+        self,
+        model: str,
+        prompt: str,
+        allow_long_backoff: Optional[bool] = None,
+        max_backoff_s: Optional[float] = None
+    ) -> str:
         """Calls Google Gemini as a secondary fallback."""
         if not self.gemini_client:
             raise ValueError("GEMINI_API_KEY is not configured for fallback.")
+
+        long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
+        max_sleep = self.max_backoff_s if max_backoff_s is None else max_backoff_s
 
         for attempt in range(2):
             t0 = time.perf_counter()
@@ -124,12 +182,31 @@ class MultiProviderLLMClient:
                     error_message=str(e)
                 )
                 if is_429 and attempt == 0:
-                    logger.warning("Gemini hit rate limit (429). Waiting 12s backoff per Rule 5...")
-                    time.sleep(12)
-                    continue
+                    wait_time = parse_retry_after(str(e))
+                    if long_backoff:
+                        logger.warning("Gemini 429 in batch/test mode. Waiting %.1fs...", wait_time)
+                        time.sleep(wait_time)
+                        continue
+                    elif wait_time <= max_sleep:
+                        logger.warning("Gemini 429 short backoff (%.2fs <= %.1fs). Retrying once...", wait_time, max_sleep)
+                        time.sleep(wait_time)
+                        continue
+                    else:
+                        logger.warning(
+                            "Gemini 429 requested long backoff (%.1fs > %.1fs). Raising for immediate provider fallback.",
+                            wait_time, max_sleep
+                        )
+                        raise
                 raise
 
-    def generate(self, messages: List[Dict[str, str]], temperature: float = 0.3, max_tokens: int = 350) -> LLMResponse:
+    def generate(
+        self,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.3,
+        max_tokens: int = 350,
+        allow_long_backoff: Optional[bool] = None,
+        max_backoff_s: Optional[float] = None
+    ) -> LLMResponse:
         """
         Executes non-streaming generation following the fallback chain:
         1. Primary Groq model (e.g. qwen/qwen3.8-27b)
@@ -142,7 +219,14 @@ class MultiProviderLLMClient:
         primary_model = self.settings.live_chat_model
         t0 = time.perf_counter()
         try:
-            raw_reply = self._call_groq(primary_model, messages, temperature, max_tokens=max_tokens)
+            raw_reply = self._call_groq(
+                primary_model,
+                messages,
+                temperature,
+                max_tokens=max_tokens,
+                allow_long_backoff=allow_long_backoff,
+                max_backoff_s=max_backoff_s
+            )
             clean_reply = strip_reasoning(raw_reply)
             if not clean_reply.strip():
                 raise ValueError(f"Empty response from {primary_model}")
@@ -159,7 +243,14 @@ class MultiProviderLLMClient:
         t0 = time.perf_counter()
         try:
             logger.info("Falling back to secondary Groq model: %s", fallback_groq_model)
-            raw_reply = self._call_groq(fallback_groq_model, messages, temperature, max_tokens=max_tokens)
+            raw_reply = self._call_groq(
+                fallback_groq_model,
+                messages,
+                temperature,
+                max_tokens=max_tokens,
+                allow_long_backoff=allow_long_backoff,
+                max_backoff_s=max_backoff_s
+            )
             clean_reply = strip_reasoning(raw_reply)
             if not clean_reply.strip():
                 raise ValueError(f"Empty response from {fallback_groq_model}")
@@ -177,7 +268,12 @@ class MultiProviderLLMClient:
         try:
             logger.info("Falling back to Google Gemini model: %s", gemini_model)
             full_prompt = "\n".join([f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}" for m in messages])
-            raw_reply = self._call_gemini(gemini_model, full_prompt)
+            raw_reply = self._call_gemini(
+                gemini_model,
+                full_prompt,
+                allow_long_backoff=allow_long_backoff,
+                max_backoff_s=max_backoff_s
+            )
             clean_reply = strip_reasoning(raw_reply)
             latency = (time.perf_counter() - t0) * 1000
             logger.info("Answered by Google Gemini model: %s (%.1f ms)", gemini_model, latency)

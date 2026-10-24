@@ -88,11 +88,22 @@ npm run dev
 
 Per the project standing rules in [AGENTS.md](AGENTS.md), all capabilities must be verified with automated test suites.
 
-### Run Full Test Suite
+> [!IMPORTANT]
+> **Test Suite Partition & Quota Management:**
+> - **Default Fast Regression (Offline)**: Run `pytest -m "not live"` for fast, deterministic test execution (~100s, 0 network calls, 0 token consumption).
+> - **Live Tests (`@pytest.mark.live`)**: A full live-suite run consumes approximately 25,000 to 35,000 LLM tokens across Groq and Gemini.
+> - **Mandatory Rule**: **Run live tests only on demand, never in the default regression**, to prevent exhausting provider daily quotas (e.g. Groq 200,000 TPD free-tier cap).
+
+### Run Default Regression Suite (Recommended)
 ```powershell
 Set-Location "C:\Users\shubh\Documents\ai-interviewer"
 .\.venv\Scripts\Activate.ps1
-pytest tests/ -v
+pytest -m "not live"
+```
+
+### Run Live Provider Tests (On Demand Only)
+```powershell
+pytest -m "live"
 ```
 
 ### Run Telemetry & Cost Usage Report

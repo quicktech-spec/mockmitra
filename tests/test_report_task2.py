@@ -308,3 +308,82 @@ def test_markdown_report_formatting_out_of_10():
     assert "Average on answered questions only:" in md
     assert "7.2/10 (4 of 6 answered)" in md
     assert "Q1" in md and "Q6" in md
+
+
+def test_answer_exists_but_scoring_failed_not_counted_as_scored():
+    """
+    Prompt 8E Requirement 1:
+    When an answer exists in turns_summary but its scoring failed (status='failed'),
+    it MUST NOT count in scored_turns_count, but MUST count in answered_count.
+    The coverage summary text must correctly distinguish scored vs answered.
+    """
+    from backend.interview.evaluator import _finalize_evaluation_report
+
+    turns_summary = [
+        {
+            "question_number": 1,
+            "question_text": "Q1 text",
+            "answer": "Answer 1 provided by candidate",
+            "status": "Scored",
+            "score_10": 8.0,
+            "dimensions": {"relevance": 8.0, "depth_and_evidence": 8.0, "structure_and_clarity": 8.0, "professionalism": 8.0}
+        },
+        {
+            "question_number": 2,
+            "question_text": "Q2 text",
+            "answer": "Answer 2 provided by candidate",
+            "status": "Scored",
+            "score_10": 7.0,
+            "dimensions": {"relevance": 7.0, "depth_and_evidence": 7.0, "structure_and_clarity": 7.0, "professionalism": 7.0}
+        },
+        {
+            "question_number": 3,
+            "question_text": "Q3 text",
+            "answer": "Answer 3 provided by candidate",
+            "status": "failed", # Scoring failed!
+            "score_10": 0.0,
+            "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+        },
+        {
+            "question_number": 4,
+            "question_text": "Q4 text",
+            "answer": "",
+            "status": "Not answered",
+            "score_10": 0.0,
+            "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+        }
+    ]
+
+    base_report = EvaluationReport(
+        scores=ScoreBreakdown(relevance=3.0, depth_and_evidence=3.0, structure_and_clarity=3.0, professionalism=3.0, overall=50.0),
+        strengths=["Clear articulation"],
+        improvements=["Provide more metrics"],
+        weakest_question="Q3 text"
+    )
+
+    final_report = _finalize_evaluation_report(
+        base_report,
+        turns_summary,
+        role="Customer Support",
+        scored_turns_count=2
+    )
+
+    # 1. Scored turns count must be strictly 2 (Q1 and Q2) - Q3 failed scoring so NOT counted!
+    assert final_report.scored_turns_count == 2, f"Expected 2 scored turns, got {final_report.scored_turns_count}"
+
+    # 2. Answered count must be 3 (Q1, Q2, and Q3 were answered by candidate)
+    assert final_report.answered_count == 3, f"Expected 3 answered questions, got {final_report.answered_count}"
+
+    # 3. Total planned questions must be 4
+    assert final_report.total_planned_questions == 4
+
+    # 4. Unscored turns count among answered must be 1 (Q3)
+    assert final_report.unscored_turns_count == 1, f"Expected 1 unscored turn, got {final_report.unscored_turns_count}"
+
+    # 5. Average on answered/scored: (8.0 + 7.0) / 2 = 7.5
+    assert final_report.answered_average_10 == 7.5
+
+    # 6. Coverage summary text must say: "Score based on 2 of 3 candidate answers (1 unscored)"
+    assert "Score based on 2 of 3 candidate answers (1 unscored)" in final_report.coverage_summary
+    assert "Average on answered questions only: 7.5/10 (3 of 4 answered)" in final_report.coverage_summary
+

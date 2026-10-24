@@ -206,7 +206,9 @@ def build_safe_fallback_report(
     """Constructs a safe EvaluationReport without made-up numbers."""
     raw_data = data or {}
     scored_answers = kwargs.get("scored_answers") or raw_data.get("scored_answers") or []
-    effective_scored_count = scored_count or len(scored_answers) or raw_data.get("scored_turns_count", 0)
+    scored_answers_only = [a for a in scored_answers if str(a.get("status", "scored")).lower() == "scored"]
+    effective_scored_count = scored_count if scored_count > 0 else (len(scored_answers_only) if scored_answers else raw_data.get("scored_turns_count", 0))
+    ans_count = kwargs.get("answered_count") or len(scored_answers) or (effective_scored_count + unscored_count)
     scores_dict = raw_data.get("scores", {}) if isinstance(raw_data.get("scores"), dict) else {}
 
     # Unscored fields remain None ("not scored"), NEVER made-up numbers!
@@ -218,8 +220,8 @@ def build_safe_fallback_report(
         overall=scores_dict.get("overall")
     )
 
-    total_turns = effective_scored_count + unscored_count
-    coverage = f"Score based on {effective_scored_count} of {total_turns} candidate answers ({unscored_count} unscored)" if total_turns > 0 else "No candidate turns"
+    unscored_count = max(0, ans_count - effective_scored_count)
+    coverage = f"Score based on {effective_scored_count} of {ans_count} candidate answers ({unscored_count} unscored)" if ans_count > 0 else "No candidate turns"
 
     missing = list(missing_fields or [])
     if sb.relevance is None: missing.append("scores.relevance")
@@ -263,7 +265,8 @@ def build_safe_fallback_report(
         missing_parts=list(set(missing)),
         coverage_summary=coverage,
         unscored_turns_count=unscored_count,
-        scored_turns_count=scored_count,
+        scored_turns_count=effective_scored_count,
+        answered_count=ans_count,
         turns_summary=turns_summary
     )
 
@@ -416,8 +419,18 @@ def _finalize_evaluation_report(
     - If 0 answers captured: 0/100 and 'No answers were captured; check your microphone'.
     """
     total_n = len(turns_summary) or 1
+    scored_turns = [t for t in turns_summary if str(t.get("status", "")).lower() == "scored"]
+    effective_scored_count = len(scored_turns)
+    candidate_answer_turns = [
+        t for t in turns_summary
+        if bool(str(t.get("answer", "")).strip())
+        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error")
+    ]
+    ans_count = len(candidate_answer_turns)
+    prior_unscored = getattr(report, "unscored_turns_count", 0) or 0
+    total_candidate_answers = max(ans_count, effective_scored_count + prior_unscored)
 
-    if scored_turns_count == 0:
+    if total_candidate_answers == 0:
         for t in turns_summary:
             t["score"] = 0.0
             t["status"] = "Not answered"
@@ -434,10 +447,11 @@ def _finalize_evaluation_report(
             "professionalism": 0.0,
             "overall": 0.0
         }
-        total_answers = scored_turns_count + report.unscored_turns_count
-        report.coverage_summary = f"No answers were captured; check your microphone (Score based on 0 of {total_answers} candidate answers ({report.unscored_turns_count} unscored))"
+        report.coverage_summary = f"No answers were captured; check your microphone (Score based on 0 of 0 candidate answers (0 unscored))"
         report.answered_average_10 = 0.0
         report.answered_count = 0
+        report.scored_turns_count = 0
+        report.unscored_turns_count = 0
         report.total_planned_questions = total_n
         report.calculation_explanation = f"Overall / 100 = 0.0 / ({total_n} * 10) * 100 = 0.0 / 100"
         report.strengths = []
@@ -456,18 +470,19 @@ def _finalize_evaluation_report(
     fallback_turn_score = round(max(0.0, min(10.0, ((avg_dim - 1.0) / 4.0) * 10.0)), 1)
 
     for idx, t in enumerate(turns_summary, start=1):
-        if t.get("status") == "Not answered":
+        status_norm = str(t.get("status", "")).lower()
+        if status_norm == "not answered":
             t["score"] = 0.0
             t["score_10"] = 0.0
-            t["dimensions"] = {
-                "relevance": 0.0,
-                "depth_and_evidence": 0.0,
-                "structure_and_clarity": 0.0,
-                "professionalism": 0.0
-            }
-            if not t.get("evidence_quote") or t.get("evidence_quote") == "":
-                t["evidence_quote"] = "[Not answered]"
+            t["dimensions"] = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+            t["evidence_quote"] = "[Not answered]"
+        elif status_norm in ("failed", "error"):
+            t["status"] = "failed"
+            t["score"] = 0.0
+            t["score_10"] = 0.0
+            t["dimensions"] = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
         else:
+            t["status"] = "Scored"
             dims = t.get("dimensions")
             if not dims or not isinstance(dims, dict):
                 sc = t.get("score") or fallback_turn_score
@@ -521,18 +536,42 @@ def _finalize_evaluation_report(
         overall = round((sum_scores / (total_n * 10.0)) * 100.0, 1)
     report.scores.overall = overall
 
-    answered = [t for t in turns_summary if t.get("status") != "Not answered"]
-    ans_count = len(answered)
-    ans_avg = round(sum(float(t.get("score_10", 0.0)) for t in answered) / ans_count, 1) if ans_count > 0 else 0.0
-    report.answered_average_10 = ans_avg
+    scored_turns = [t for t in turns_summary if str(t.get("status", "")).lower() == "scored"]
+    effective_scored_count = len(scored_turns)
+
+    # Candidate answer turns: turns with candidate input or recorded attempt (scored, failed, garbled, partial, error)
+    candidate_answer_turns = [
+        t for t in turns_summary
+        if bool(str(t.get("answer", "")).strip())
+        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error")
+    ]
+    ans_count = len(candidate_answer_turns)
+
+    # Preserve prior unscored turns count if caller/history recorded candidate skips/silence
+    prior_unscored = getattr(report, "unscored_turns_count", 0) or 0
+    turns_unscored = max(0, ans_count - effective_scored_count)
+    unscored_count = max(prior_unscored, turns_unscored)
+
+    total_candidate_answers = effective_scored_count + unscored_count
+    ans_count = max(ans_count, total_candidate_answers)
     report.answered_count = ans_count
+    report.scored_turns_count = effective_scored_count
+    report.unscored_turns_count = unscored_count
     report.total_planned_questions = total_n
-    report.scored_turns_count = scored_turns_count
-    total_answers = scored_turns_count + report.unscored_turns_count
-    report.coverage_summary = (
-        f"Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) "
-        f"— Score based on {scored_turns_count} of {total_answers} candidate answers ({report.unscored_turns_count} unscored)"
-    )
+
+    ans_avg = round(sum(float(t.get("score_10", 0.0)) for t in scored_turns) / len(scored_turns), 1) if scored_turns else 0.0
+    report.answered_average_10 = ans_avg
+
+    if total_candidate_answers == 0:
+        report.coverage_summary = (
+            f"No answers were captured; check your microphone and audio permissions. "
+            f"(0 of {total_n} planned questions answered)"
+        )
+    else:
+        report.coverage_summary = (
+            f"Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) "
+            f"— Score based on {effective_scored_count} of {total_candidate_answers} candidate answers ({unscored_count} unscored)"
+        )
     any_fallback = any(t.get("had_fallback", False) for t in turns_summary)
     if any_fallback and "scored partly with a fallback model" not in report.coverage_summary:
         report.coverage_summary += " — scored partly with a fallback model"
@@ -783,8 +822,7 @@ class InterviewEvaluator:
         total_turns = scored_turns_count + unscored_turns_count
         if turns_summary:
             summary_scored = len([t for t in turns_summary if str(t.get("status", "")).lower() == "scored"])
-            if summary_scored > scored_turns_count:
-                scored_turns_count = summary_scored
+            scored_turns_count = summary_scored
 
         # Build turns_summary if not provided
         if turns_summary is None:
@@ -860,7 +898,7 @@ class InterviewEvaluator:
         # If zero scorable candidate answers exist, return immediate safe 0/100 default
         if scored_turns_count == 0:
             logger.info("Session %s has 0 scorable turns. Returning safe 0/100 default.", session_id)
-            sb = ScoreBreakdown(relevance=1.0, depth_and_evidence=1.0, structure_and_clarity=1.0, professionalism=1.0, overall=0.0)
+            sb = ScoreBreakdown(relevance=None, depth_and_evidence=None, structure_and_clarity=None, professionalism=None, overall=0.0)
             report = EvaluationReport(
                 scores=sb,
                 is_partial=True,
@@ -1050,7 +1088,9 @@ class PerAnswerEvaluator:
         ideal_points: Optional[List[str]] = None,
         restate_first: bool = False,
         override_model: Optional[str] = None,
-        allow_fallback: bool = True
+        allow_fallback: bool = True,
+        allow_long_backoff: bool = False,
+        max_backoff_s: float = 2.0
     ) -> PerAnswerEvaluation:
         """
         Lightweight evaluation of a single turn.
@@ -1178,15 +1218,20 @@ class PerAnswerEvaluator:
                             except Exception as gem_e:
                                 logger.warning("Gemini fallback also failed: %s", gem_e)
 
-                        m_wait = re.search(r"(?:try again|retry) in (?:(\d+)m)?([\d\.]+)s", err_str)
-                        if m_wait:
-                            m_min = float(m_wait.group(1)) if m_wait.group(1) else 0.0
-                            m_sec = float(m_wait.group(2)) if m_wait.group(2) else 0.0
-                            wait_time = (m_min * 60.0) + m_sec + 2.0
+                        if allow_long_backoff:
+                            m_wait = re.search(r"(?:try again|retry) in (?:(\d+)m)?([\d\.]+)s", err_str)
+                            if m_wait:
+                                m_min = float(m_wait.group(1)) if m_wait.group(1) else 0.0
+                                m_sec = float(m_wait.group(2)) if m_wait.group(2) else 0.0
+                                wait_time = (m_min * 60.0) + m_sec + 2.0
+                            else:
+                                wait_time = 15.0 * (attempt + 1)
+                            logger.warning("Per-answer call hit 429 rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
+                            time.sleep(wait_time)
                         else:
-                            wait_time = 15.0 * (attempt + 1)
-                        logger.warning("Per-answer call hit 429 rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
-                        time.sleep(wait_time)
+                            # Live interview path: never sleep more than 2 seconds
+                            logger.warning("Per-answer call 429 in live path; sleeping <= %.1fs before next attempt/fallback.", max_backoff_s)
+                            time.sleep(min(1.0, max_backoff_s))
                     else:
                         logger.warning("Per-answer call attempt %d failed: %s", attempt + 1, e)
                         time.sleep(1.0)
