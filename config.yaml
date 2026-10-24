@@ -28,7 +28,7 @@ scoring_weights:
 
 thresholds:
   t_low: 25.0
-  t_high: 68.8
+  t_high: 71.9
 
 vad:
   backend: "silero_onnx"

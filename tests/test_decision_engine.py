@@ -5,9 +5,9 @@ from backend.interview.decision_engine import DecisionEngine
 @pytest.fixture
 def engine():
     settings = load_settings()
-    # Calibrated thresholds from config.yaml: separating Weak (0.0), Average (50.0), and Strong (87.5)
+    # Calibrated thresholds from config.yaml: separating Weak (0.0), Average (50.0), and Strong (93.8)
     settings.t_low = 25.0
-    settings.t_high = 68.8
+    settings.t_high = 71.9
     settings.weights = {
         "relevance": 0.30,
         "depth_and_evidence": 0.30,
@@ -70,11 +70,11 @@ def test_float_boundary_t_low(engine):
     assert dec_mid.current_difficulty == 2 # Unchanged
 
 def test_float_boundary_t_high(engine):
-    # T_high is 68.8 (calibrated)
-    # Weighted avg needed for 68.8: (weighted_avg - 1)/4 * 100 = 68.8 => weighted_avg = 3.752
-    scores_exact_high = {"relevance": 3.752, "depth_and_evidence": 3.752, "structure_and_clarity": 3.752, "professionalism": 3.752}
+    # T_high is 71.9 (calibrated)
+    # Weighted avg needed for 71.9: (weighted_avg - 1)/4 * 100 = 71.9 => weighted_avg = 3.876
+    scores_exact_high = {"relevance": 3.876, "depth_and_evidence": 3.876, "structure_and_clarity": 3.876, "professionalism": 3.876}
     s10, s100 = engine.compute_score(scores_exact_high)
-    assert s100 == 68.80
+    assert s100 == 71.90
 
     dec_high = engine.decide(dimension_scores=scores_exact_high, current_difficulty=2, current_followup_count=0)
     assert dec_high.band == "HIGH"
@@ -82,10 +82,10 @@ def test_float_boundary_t_high(engine):
     assert dec_high.action == "push_deeper"
     assert dec_high.should_followup is True
 
-    # Just below boundary: weighted avg < 3.752 -> score_100 < 68.80 -> MID
-    scores_just_below = {"relevance": 3.70, "depth_and_evidence": 3.752, "structure_and_clarity": 3.752, "professionalism": 3.752}
+    # Just below boundary: weighted avg < 3.876 -> score_100 < 71.90 -> MID
+    scores_just_below = {"relevance": 3.80, "depth_and_evidence": 3.876, "structure_and_clarity": 3.876, "professionalism": 3.876}
     dec_below = engine.decide(dimension_scores=scores_just_below, current_difficulty=2, current_followup_count=0)
-    assert dec_below.score_100 < 68.80
+    assert dec_below.score_100 < 71.90
     assert dec_below.band == "MID"
     assert dec_below.current_difficulty == 2
 

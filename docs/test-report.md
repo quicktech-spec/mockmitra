@@ -521,12 +521,13 @@ Per explicit user instruction in Prompt 8 Task 3, the multi-follow-up interview 
 - **Run**: `scripts/calibrate_light_evaluator_distribution.py` evaluated 69 samples (3 anchors $\times$ 3 runs + 20 mixed answers $\times$ 3 runs) using $(x-1)/4 \times 100$ scale:
   - Weak Anchor: Min=0.0, Mean=0.0, Max=0.0
   - Average Anchor: Min=50.0, Mean=50.0, Max=50.0
-  - Strong Anchor: Min=87.5, Mean=87.5, Max=87.5
-  - Population (N=69): Min=0.0, Median=50.0, Mean=53.3, Max=87.5, StdDev=19.98
+  - Strong Anchor: Min=93.8, Mean=93.8, Max=93.8
+  - Population (N=69): Min=0.0, 10th=50.0, 25th=68.8, Median=75.0, Mean=71.4, 75th=79.7, 90th=87.5, Max=93.8, StdDev=18.75
+  - Histogram: 0-40 (4.3%), 41-55 (8.7%), 56-75 (44.9%), 76-88 (37.7%), 89-100 (4.3%)
 - **Empirical Threshold Derivation**:
   - $T_{low} = \text{Midpoint}(0.0, 50.0) = \mathbf{25.0}$
-  - $T_{high} = \text{Midpoint}(50.0, 87.5) = \mathbf{68.8}$
-- **Updated**: `config.yaml` (`t_low: 25.0`, `t_high: 68.8`), verified in `tests/test_decision_engine.py`.
+  - $T_{high} = \text{Midpoint}(50.0, 93.8) = \mathbf{71.9}$
+- **Updated**: `config.yaml` (`t_low: 25.0`, `t_high: 71.9`), verified in `tests/test_decision_engine.py`.
 
 ### 8. Full Regression Suite (Rule 6)
 - **Pytest**: 120 Passed, 0 Failed in 74.07s.
