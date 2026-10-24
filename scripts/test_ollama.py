@@ -1,7 +1,9 @@
 import sys
 import time
 import httpx
+import pytest
 
+@pytest.mark.live
 def test_ollama():
     url = "http://127.0.0.1:11434/api/generate"
     model_name = "hermes3:3b"

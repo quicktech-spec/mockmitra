@@ -14,6 +14,7 @@ def test_pinned_model_policy_default_config():
     settings = load_settings()
     assert getattr(settings, "per_answer_model", "") == "qwen/qwen3.8-27b"
 
+@pytest.mark.live
 def test_evaluator_records_model_and_fallback_flag():
     """
     Verifies that PerAnswerEvaluation cleanly records actual model_used,
@@ -35,6 +36,7 @@ def test_evaluator_records_model_and_fallback_flag():
     assert res.had_fallback is False
     assert res.scores.overall is not None
 
+@pytest.mark.live
 def test_evaluator_fallback_switch_on_429():
     """
     Verifies that when the primary model triggers 429 and allow_fallback=True,

@@ -80,6 +80,7 @@ async def test_kokoro_real_run_10_sentences(kokoro_adapter):
         assert info.duration > 0.5
 
 @pytest.mark.anyio
+@pytest.mark.live
 async def test_kokoro_forced_failure_fallback(caplog):
     """Forces Kokoro failure and asserts seamless same-gender fallback to Edge-TTS with single log line."""
     settings = load_settings()

@@ -33,6 +33,7 @@ from backend.interview.reporter import save_session_report
 
 init_db()
 
+@pytest.mark.live
 def test_reproduce_prompt8_user_session_defects():
     """
     Failing reproduction test for Task 1:

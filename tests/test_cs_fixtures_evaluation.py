@@ -40,6 +40,7 @@ def test_cs_audio_files_exist_and_non_empty():
         assert os.path.exists(path), f"Fixture missing: {path}"
         assert os.path.getsize(path) > 10000, f"Fixture too small: {path}"
 
+@pytest.mark.live
 def test_cs_fixtures_transcription_and_scoring_stratification():
     settings = load_settings()
     stt = GroqSTTAdapter(settings=settings)

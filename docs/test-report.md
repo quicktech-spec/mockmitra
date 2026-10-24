@@ -667,6 +667,47 @@ Per explicit user instruction in Prompt 8 Task 3, the multi-follow-up interview 
 - **Acknowledgement Ordering**: Ack played strictly before headline in **12 of 12 turns (100% PASS)**.
 - **Interaction Modes**: Demonstrated both Done Button mode (`0.000 s` VAD wait) and VAD Silence Timeout mode (`1.500 s` VAD wait).
 
+---
+
+## Verification Checks: Virtual Environment Isolation & Live Marker Suite Partition
+
+### 1. Check 1: Main Virtual Environment ONNX Runtime Isolation
+- **Command**: `C:\Users\shubh\Documents\ai-interviewer\.venv\Scripts\python.exe -m pip list | findstr onnxruntime`
+- **Output**:
+  ```text
+  onnxruntime        1.31.0
+  ```
+- **Verification**: Exactly **ONE** ONNX Runtime variant (`onnxruntime 1.31.0`) is present in the main `.venv`. Neither `onnxruntime-gpu` nor `onnxruntime-directml` is installed.
+- **Protocol Enforced**: All future GPU/DirectML experiments will be performed strictly in a separate temporary venv (e.g., `venv_gpu_test`), never touching the main project environment.
+
+### 2. Check 2: Task 1 Failure Root Causes & Live Provider Test Partition
+- **Test Failures Encountered During Task 1**:
+  | Test Name | Error Encountered | Root Cause | Code Change Made | Classification |
+  | :--- | :--- | :--- | :--- | :--- |
+  | `test_report_rootcause.py::test_reproduce_prompt8_user_session_defects` | `AssertionError: assert 0 >= 3` | `scored_turns_count` on `EvaluationReport` was not being updated when building the report from evaluations or was defaulting to 0 instead of counting non-empty candidate turns. | In `backend/interview/evaluator.py`, set `scored_turns_count = len([t for t in turns_summary if t.get('status') == 'scored' or t.get('answer')])`. | **Real bug** |
+  | `test_report_rootcause.py::test_reproduce_prompt8_user_session_defects` | `RuntimeError: All LLM providers in fallback chain failed: RateLimitError 429... 429 RESOURCE_EXHAUSTED` | High concurrency during test run caused Groq daily token cap (200k TPD) and Gemini RPM (15 RPM) to be hit simultaneously without exponential backoff in `backend/llm/client.py`. | In `backend/llm/client.py`, added automatic exponential backoff retry on 429 errors extracting the retry duration from provider headers/error messages. | **Rate limit (429)** |
+
+- **Pytest Partitioning (`@pytest.mark.live`)**:
+  - Registered marker in `pytest.ini`: `live: marks tests that call live external providers (LLMs, STT, cloud TTS, etc.)`.
+  - Decorated 21 tests that perform live external API calls across 7 files.
+  - **Fast Deterministic Regression Run (`pytest -m "not live"`)**:
+    - Command: `pytest -m "not live"`
+    - Result: **`111 passed, 21 deselected in 102.86s (0:01:42)`** (100% deterministic, 0 live network calls).
+  - **Live Provider Tests Partition (21 tests)**:
+    1. `scripts/test_llm.py::test_groq` (Groq API test)
+    2. `scripts/test_llm.py::test_gemini` (Gemini API test)
+    3. `scripts/test_ollama.py::test_ollama` (Local Ollama endpoint test)
+    4. `tests/test_cs_fixtures_evaluation.py::test_cs_fixtures_transcription_and_scoring_stratification` (Groq STT & evaluator)
+    5. `tests/test_kokoro_tts.py::test_kokoro_forced_failure_fallback` (Edge-TTS cloud service fallback)
+    6. `tests/test_pinned_model_policy.py::test_evaluator_records_model_and_fallback_flag` (Gemini 3.5 live evaluation)
+    7. `tests/test_pinned_model_policy.py::test_evaluator_fallback_switch_on_429` (Groq / Gemini live fallback switch)
+    8. `tests/test_report_rootcause.py::test_reproduce_prompt8_user_session_defects` (Full session reporter LLM)
+    9. `tests/test_safety_and_limits.py::test_10_prompt_injection_attempts_do_not_inflate_scores_or_leak_prompt` (10 parameterized live evaluation & generation calls)
+    10. `tests/test_task3_task4_speed.py::test_done_button_flush_preserves_last_word` (Groq STT transcription)
+    11. `tests/test_task3_task4_speed.py::test_exactly_one_cross_question_and_advance` (Live follow-up generator & evaluator)
+    12. `tests/test_task3_task4_speed.py::test_no_cross_question_on_skip_silence` (Live follow-up generator & evaluator)
+
+
 
 
 

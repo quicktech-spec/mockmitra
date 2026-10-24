@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+import pytest
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -8,6 +9,7 @@ load_dotenv()
 groq_key = os.getenv("GROQ_API_KEY", "").strip()
 gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
 
+@pytest.mark.live
 def test_groq():
     if not groq_key:
         print("[Groq] No GROQ_API_KEY found in environment.")
@@ -55,6 +57,7 @@ def test_groq():
         print(f"[Groq] Request failed: {e}")
         return False
 
+@pytest.mark.live
 def test_gemini():
     if not gemini_key:
         print("[Gemini] No GEMINI_API_KEY found in environment.")

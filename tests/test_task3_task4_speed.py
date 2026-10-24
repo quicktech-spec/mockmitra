@@ -32,6 +32,7 @@ from backend.audio.vad import StreamingVADDetector
 init_db()
 
 
+@pytest.mark.live
 def test_exactly_one_cross_question_and_advance():
     """
     Prompt 8 Task 3 Rule:
@@ -77,6 +78,7 @@ def test_exactly_one_cross_question_and_advance():
     assert engine.current_followup_count == 0
 
 
+@pytest.mark.live
 def test_no_cross_question_on_skip_silence():
     """Prompt 8 Rule: No cross-question on skip, silence, or garbled."""
     settings = load_settings()
@@ -180,6 +182,7 @@ def test_speed_architecture_composite_eval_off_critical_path():
         assert summary[0]["score"] == 8.0
 
 
+@pytest.mark.live
 def test_done_button_flush_preserves_last_word():
     """
     Prompt 8 Addition 3 Rule:
