@@ -14,6 +14,7 @@ import os
 import sys
 import uuid
 import pytest
+from unittest.mock import MagicMock
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
@@ -88,6 +89,19 @@ def test_zero_answers_report():
             assert row["score_10"] == 0.0
 
         evaluator = InterviewEvaluator(settings=settings)
+        mock_resp = MagicMock()
+        mock_resp.choices = [MagicMock(message=MagicMock(content="""{
+            "strengths": ["Strong domain knowledge", "Good SLA triage"],
+            "improvements": ["Provide more metrics", "Clarify root cause"],
+            "weakest_question": "How do you triage critical customer bugs?",
+            "candidate_original_answer": "I categorize tickets by severity P0-P3.",
+            "rewritten_better_answer": "I categorize tickets by severity P0-P3 and notify on-call.",
+            "language_coaching": ["Maintain consistent pacing."],
+            "scores": {"relevance": 4.0, "depth_and_evidence": 4.0, "structure_and_clarity": 4.0, "professionalism": 4.0, "overall": 75.0}
+        }"""))]
+        evaluator._groq_client = MagicMock()
+        evaluator.groq_client.chat.completions.create.return_value = mock_resp
+
         report = evaluator.evaluate(
             session_id=session_id,
             role="Customer Support",
@@ -198,6 +212,19 @@ def test_four_of_six_answered_and_recomputed_headline():
         assert turns_summary[5]["score_10"] == 0.0
 
         evaluator = InterviewEvaluator(settings=settings)
+        mock_resp = MagicMock()
+        mock_resp.choices = [MagicMock(message=MagicMock(content="""{
+            "strengths": ["Strong domain knowledge", "Good SLA triage"],
+            "improvements": ["Provide more metrics", "Clarify root cause"],
+            "weakest_question": "How do you triage critical customer bugs?",
+            "candidate_original_answer": "I categorize tickets by severity P0-P3.",
+            "rewritten_better_answer": "I categorize tickets by severity P0-P3 and notify on-call.",
+            "language_coaching": ["Maintain consistent pacing."],
+            "scores": {"relevance": 4.0, "depth_and_evidence": 4.0, "structure_and_clarity": 4.0, "professionalism": 4.0, "overall": 75.0}
+        }"""))]
+        evaluator._groq_client = MagicMock()
+        evaluator.groq_client.chat.completions.create.return_value = mock_resp
+
         report = evaluator.evaluate(
             session_id=session_id,
             role="Customer Support",

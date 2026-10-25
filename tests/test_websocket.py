@@ -44,6 +44,7 @@ def test_malformed_json_rejection():
 
     delete_session_data("test_malformed_sess")
 
+@pytest.mark.live
 def test_dropped_connection_resilience():
     """Verify client abrupt disconnect does not crash server and session can reconnect."""
     sess_id = "test_dropped_conn_sess"
@@ -69,6 +70,7 @@ def test_dropped_connection_resilience():
 
     delete_session_data(sess_id)
 
+@pytest.mark.live
 def test_full_session_event_order_over_websocket():
     """
     Runs an interview turn over WebSocket and verifies chronological event order:

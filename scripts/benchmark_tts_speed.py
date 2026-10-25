@@ -291,6 +291,30 @@ def main():
     print(f"  -> Median: {med_v8:.3f} s | p95: {p95_v8:.3f} s | Max: {max_v8:.3f} s")
     results_table.append(("8. Edge-TTS Reference (Streaming First Audio, Cloud)", med_v8, p95_v8, max_v8))
 
+    # Print Per-Sentence First-Audio Latency for 3 Real Question Sentences
+    print("\n" + "=" * 95)
+    print("FIRST-AUDIO LATENCY (ms) FOR 3 REAL QUESTION SENTENCES ACROSS VARIANTS")
+    print("=" * 95)
+    print(f"{'Variant':<45} | {'Sentence 1 (ms)':<15} | {'Sentence 2 (ms)':<15} | {'Sentence 3 (ms)':<15}")
+    print("-" * 95)
+    all_runs = [
+        ("1. Kokoro FP32 (Full Sentence, Default CPU)", lats_v1),
+        ("2. Kokoro INT8 Quantized (Full Sentence)", lats_v2),
+        ("3. Kokoro FP32 (intra_op_num_threads=6)", lats_v3),
+        ("4. GPU (CUDAExecutionProvider)", lats_v4 if gpu_active else [0.0, 0.0, 0.0]),
+        ("5. Model Warm-up (FP32, threads=6, warmed)", lats_v5),
+        ("6a. Short First Chunk (<= 8 words clause)", lats_v6),
+        ("6b. Micro Opening Clause (3-5 words / comma)", lats_v6b),
+        ("7. INT8 Quantized + Short Chunk (<= 8 words)", lats_v7),
+        ("8. Edge-TTS Reference (Streaming First Audio)", lats_v8)
+    ]
+    for vname, lats in all_runs:
+        s1_ms = round(lats[0] * 1000.0, 1) if len(lats) > 0 else 0.0
+        s2_ms = round(lats[1] * 1000.0, 1) if len(lats) > 1 else 0.0
+        s3_ms = round(lats[2] * 1000.0, 1) if len(lats) > 2 else 0.0
+        print(f"{vname:<45} | {s1_ms:<15.1f} | {s2_ms:<15.1f} | {s3_ms:<15.1f}")
+    print("=" * 95)
+
     # Print Final Summary Table
     print("\n" + "=" * 95)
     print(f"{'Variant Name':<62} | {'Median (s)':<10} | {'p95 (s)':<10} | {'Max (s)':<10}")

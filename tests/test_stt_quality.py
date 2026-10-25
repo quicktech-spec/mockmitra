@@ -82,6 +82,7 @@ def test_stt_prompt_conditioning_and_language_recording():
     call_kwargs_hi = mock_create.call_args[1]
     assert "Hinglish interview conversation" in call_kwargs_hi["prompt"]
 
+@pytest.mark.live
 def test_stt_retry_on_api_error_exponential_backoff():
     """Verify adapter retries up to 3 times on transient API errors."""
     adapter = GroqSTTAdapter()

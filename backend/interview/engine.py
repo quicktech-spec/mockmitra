@@ -740,11 +740,13 @@ class InterviewEngine:
                 score_val = 4.0 if word_count > 5 else 2.0
                 dim_scores = {"relevance": score_val, "depth_and_evidence": score_val, "structure_and_clarity": score_val, "professionalism": score_val}
 
+            model_used = getattr(eval_res, "model_used", None) if ('eval_res' in locals() and eval_res is not None) else None
             decision = self.decision_engine.decide(
                 dimension_scores=dim_scores,
                 turn_type=turn_type,
                 current_difficulty=self.current_difficulty,
-                current_followup_count=1
+                current_followup_count=1,
+                model_name=model_used
             )
             self.current_difficulty = decision.current_difficulty
             self.last_decision = decision

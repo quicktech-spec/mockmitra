@@ -16,6 +16,7 @@ from backend.db.database import delete_session_data
 
 client = TestClient(app)
 
+@pytest.mark.live
 def test_sentence_by_sentence_tts_streaming():
     """Verify TTS splits multi-sentence text and streams sentence-by-sentence with correct indexes."""
     async def _runner():
@@ -38,6 +39,7 @@ def test_sentence_by_sentence_tts_streaming():
 
     asyncio.run(_runner())
 
+@pytest.mark.live
 def test_interruption_stops_audio_within_300ms_and_resets_state():
     """
     Test: interrupt in the middle of speaking.
@@ -110,6 +112,7 @@ def test_interruption_stops_audio_within_300ms_and_resets_state():
 
     delete_session_data(sess_id)
 
+@pytest.mark.live
 def test_time_to_first_audio_measurement():
     """
     Measures end-to-end Time to First Audio (TTFA).

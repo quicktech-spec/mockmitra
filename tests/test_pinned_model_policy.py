@@ -136,3 +136,71 @@ def test_decision_engine_per_model_thresholds():
 
     assert dec_qwen.band == "MID"
     assert dec_gemini.band == "LOW"
+
+def test_interview_engine_picks_thresholds_by_evaluator_model():
+    """
+    Verifies that InterviewEngine passes the actual scoring model_used
+    to DecisionEngine when adjusting difficulty for the next question.
+    """
+    from concurrent.futures import Future
+    from backend.interview.engine import InterviewEngine
+    from backend.interview.evaluator import PerAnswerEvaluation, ScoreBreakdown
+
+    settings = load_settings()
+    engine = InterviewEngine(
+        session_id="test_engine_model_thresholds",
+        role="Customer Support",
+        level="1-3 years",
+        language="en",
+        total_main_questions=3,
+        settings=settings
+    )
+    engine._eval_composite_exchange = MagicMock(return_value={})
+
+    # Put engine in follow_up state
+    engine.state = "follow_up"
+    engine.current_difficulty = 2
+    engine.current_question_idx = 0
+    engine.last_main_question = "What is your support approach?"
+    engine.last_main_answer = "I handle tickets by priority."
+    engine.last_cross_question = "How do you handle P0 tickets?"
+
+    # Simulate background main evaluation completed by gemini-3.5-flash-lite with score 30.0 (dim 2.2)
+    fut = Future()
+    mock_eval = PerAnswerEvaluation(
+        scores=ScoreBreakdown(relevance=2.2, depth_and_evidence=2.2, structure_and_clarity=2.2, professionalism=2.2, overall=30.0),
+        evidence={},
+        ideal_points_covered=[],
+        ideal_points_missed=[],
+        latency_s=1.2,
+        model_used="gemini-3.5-flash-lite",
+        had_fallback=True
+    )
+    fut.set_result(mock_eval)
+    engine._main_eval_future = fut
+
+    # When Gemini evaluated with score 30.0, because Gemini t_low=40.0, band is LOW -> difficulty lowers from 2 to 1
+    engine.process_candidate_turn("I escalate to engineering immediately.")
+    assert engine.last_decision.band == "LOW"
+    assert engine.current_difficulty == 1
+
+    # Now reset and test with qwen/qwen3.8-27b where t_low=25.0 -> score 30.0 is MID -> difficulty stays 2
+    engine.state = "follow_up"
+    engine.current_difficulty = 2
+    fut_qwen = Future()
+    mock_eval_qwen = PerAnswerEvaluation(
+        scores=ScoreBreakdown(relevance=2.2, depth_and_evidence=2.2, structure_and_clarity=2.2, professionalism=2.2, overall=30.0),
+        evidence={},
+        ideal_points_covered=[],
+        ideal_points_missed=[],
+        latency_s=1.2,
+        model_used="qwen/qwen3.8-27b",
+        had_fallback=False
+    )
+    fut_qwen.set_result(mock_eval_qwen)
+    engine._main_eval_future = fut_qwen
+
+    engine.process_candidate_turn("I escalate to engineering immediately.")
+    assert engine.last_decision.band == "MID"
+    assert engine.current_difficulty == 2
+

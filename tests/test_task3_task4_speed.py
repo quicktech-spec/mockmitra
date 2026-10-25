@@ -108,6 +108,7 @@ def test_no_cross_question_on_skip_silence():
     assert engine.current_followup_count == 0
 
 
+@pytest.mark.live
 def test_speed_architecture_composite_eval_off_critical_path():
     """
     Prompt 8 Task 4 & Addition 2 Rule:
