@@ -20,6 +20,7 @@ export class AudioRecorder {
     this.isStreaming = false;
     this.isActive = false;
     this.isMuted = false;
+    this.preRollBuffer = [];
   }
 
   setMuted(muted) {
@@ -69,10 +70,24 @@ export class AudioRecorder {
         const normalizedLoudness = Math.min(1.0, rms * 4.5);
         this.onLoudness(normalizedLoudness);
 
-        // 2. If active listening, downsample and transmit 16kHz PCM16
+        // 2. Downsample to 16kHz PCM16 and stream
+        const pcm16Buffer = this._downsampleToPcm16(inputData, inputSampleRate, this.targetSampleRate);
         if (this.isStreaming) {
-          const pcm16Buffer = this._downsampleToPcm16(inputData, inputSampleRate, this.targetSampleRate);
+          if (this.preRollBuffer && this.preRollBuffer.length > 0) {
+            // Flush pre-roll buffer to prevent clipping of the initial words
+            for (const chunk of this.preRollBuffer) {
+              this.onAudioChunk(chunk);
+            }
+            this.preRollBuffer = [];
+          }
           this.onAudioChunk(pcm16Buffer);
+        } else {
+          // Circular ring buffer of the last ~350ms before active listening starts
+          if (!this.preRollBuffer) this.preRollBuffer = [];
+          this.preRollBuffer.push(pcm16Buffer);
+          if (this.preRollBuffer.length > 3) {
+            this.preRollBuffer.shift();
+          }
         }
       };
 

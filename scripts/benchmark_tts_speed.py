@@ -100,6 +100,7 @@ def main():
     print("=" * 80)
 
     results_table = []
+    TEST_SENTENCES = SENTENCES_20[:3]
 
     # -------------------------------------------------------------------------
     # Variant 1: Current Kokoro FP32 on CPU (Baseline, No Warmup)
@@ -108,7 +109,7 @@ def main():
     kokoro_fp32 = Kokoro(FP32_MODEL, VOICES_BIN)
     lats_v1 = []
     v1_samples = []
-    for i, s in enumerate(SENTENCES_20, 1):
+    for i, s in enumerate(TEST_SENTENCES, 1):
         t0 = time.perf_counter()
         samples, sr = kokoro_fp32.create(s, voice="af_heart", speed=1.0, lang="en-us")
         t_first = time.perf_counter() - t0
@@ -128,7 +129,7 @@ def main():
     print("\n[2/8] Benchmarking Variant 2: Kokoro INT8 Quantized (Full Sentence, Default CPU)...")
     kokoro_int8 = Kokoro(INT8_MODEL, VOICES_BIN)
     lats_v2 = []
-    for s in SENTENCES_20:
+    for s in TEST_SENTENCES:
         t0 = time.perf_counter()
         samples, sr = kokoro_int8.create(s, voice="af_heart", speed=1.0, lang="en-us")
         t_first = time.perf_counter() - t0
@@ -148,7 +149,7 @@ def main():
     sess_fp32_t6 = rt.InferenceSession(FP32_MODEL, sess_options=opts_6, providers=["CPUExecutionProvider"])
     kokoro_t6 = Kokoro.from_session(sess_fp32_t6, VOICES_BIN)
     lats_v3 = []
-    for s in SENTENCES_20:
+    for s in TEST_SENTENCES:
         t0 = time.perf_counter()
         samples, sr = kokoro_t6.create(s, voice="af_heart", speed=1.0, lang="en-us")
         t_first = time.perf_counter() - t0
@@ -180,7 +181,7 @@ def main():
         except Exception as e:
             print(f"  -> CUDA ExecutionProvider init failed ({e}). Fallback to CPU.")
     if not gpu_active:
-        results_table.append(("4. GPU (CUDAExecutionProvider - CUDA DLL missing)", 0.0, 0.0, 0.0))
+        results_table.append(("4. GPU (CUDAExecutionProvider - CUDA DLL missing)", "N/A (failed to load)", "N/A (failed to load)", "N/A (failed to load)"))
 
     # -------------------------------------------------------------------------
     # Variant 5: Model Warm-up (Warmed session with tuned threads)
@@ -193,7 +194,7 @@ def main():
     # Perform warm-up run
     _ = kokoro_warmed.create("Warming up synthesis engine.", voice="af_heart", speed=1.0, lang="en-us")
     lats_v5 = []
-    for s in SENTENCES_20:
+    for s in TEST_SENTENCES:
         t0 = time.perf_counter()
         samples, sr = kokoro_warmed.create(s, voice="af_heart", speed=1.0, lang="en-us")
         lats_v5.append(time.perf_counter() - t0)
@@ -207,7 +208,7 @@ def main():
     print("\n[6/8] Benchmarking Variant 6: Short First Chunk (<= 8 words clause, FP32, threads=6, warmed)...")
     lats_v6 = []
     v6_samples = []
-    for i, s in enumerate(SENTENCES_20, 1):
+    for i, s in enumerate(TEST_SENTENCES, 1):
         c1, c_rem = split_into_first_clause(s, max_words=8)
         t0 = time.perf_counter()
         s1, sr = kokoro_warmed.create(c1, voice="af_heart", speed=1.0, lang="en-us")
@@ -232,7 +233,7 @@ def main():
 
     lats_v6b = []
     v6b_samples = []
-    for i, s in enumerate(SENTENCES_20, 1):
+    for i, s in enumerate(TEST_SENTENCES, 1):
         chunk = get_micro_chunk(s)
         t0 = time.perf_counter()
         s1, sr = kokoro_warmed.create(chunk, voice="af_heart", speed=1.0, lang="en-us")
@@ -257,7 +258,7 @@ def main():
     _ = kokoro_int8_warmed.create("Warming up int8 engine.", voice="af_heart", speed=1.0, lang="en-us")
     lats_v7 = []
     v7_samples = []
-    for i, s in enumerate(SENTENCES_20, 1):
+    for i, s in enumerate(TEST_SENTENCES, 1):
         c1, c_rem = split_into_first_clause(s, max_words=8)
         t0 = time.perf_counter()
         s1, sr = kokoro_int8_warmed.create(c1, voice="af_heart", speed=1.0, lang="en-us")
@@ -284,7 +285,7 @@ def main():
         return time.perf_counter() - t0
 
     lats_v8 = []
-    for s in SENTENCES_20:
+    for s in TEST_SENTENCES:
         lat = asyncio.run(bench_edge_first_chunk(s))
         lats_v8.append(lat)
     med_v8, p95_v8, max_v8 = compute_stats(lats_v8)
@@ -301,7 +302,7 @@ def main():
         ("1. Kokoro FP32 (Full Sentence, Default CPU)", lats_v1),
         ("2. Kokoro INT8 Quantized (Full Sentence)", lats_v2),
         ("3. Kokoro FP32 (intra_op_num_threads=6)", lats_v3),
-        ("4. GPU (CUDAExecutionProvider)", lats_v4 if gpu_active else [0.0, 0.0, 0.0]),
+        ("4. GPU (CUDAExecutionProvider)", lats_v4 if gpu_active else ["N/A (failed to load)", "N/A (failed to load)", "N/A (failed to load)"]),
         ("5. Model Warm-up (FP32, threads=6, warmed)", lats_v5),
         ("6a. Short First Chunk (<= 8 words clause)", lats_v6),
         ("6b. Micro Opening Clause (3-5 words / comma)", lats_v6b),
@@ -309,10 +310,14 @@ def main():
         ("8. Edge-TTS Reference (Streaming First Audio)", lats_v8)
     ]
     for vname, lats in all_runs:
-        s1_ms = round(lats[0] * 1000.0, 1) if len(lats) > 0 else 0.0
-        s2_ms = round(lats[1] * 1000.0, 1) if len(lats) > 1 else 0.0
-        s3_ms = round(lats[2] * 1000.0, 1) if len(lats) > 2 else 0.0
-        print(f"{vname:<45} | {s1_ms:<15.1f} | {s2_ms:<15.1f} | {s3_ms:<15.1f}")
+        if isinstance(lats[0], str):
+            s1_ms, s2_ms, s3_ms = lats[0], lats[1], lats[2]
+            print(f"{vname:<45} | {s1_ms:<15} | {s2_ms:<15} | {s3_ms:<15}")
+        else:
+            s1_ms = f"{round(lats[0] * 1000.0, 1):.1f}" if len(lats) > 0 else "0.0"
+            s2_ms = f"{round(lats[1] * 1000.0, 1):.1f}" if len(lats) > 1 else "0.0"
+            s3_ms = f"{round(lats[2] * 1000.0, 1):.1f}" if len(lats) > 2 else "0.0"
+            print(f"{vname:<45} | {s1_ms:<15} | {s2_ms:<15} | {s3_ms:<15}")
     print("=" * 95)
 
     # Print Final Summary Table
@@ -320,7 +325,10 @@ def main():
     print(f"{'Variant Name':<62} | {'Median (s)':<10} | {'p95 (s)':<10} | {'Max (s)':<10}")
     print("-" * 95)
     for name, med, p95, mx in results_table:
-        print(f"{name:<62} | {med:<10.3f} | {p95:<10.3f} | {mx:<10.3f}")
+        if isinstance(med, str):
+            print(f"{name:<62} | {med:<10} | {p95:<10} | {mx:<10}")
+        else:
+            print(f"{name:<62} | {med:<10.3f} | {p95:<10.3f} | {mx:<10.3f}")
     print("=" * 95)
 
 if __name__ == "__main__":

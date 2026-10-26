@@ -1,10 +1,12 @@
 import time
 import re
+import asyncio
 import logging
 from typing import List, Dict, Any, Optional, Generator, Tuple
 from dataclasses import dataclass
 from backend.config import Settings, load_settings
 from backend.llm.reasoning import strip_reasoning
+from backend.llm.key_pool import KeyPool, get_key_pool
 from backend.db.call_logger import log_call
 
 logger = logging.getLogger("ai_interviewer.llm")
@@ -33,32 +35,65 @@ class MultiProviderLLMClient:
         self,
         settings: Optional[Settings] = None,
         allow_long_backoff: bool = False,
-        max_backoff_s: float = 2.0
+        max_backoff_s: float = 1.0,
+        groq_pool: Optional[KeyPool] = None,
+        gemini_pool: Optional[KeyPool] = None
     ):
         self.settings = settings or load_settings()
         self.allow_long_backoff = allow_long_backoff
         self.max_backoff_s = max_backoff_s
-        self._groq_client = None
-        self._gemini_client = None
+        self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
+        self.gemini_pool = gemini_pool or get_key_pool("gemini", self.settings)
+        self._groq_clients: Dict[str, Any] = {}
+        self._gemini_clients: Dict[str, Any] = {}
+
+    def _get_groq_client(self, slot: str, api_key: str):
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        if slot not in self._groq_clients:
+            from groq import Groq
+            self._groq_clients[slot] = Groq(api_key=api_key, timeout=6.0, max_retries=0)
+        return self._groq_clients[slot]
 
     @property
     def groq_client(self):
-        if self._groq_client is None:
-            from groq import Groq
-            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=6.0, max_retries=0)
-        return self._groq_client
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        slot, key = self.groq_pool.next_available_key()
+        if slot and key:
+            return self._get_groq_client(slot, key)
+        from groq import Groq
+        return Groq(api_key=self.settings.groq_api_key, timeout=6.0, max_retries=0)
 
-    @property
-    def gemini_client(self):
-        if self._gemini_client is None and self.settings.gemini_api_key:
+    def _get_gemini_client(self, slot: str, api_key: str):
+        if getattr(self, "_gemini_client", None) is not None:
+            return self._gemini_client
+        if slot not in self._gemini_clients:
             from google import genai
             from google.genai import types
             timeout_ms = int(getattr(self.settings, "gemini_timeout_s", 3.0) * 1000)
-            self._gemini_client = genai.Client(
+            self._gemini_clients[slot] = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms)
+            )
+        return self._gemini_clients[slot]
+
+    @property
+    def gemini_client(self):
+        if getattr(self, "_gemini_client", None) is not None:
+            return self._gemini_client
+        slot, key = self.gemini_pool.next_available_key()
+        if slot and key:
+            return self._get_gemini_client(slot, key)
+        if self.settings.gemini_api_key:
+            from google import genai
+            from google.genai import types
+            timeout_ms = int(getattr(self.settings, "gemini_timeout_s", 3.0) * 1000)
+            return genai.Client(
                 api_key=self.settings.gemini_api_key,
                 http_options=types.HttpOptions(timeout=timeout_ms)
             )
-        return self._gemini_client
+        return None
 
     def _call_groq(
         self,
@@ -69,15 +104,32 @@ class MultiProviderLLMClient:
         allow_long_backoff: Optional[bool] = None,
         max_backoff_s: Optional[float] = None
     ) -> str:
-        """Calls Groq with reasoning_format='hidden' to suppress thinking tokens at the API level."""
+        """Calls Groq with key rotation across key pool on 429."""
         long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
         max_sleep = self.max_backoff_s if max_backoff_s is None else max_backoff_s
 
-        for attempt in range(2):
+        attempted_slots = set()
+        rotations = 0
+        last_error = None
+        has_mock_client = getattr(self, "_groq_client", None) is not None
+
+        while True:
+            if has_mock_client:
+                slot, api_key = "groq#1", "mock_key"
+            else:
+                slot, api_key = self.groq_pool.next_available_key()
+                if not slot or slot in attempted_slots:
+                    if last_error:
+                        raise last_error
+                    raise ValueError("No active Groq API keys available.")
+
+            attempted_slots.add(slot)
+            client = self._get_groq_client(slot, api_key)
+
             t0 = time.perf_counter()
             try:
                 try:
-                    resp = self.groq_client.chat.completions.create(
+                    resp = client.chat.completions.create(
                         model=model,
                         messages=messages,
                         temperature=temperature,
@@ -86,7 +138,7 @@ class MultiProviderLLMClient:
                     )
                 except TypeError:
                     # Fallback if reasoning_format parameter is not accepted by older endpoints
-                    resp = self.groq_client.chat.completions.create(
+                    resp = client.chat.completions.create(
                         model=model,
                         messages=messages,
                         temperature=temperature,
@@ -103,22 +155,37 @@ class MultiProviderLLMClient:
                     input_tokens=p_tok,
                     output_tokens=c_tok,
                     latency_ms=latency_ms,
-                    status="success"
+                    status="success",
+                    key_slot=slot,
+                    rotation_count=rotations
                 )
                 return content
             except Exception as e:
                 latency_ms = (time.perf_counter() - t0) * 1000
                 is_429 = "429" in str(e) or "rate_limit" in str(e).lower()
+                last_error = e
                 log_call(
                     call_type="llm",
                     provider="groq",
                     model=model,
                     latency_ms=latency_ms,
                     status="rate_limited" if is_429 else "error",
-                    error_message=str(e)
+                    error_message=str(e),
+                    key_slot=slot,
+                    rotation_count=rotations
                 )
-                if is_429 and attempt == 0:
+                if is_429:
                     wait_time = parse_retry_after(str(e))
+                    self.groq_pool.mark_rate_limited(slot, retry_after_s=wait_time, error_message=str(e))
+
+                    # Check if next key in pool is available
+                    next_slot, _ = self.groq_pool.next_available_key()
+                    if next_slot and next_slot not in attempted_slots:
+                        logger.info("Groq 429 on %s. Rotating to %s for model %s", slot, next_slot, model)
+                        rotations += 1
+                        continue
+
+                    # If no other key is ready:
                     if long_backoff:
                         logger.warning("Groq 429 in batch/test mode. Waiting %.1fs...", wait_time)
                         time.sleep(wait_time)
@@ -129,8 +196,8 @@ class MultiProviderLLMClient:
                         continue
                     else:
                         logger.warning(
-                            "Groq 429 requested long backoff (%.1fs > %.1fs). Falling back immediately to next provider.",
-                            wait_time, max_sleep
+                            "Groq 429 on %s and no alternative key ready (wait %.1fs > %.1fs). Falling back immediately to next provider.",
+                            slot, wait_time, max_sleep
                         )
                         raise
                 raise
@@ -142,17 +209,31 @@ class MultiProviderLLMClient:
         allow_long_backoff: Optional[bool] = None,
         max_backoff_s: Optional[float] = None
     ) -> str:
-        """Calls Google Gemini as a secondary fallback."""
-        if not self.gemini_client:
-            raise ValueError("GEMINI_API_KEY is not configured for fallback.")
-
+        """Calls Google Gemini with key rotation across key pool on 429."""
         long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
         max_sleep = self.max_backoff_s if max_backoff_s is None else max_backoff_s
 
-        for attempt in range(2):
+        attempted_slots = set()
+        rotations = 0
+        last_error = None
+        has_mock_gemini = getattr(self, "_gemini_client", None) is not None
+
+        while True:
+            if has_mock_gemini:
+                slot, api_key = "gemini#1", "mock_key"
+            else:
+                slot, api_key = self.gemini_pool.next_available_key()
+                if not slot or slot in attempted_slots:
+                    if last_error:
+                        raise last_error
+                    raise ValueError("No active Gemini API keys available.")
+
+            attempted_slots.add(slot)
+            client = self._get_gemini_client(slot, api_key)
+
             t0 = time.perf_counter()
             try:
-                response = self.gemini_client.models.generate_content(
+                response = client.models.generate_content(
                     model=model,
                     contents=prompt
                 )
@@ -167,22 +248,35 @@ class MultiProviderLLMClient:
                     input_tokens=p_tok,
                     output_tokens=c_tok,
                     latency_ms=latency_ms,
-                    status="success"
+                    status="success",
+                    key_slot=slot,
+                    rotation_count=rotations
                 )
                 return content
             except Exception as e:
                 latency_ms = (time.perf_counter() - t0) * 1000
                 is_429 = "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)
+                last_error = e
                 log_call(
                     call_type="llm",
                     provider="gemini",
                     model=model,
                     latency_ms=latency_ms,
                     status="rate_limited" if is_429 else "error",
-                    error_message=str(e)
+                    error_message=str(e),
+                    key_slot=slot,
+                    rotation_count=rotations
                 )
-                if is_429 and attempt == 0:
+                if is_429:
                     wait_time = parse_retry_after(str(e))
+                    self.gemini_pool.mark_rate_limited(slot, retry_after_s=wait_time, error_message=str(e))
+
+                    next_slot, _ = self.gemini_pool.next_available_key()
+                    if next_slot and next_slot not in attempted_slots:
+                        logger.info("Gemini 429 on %s. Rotating to %s for model %s", slot, next_slot, model)
+                        rotations += 1
+                        continue
+
                     if long_backoff:
                         logger.warning("Gemini 429 in batch/test mode. Waiting %.1fs...", wait_time)
                         time.sleep(wait_time)
@@ -193,8 +287,8 @@ class MultiProviderLLMClient:
                         continue
                     else:
                         logger.warning(
-                            "Gemini 429 requested long backoff (%.1fs > %.1fs). Raising for immediate provider fallback.",
-                            wait_time, max_sleep
+                            "Gemini 429 on %s and no alternative key ready (wait %.1fs > %.1fs). Raising for immediate provider fallback.",
+                            slot, wait_time, max_sleep
                         )
                         raise
                 raise
@@ -284,6 +378,27 @@ class MultiProviderLLMClient:
             errors.append(err_msg)
 
         raise RuntimeError(f"All LLM providers in fallback chain failed: {'; '.join(errors)}")
+
+    async def agenerate(
+        self,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.3,
+        max_tokens: int = 350,
+        allow_long_backoff: Optional[bool] = None,
+        max_backoff_s: Optional[float] = None
+    ) -> LLMResponse:
+        """
+        Asynchronously executes generation using asyncio.to_thread for synchronous SDK calls,
+        ensuring any thread sleep never blocks the asyncio event loop.
+        """
+        return await asyncio.to_thread(
+            self.generate,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            allow_long_backoff=allow_long_backoff,
+            max_backoff_s=max_backoff_s
+        )
 
     def generate_stream(
         self,

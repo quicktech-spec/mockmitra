@@ -88,5 +88,7 @@ class CallLog(Base):
     estimated_cost_usd = Column(Float, default=0.0)
     status = Column(String(20), default="success") # success, error, rate_limited
     error_message = Column(Text, nullable=True)
+    key_slot = Column(String(50), nullable=True) # e.g. groq#1, groq#2
+    rotation_count = Column(Integer, default=0) # number of key rotations performed
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 

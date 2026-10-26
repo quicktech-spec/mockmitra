@@ -1,0 +1,268 @@
+{
+  "gemini-3.5-flash-lite": {
+    "anchor_scores": {
+      "Weak": [
+        12.0,
+        12.0,
+        12.0,
+        19.0,
+        25.0
+      ],
+      "Average": [
+        44.0,
+        44.0,
+        44.0,
+        35.0,
+        47.0
+      ],
+      "Strong": [
+        94.0,
+        88.0,
+        84.0,
+        84.0,
+        88.0
+      ]
+    },
+    "sample_details": {
+      "Weak": [
+        {
+          "sample_idx": 1,
+          "question": "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+          "answer": "I don't know, customers are angry all the time, so I just te...",
+          "score_100": 12.0,
+          "dimensions": {
+            "rel": 2.5,
+            "dep": 0.0,
+            "st": 2.5,
+            "pr": 0.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 3.682
+        },
+        {
+          "sample_idx": 2,
+          "question": "How do you handle an unexpected production outage when hundreds of users are flooding support channels?",
+          "answer": "If there is an outage I just tell customers it's not my faul...",
+          "score_100": 12.0,
+          "dimensions": {
+            "rel": 2.5,
+            "dep": 0.0,
+            "st": 2.5,
+            "pr": 0.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.781
+        },
+        {
+          "sample_idx": 3,
+          "question": "What steps do you take when a high-priority customer ticket is approaching an SLA breach?",
+          "answer": "When an SLA is missed I usually just ignore the warning emai...",
+          "score_100": 12.0,
+          "dimensions": {
+            "rel": 2.5,
+            "dep": 0.0,
+            "st": 2.5,
+            "pr": 0.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.49
+        },
+        {
+          "sample_idx": 4,
+          "question": "How do you prioritize and triage urgent support tickets when multiple issues arrive simultaneously?",
+          "answer": "I just pick whichever ticket is at the top of the queue or w...",
+          "score_100": 19.0,
+          "dimensions": {
+            "rel": 2.5,
+            "dep": 0.0,
+            "st": 2.5,
+            "pr": 2.5
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.651
+        },
+        {
+          "sample_idx": 5,
+          "question": "Tell me about a time you handled a customer who was shouting and refusing to cooperate.",
+          "answer": "I told the customer to calm down and stop shouting or else I...",
+          "score_100": 25.0,
+          "dimensions": {
+            "rel": 5.0,
+            "dep": 1.2,
+            "st": 2.5,
+            "pr": 1.2
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.77
+        }
+      ],
+      "Average": [
+        {
+          "sample_idx": 1,
+          "question": "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+          "answer": "I apologize to the customer for the inconvenience and tell t...",
+          "score_100": 44.0,
+          "dimensions": {
+            "rel": 5.0,
+            "dep": 2.5,
+            "st": 5.0,
+            "pr": 5.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.709
+        },
+        {
+          "sample_idx": 2,
+          "question": "How do you handle an unexpected production outage when hundreds of users are flooding support channels?",
+          "answer": "During an outage I check our Slack channel for announcements...",
+          "score_100": 44.0,
+          "dimensions": {
+            "rel": 5.0,
+            "dep": 2.5,
+            "st": 5.0,
+            "pr": 5.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.595
+        },
+        {
+          "sample_idx": 3,
+          "question": "What steps do you take when a high-priority customer ticket is approaching an SLA breach?",
+          "answer": "When a ticket approaches SLA breach, I send a reminder messa...",
+          "score_100": 44.0,
+          "dimensions": {
+            "rel": 5.0,
+            "dep": 2.5,
+            "st": 5.0,
+            "pr": 5.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.385
+        },
+        {
+          "sample_idx": 4,
+          "question": "How do you prioritize and triage urgent support tickets when multiple issues arrive simultaneously?",
+          "answer": "I triage tickets by sorting by creation date and looking at ...",
+          "score_100": 35.0,
+          "dimensions": {
+            "rel": 3.8,
+            "dep": 1.2,
+            "st": 3.8,
+            "pr": 5.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.405
+        },
+        {
+          "sample_idx": 5,
+          "question": "Tell me about a time you handled a customer who was shouting and refusing to cooperate.",
+          "answer": "I listened to the customer, acknowledged that they were havi...",
+          "score_100": 47.0,
+          "dimensions": {
+            "rel": 5.0,
+            "dep": 3.8,
+            "st": 5.0,
+            "pr": 5.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.67
+        }
+      ],
+      "Strong": [
+        {
+          "sample_idx": 1,
+          "question": "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+          "answer": "When handling an upset customer, I listen actively without i...",
+          "score_100": 94.0,
+          "dimensions": {
+            "rel": 10.0,
+            "dep": 8.8,
+            "st": 8.8,
+            "pr": 10.0
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.425
+        },
+        {
+          "sample_idx": 2,
+          "question": "How do you handle an unexpected production outage when hundreds of users are flooding support channels?",
+          "answer": "During a critical incident, I collaborate with on-call engin...",
+          "score_100": 88.0,
+          "dimensions": {
+            "rel": 10.0,
+            "dep": 7.5,
+            "st": 8.8,
+            "pr": 8.8
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 2.221
+        },
+        {
+          "sample_idx": 3,
+          "question": "What steps do you take when a high-priority customer ticket is approaching an SLA breach?",
+          "answer": "To prevent SLA breaches, I monitor our Zendesk queue with au...",
+          "score_100": 84.0,
+          "dimensions": {
+            "rel": 10.0,
+            "dep": 7.5,
+            "st": 7.5,
+            "pr": 8.8
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.557
+        },
+        {
+          "sample_idx": 4,
+          "question": "How do you prioritize and triage urgent support tickets when multiple issues arrive simultaneously?",
+          "answer": "I prioritize tickets using an impact-urgency matrix, categor...",
+          "score_100": 84.0,
+          "dimensions": {
+            "rel": 10.0,
+            "dep": 7.5,
+            "st": 8.8,
+            "pr": 7.5
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.519
+        },
+        {
+          "sample_idx": 5,
+          "question": "Tell me about a time you handled a customer who was shouting and refusing to cooperate.",
+          "answer": "I de-escalated an enterprise client threatening cancellation...",
+          "score_100": 88.0,
+          "dimensions": {
+            "rel": 10.0,
+            "dep": 7.5,
+            "st": 8.8,
+            "pr": 8.8
+          },
+          "model": "gemini-3.5-flash-lite",
+          "latency_s": 1.565
+        }
+      ]
+    },
+    "completed_calls": 15,
+    "fallbacks_count": 0,
+    "rate_limit_429_count": 0,
+    "weak_stats": {
+      "min": 12.0,
+      "max": 25.0,
+      "mean": 16.0,
+      "std_dev": 5.87
+    },
+    "avg_stats": {
+      "min": 35.0,
+      "max": 47.0,
+      "mean": 42.8,
+      "std_dev": 4.55
+    },
+    "strong_stats": {
+      "min": 84.0,
+      "max": 94.0,
+      "mean": 87.6,
+      "std_dev": 4.1
+    },
+    "t_low": 29.4,
+    "t_high": 65.2
+  }
+}

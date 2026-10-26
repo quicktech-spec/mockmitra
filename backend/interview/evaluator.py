@@ -1,4 +1,5 @@
 import os
+import math
 import json
 import re
 import time
@@ -6,6 +7,7 @@ import logging
 from typing import List, Dict, Optional, Any
 from pydantic import BaseModel, Field, model_validator
 from backend.config import Settings, load_settings
+from backend.llm.key_pool import KeyPool, get_key_pool
 from backend.interview.prompts import EVALUATION_SYSTEM_PROMPT
 
 logger = logging.getLogger("ai_interviewer.evaluator")
@@ -93,12 +95,24 @@ class ScoreBreakdown(BaseModel):
 
         return normalized
 
-def to_scale_10(score_5: Optional[float]) -> Optional[float]:
-    """Converts a 1.0-5.0 score to the unified 0.0-10.0 scale via (x - 1)/4 * 10."""
-    if score_5 is None:
+def to_scale_10(score: Optional[float], is_likert: bool = True) -> Optional[float]:
+    """
+    Unified score normalization function.
+    - If is_likert is True: converts Likert 1.0-5.0 to unified 0.0-10.0 scale via ((x - 1.0) / 4.0) * 10.0.
+      Exact mappings: 1.0 -> 0.0, 2.0 -> 2.5, 3.0 -> 5.0, 4.0 -> 7.5, 5.0 -> 10.0.
+    - If is_likert is False: passes through values already on the 0.0-10.0 scale without re-scaling.
+    - Exceptions or invalid values return None (exceptions cannot produce a score).
+    """
+    if score is None:
         return None
     try:
-        val = (float(score_5) - 1.0) / 4.0 * 10.0
+        fval = float(score)
+        if math.isnan(fval) or math.isinf(fval):
+            return None
+        if is_likert:
+            val = (fval - 1.0) / 4.0 * 10.0
+        else:
+            val = fval
         return round(max(0.0, min(10.0, val)), 1)
     except (ValueError, TypeError):
         return None
@@ -424,7 +438,7 @@ def _finalize_evaluation_report(
     candidate_answer_turns = [
         t for t in turns_summary
         if bool(str(t.get("answer", "")).strip())
-        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error")
+        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error", "scoring_unavailable", "answer recorded - scoring unavailable")
     ]
     ans_count = len(candidate_answer_turns)
     prior_unscored = getattr(report, "unscored_turns_count", 0) or 0
@@ -476,11 +490,12 @@ def _finalize_evaluation_report(
             t["score_10"] = 0.0
             t["dimensions"] = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
             t["evidence_quote"] = "[Not answered]"
-        elif status_norm in ("failed", "error"):
-            t["status"] = "failed"
+        elif status_norm in ("failed", "error", "scoring_unavailable", "unscored", "answer recorded - scoring unavailable"):
+            t["status"] = "Answer recorded - scoring unavailable"
             t["score"] = 0.0
             t["score_10"] = 0.0
             t["dimensions"] = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+            t["evidence_quote"] = "Answer recorded - scoring unavailable"
         else:
             t["status"] = "Scored"
             dims = t.get("dimensions")
@@ -488,24 +503,17 @@ def _finalize_evaluation_report(
                 sc = t.get("score") or fallback_turn_score
                 try:
                     sc = float(sc)
-                    if sc <= 5.0 and sc > 0.0:
-                        sc = ((sc - 1.0) / 4.0) * 10.0
                     sc = round(max(0.0, min(10.0, sc)), 1)
                 except (ValueError, TypeError):
                     sc = fallback_turn_score
                 dims = {"relevance": sc, "depth_and_evidence": sc, "structure_and_clarity": sc, "professionalism": sc}
             
-            # Normalize each dimension to 0-10
+            # Normalize each dimension to 0-10 without double scaling
             normalized_dims = {}
             for dim_k in ["relevance", "depth_and_evidence", "structure_and_clarity", "professionalism"]:
                 v = dims.get(dim_k)
-                try:
-                    fv = float(v)
-                    if fv <= 5.0 and fv > 0.0:
-                        fv = ((fv - 1.0) / 4.0) * 10.0
-                    normalized_dims[dim_k] = round(max(0.0, min(10.0, fv)), 1)
-                except (ValueError, TypeError):
-                    normalized_dims[dim_k] = fallback_turn_score
+                norm_v = to_scale_10(v, is_likert=False)
+                normalized_dims[dim_k] = norm_v if norm_v is not None else 0.0
 
             t["dimensions"] = normalized_dims
             # Rule: Question score = mean of its 4 dimension values on 0-10 scale
@@ -530,10 +538,19 @@ def _finalize_evaluation_report(
 
     sum_scores = sum(float(t.get("score_10", 0.0)) for t in turns_summary)
     
-    if preserve_given_overall and report.scores.overall is not None and report.scores.overall > 0:
+    # Prompt 8E/H: Provider failures must NOT be counted as 0 in headline.
+    # Compute headline over scorable + unanswered labeled 'Provisional'.
+    provider_failure_turns = [
+        t for t in turns_summary
+        if str(t.get("status", "")).lower() in ("scoring_unavailable", "answer recorded - scoring unavailable")
+    ]
+    headline_n = max(1, total_n - len(provider_failure_turns))
+    is_provisional = len(provider_failure_turns) > 0
+
+    if preserve_given_overall and report.scores.overall is not None and report.scores.overall > 0 and not is_provisional:
         overall = float(report.scores.overall)
     else:
-        overall = round((sum_scores / (total_n * 10.0)) * 100.0, 1)
+        overall = round((sum_scores / (headline_n * 10.0)) * 100.0, 1)
     report.scores.overall = overall
 
     scored_turns = [t for t in turns_summary if str(t.get("status", "")).lower() == "scored"]
@@ -543,7 +560,7 @@ def _finalize_evaluation_report(
     candidate_answer_turns = [
         t for t in turns_summary
         if bool(str(t.get("answer", "")).strip())
-        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error")
+        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error", "scoring_unavailable", "answer recorded - scoring unavailable")
     ]
     ans_count = len(candidate_answer_turns)
 
@@ -575,10 +592,22 @@ def _finalize_evaluation_report(
     any_fallback = any(t.get("had_fallback", False) for t in turns_summary)
     if any_fallback and "scored partly with a fallback model" not in report.coverage_summary:
         report.coverage_summary += " — scored partly with a fallback model"
+    if unscored_count > 0:
+        report.is_partial = True
+
+    if is_provisional:
+        status_label = "Provisional"
+    elif unscored_count > 0:
+        status_label = "Partial"
+    else:
+        status_label = ""
+    label_suffix = f" ({status_label})" if status_label else ""
+
     report.calculation_explanation = (
         f"Question score = mean(4 dimensions). "
         f"Top dimension cards = mean of that dimension across all {total_n} questions (unanswered = 0.0). "
-        f"Overall / 100 = ({sum_scores:.1f}) / ({total_n} * 10) * 100 = {overall:.1f} / 100"
+        f"Overall / 100{label_suffix} = ({sum_scores:.1f}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100"
+        + (f" ({len(provider_failure_turns)} answer recorded - scoring unavailable)" if provider_failure_turns else "")
     )
 
     top_dims_10["overall"] = overall
@@ -592,25 +621,55 @@ def _finalize_evaluation_report(
     return report
 
 class InterviewEvaluator:
-    def __init__(self, settings: Optional[Settings] = None):
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        groq_pool: Optional[KeyPool] = None,
+        gemini_pool: Optional[KeyPool] = None
+    ):
         self.settings = settings or load_settings()
-        self._groq_client = None
-        self._gemini_client = None
+        self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
+        self.gemini_pool = gemini_pool or get_key_pool("gemini", self.settings)
+        self._groq_clients: Dict[str, Any] = {}
+        self._gemini_clients: Dict[str, Any] = {}
+
+    def _get_groq_client(self, slot: str, api_key: str):
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        if slot not in self._groq_clients:
+            from groq import Groq
+            self._groq_clients[slot] = Groq(api_key=api_key, timeout=10.0, max_retries=0)
+        return self._groq_clients[slot]
 
     @property
     def groq_client(self):
-        if self._groq_client is None:
-            from groq import Groq
-            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=10.0, max_retries=0)
-        return self._groq_client
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        slot, key = self.groq_pool.next_available_key()
+        if slot and key:
+            return self._get_groq_client(slot, key)
+        from groq import Groq
+        return Groq(api_key=self.settings.groq_api_key, timeout=10.0, max_retries=0)
+
+    def _get_gemini_client(self, slot: str, api_key: str):
+        if getattr(self, "_gemini_client", None) is not None:
+            return self._gemini_client
+        if slot not in self._gemini_clients:
+            from google import genai
+            self._gemini_clients[slot] = genai.Client(api_key=api_key)
+        return self._gemini_clients[slot]
 
     @property
     def gemini_client(self):
-        if self._gemini_client is None:
-            if self.settings.gemini_api_key:
-                from google import genai
-                self._gemini_client = genai.Client(api_key=self.settings.gemini_api_key)
-        return self._gemini_client
+        if getattr(self, "_gemini_client", None) is not None:
+            return self._gemini_client
+        slot, key = self.gemini_pool.next_available_key()
+        if slot and key:
+            return self._get_gemini_client(slot, key)
+        if self.settings.gemini_api_key:
+            from google import genai
+            return genai.Client(api_key=self.settings.gemini_api_key)
+        return None
 
     def _ensure_non_empty_feedback(self, report: EvaluationReport):
         if report.scored_turns_count > 0:
@@ -1059,25 +1118,55 @@ class PerAnswerEvaluation(BaseModel):
 
 class PerAnswerEvaluator:
     """Lightweight evaluator used after every answer (< 1.5s)."""
-    def __init__(self, settings: Optional[Settings] = None):
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        groq_pool: Optional[KeyPool] = None,
+        gemini_pool: Optional[KeyPool] = None
+    ):
         self.settings = settings or load_settings()
-        self._groq_client = None
-        self._gemini_client = None
+        self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
+        self.gemini_pool = gemini_pool or get_key_pool("gemini", self.settings)
+        self._groq_clients: Dict[str, Any] = {}
+        self._gemini_clients: Dict[str, Any] = {}
+
+    def _get_groq_client(self, slot: str, api_key: str):
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        if slot not in self._groq_clients:
+            from groq import Groq
+            self._groq_clients[slot] = Groq(api_key=api_key, timeout=12.0, max_retries=0)
+        return self._groq_clients[slot]
 
     @property
     def groq_client(self):
-        if self._groq_client is None:
-            from groq import Groq
-            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=12.0)
-        return self._groq_client
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        slot, key = self.groq_pool.next_available_key()
+        if slot and key:
+            return self._get_groq_client(slot, key)
+        from groq import Groq
+        return Groq(api_key=self.settings.groq_api_key, timeout=12.0, max_retries=0)
+
+    def _get_gemini_client(self, slot: str, api_key: str):
+        if getattr(self, "_gemini_client", None) is not None:
+            return self._gemini_client
+        if slot not in self._gemini_clients:
+            from google import genai
+            self._gemini_clients[slot] = genai.Client(api_key=api_key)
+        return self._gemini_clients[slot]
 
     @property
     def gemini_client(self):
-        if self._gemini_client is None:
-            if self.settings.gemini_api_key:
-                from google import genai
-                self._gemini_client = genai.Client(api_key=self.settings.gemini_api_key)
-        return self._gemini_client
+        if getattr(self, "_gemini_client", None) is not None:
+            return self._gemini_client
+        slot, key = self.gemini_pool.next_available_key()
+        if slot and key:
+            return self._get_gemini_client(slot, key)
+        if self.settings.gemini_api_key:
+            from google import genai
+            return genai.Client(api_key=self.settings.gemini_api_key)
+        return None
 
     def evaluate_answer(
         self,
@@ -1173,9 +1262,41 @@ class PerAnswerEvaluator:
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_msg}
             ]
+            attempted_groq_slots = set()
+            has_mock_client = getattr(self, "_groq_client", None) is not None
             for attempt in range(6):
+                if has_mock_client:
+                    slot, api_key = "groq#1", "mock_key"
+                else:
+                    slot, api_key = self.groq_pool.next_available_key()
+                    if not slot:
+                        if allow_fallback and self.gemini_pool.next_available_key()[0]:
+                            logger.warning("All Groq keys cooling down. Falling back to Gemini...")
+                            try:
+                                gem_slot, gem_key = self.gemini_pool.next_available_key()
+                                client_gem = self._get_gemini_client(gem_slot, gem_key)
+                                combined_prompt = f"{sys_prompt}\n\n{user_msg}"
+                                resp = client_gem.models.generate_content(
+                                    model="gemini-3.5-flash-lite",
+                                    contents=combined_prompt,
+                                    config={"response_mime_type": "application/json", "temperature": 0.0}
+                                )
+                                raw = resp.text or "{}"
+                                clean_raw = re.sub(r"^```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
+                                clean_raw = re.sub(r"\s*```$", "", clean_raw)
+                                m = re.search(r"(\{.*\})", clean_raw, re.DOTALL)
+                                data = json.loads(m.group(1)) if m else json.loads(clean_raw)
+                                had_fallback = True
+                                actual_model_used = "gemini-3.5-flash-lite"
+                                break
+                            except Exception as gem_e:
+                                logger.warning("Gemini fallback also failed: %s", gem_e)
+                        break
+
+                attempted_groq_slots.add(slot)
+                client = self._get_groq_client(slot, api_key)
                 try:
-                    resp = self.groq_client.chat.completions.create(
+                    resp = client.chat.completions.create(
                         model=eval_model,
                         messages=messages,
                         temperature=0.0,
@@ -1197,12 +1318,24 @@ class PerAnswerEvaluator:
                     err_str = str(e)
                     if "429" in err_str:
                         had_429 = True
-                        # Fallback to Gemini if Groq rate limit hit AND fallback allowed
-                        if allow_fallback and self.gemini_client is not None:
-                            logger.warning("Groq rate limit reached on %s. Falling back to Gemini...", eval_model)
+                        from backend.llm.client import parse_retry_after
+                        wait_time = parse_retry_after(err_str)
+                        self.groq_pool.mark_rate_limited(slot, retry_after_s=wait_time, error_message=err_str)
+
+                        # Check if another Groq key is available in the pool for the same model
+                        next_slot, _ = self.groq_pool.next_available_key()
+                        if next_slot and next_slot not in attempted_groq_slots:
+                            logger.info("Groq evaluator 429 on %s. Rotating to %s for model %s", slot, next_slot, eval_model)
+                            continue
+
+                        # Fallback to Gemini if all Groq keys hit rate limit AND fallback allowed
+                        if allow_fallback and self.gemini_pool.next_available_key()[0]:
+                            logger.warning("Groq rate limit reached on all keys for %s. Falling back to Gemini...", eval_model)
                             try:
+                                gem_slot, gem_key = self.gemini_pool.next_available_key()
+                                client_gem = self._get_gemini_client(gem_slot, gem_key)
                                 combined_prompt = f"{sys_prompt}\n\n{user_msg}"
-                                resp = self.gemini_client.models.generate_content(
+                                resp = client_gem.models.generate_content(
                                     model="gemini-3.5-flash-lite",
                                     contents=combined_prompt,
                                     config={"response_mime_type": "application/json", "temperature": 0.0}
@@ -1219,22 +1352,20 @@ class PerAnswerEvaluator:
                                 logger.warning("Gemini fallback also failed: %s", gem_e)
 
                         if allow_long_backoff:
-                            m_wait = re.search(r"(?:try again|retry) in (?:(\d+)m)?([\d\.]+)s", err_str)
-                            if m_wait:
-                                m_min = float(m_wait.group(1)) if m_wait.group(1) else 0.0
-                                m_sec = float(m_wait.group(2)) if m_wait.group(2) else 0.0
-                                wait_time = (m_min * 60.0) + m_sec + 2.0
-                            else:
-                                wait_time = 15.0 * (attempt + 1)
                             logger.warning("Per-answer call hit 429 rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
                             time.sleep(wait_time)
                         else:
-                            # Live interview path: never sleep more than 2 seconds
-                            logger.warning("Per-answer call 429 in live path; sleeping <= %.1fs before next attempt/fallback.", max_backoff_s)
-                            time.sleep(min(1.0, max_backoff_s))
+                            if wait_time <= max_backoff_s:
+                                time.sleep(wait_time)
+                                continue
+                            else:
+                                break
                     else:
                         logger.warning("Per-answer call attempt %d failed: %s", attempt + 1, e)
                         time.sleep(1.0)
+
+        if not data:
+            raise RuntimeError(f"All evaluation attempts failed for {eval_model}. Last error: {err_str if 'err_str' in locals() else 'Unknown'}")
 
         latency = round(time.perf_counter() - t0, 3)
         sb = ScoreBreakdown(**(data.get("scores") or {}))

@@ -91,7 +91,7 @@ def test_simulated_429_long_retry_does_not_delay_live_call_more_than_two_seconds
     parsed_s = parse_retry_after("Rate limit reached: Please try again in 1m30s.")
     assert parsed_s == 90.0
 
-    client = MultiProviderLLMClient(settings=mock_settings, allow_long_backoff=False, max_backoff_s=2.0)
+    client = MultiProviderLLMClient(settings=mock_settings, allow_long_backoff=False, max_backoff_s=1.0)
     messages = [{"role": "user", "content": "What is Python?"}]
 
     # Groq primary raises 429 with 1m30s retry demand
@@ -105,8 +105,8 @@ def test_simulated_429_long_retry_does_not_delay_live_call_more_than_two_seconds
         response = client.generate(messages)
         t_elapsed = time.perf_counter() - t0
 
-        # Must fall back immediately without waiting 90 seconds (elapsed < 2.0 seconds)
-        assert t_elapsed < 2.0, f"Live call delayed by {t_elapsed:.2f}s (> 2.0s)!"
+        # Must fall back immediately without waiting 90 seconds (elapsed < 1.0 second)
+        assert t_elapsed < 1.0, f"Live call delayed by {t_elapsed:.2f}s (> 1.0s)!"
         assert response.content == "Response from fallback secondary Groq model"
         assert response.provider == "Groq (Fallback)"
 

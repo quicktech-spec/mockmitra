@@ -414,3 +414,104 @@ def test_answer_exists_but_scoring_failed_not_counted_as_scored():
     assert "Score based on 2 of 3 candidate answers (1 unscored)" in final_report.coverage_summary
     assert "Average on answered questions only: 7.5/10 (3 of 4 answered)" in final_report.coverage_summary
 
+
+def test_item_h_provisional_report_text_4_planned_3_answered_2_scored_1_unscorable():
+    """
+    Prompt 8E Item H:
+    Real rendered report text for:
+    - 4 planned questions
+    - 3 answered by candidate
+    - 2 scored (Q1=8.0, Q2=7.0 -> sum=15.0)
+    - 1 answered-but-unscorable due to provider failure (Q3 status='Answer recorded - scoring unavailable')
+    - 1 unanswered (Q4 status='Not answered', score=0.0)
+
+    Requirements:
+    1. Provider failures NOT counted as 0 in headline.
+    2. Headline computed over scorable + unanswered (Q1, Q2, Q4 -> 3 questions total).
+       Formula: 15.0 / (3 * 10) * 100 = 50.0 / 100 (NOT 15 / 40 = 37.5).
+    3. Headline is labeled 'Provisional'.
+    4. Row Q3 status is 'Answer recorded - scoring unavailable' with score '-'.
+    5. Rendered markdown reflects this completely.
+    """
+    from backend.interview.evaluator import _finalize_evaluation_report
+    from backend.interview.reporter import format_session_markdown
+
+    turns_summary = [
+        {
+            "question_number": 1,
+            "question_text": "How do you triage critical customer bugs?",
+            "answer": "I categorize tickets by severity P0-P3 and notify on-call engineering.",
+            "status": "Scored",
+            "score_10": 8.0,
+            "dimensions": {"relevance": 8.0, "depth_and_evidence": 8.0, "structure_and_clarity": 8.0, "professionalism": 8.0}
+        },
+        {
+            "question_number": 2,
+            "question_text": "How do you communicate during an outage?",
+            "answer": "I post hourly updates to the public status dashboard.",
+            "status": "Scored",
+            "score_10": 7.0,
+            "dimensions": {"relevance": 7.0, "depth_and_evidence": 7.0, "structure_and_clarity": 7.0, "professionalism": 7.0}
+        },
+        {
+            "question_number": 3,
+            "question_text": "Describe a difficult conflict with engineering.",
+            "answer": "I worked with the team lead to agree on bug priority.",
+            "status": "Answer recorded - scoring unavailable",
+            "score_10": 0.0,
+            "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+        },
+        {
+            "question_number": 4,
+            "question_text": "What steps do you take when SLA is breached?",
+            "answer": "",
+            "status": "Not answered",
+            "score_10": 0.0,
+            "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+        }
+    ]
+
+    base_report = EvaluationReport(
+        scores=ScoreBreakdown(relevance=3.0, depth_and_evidence=3.0, structure_and_clarity=3.0, professionalism=3.0, overall=50.0),
+        strengths=["Clear escalation workflow"],
+        improvements=["Add concrete SLA recovery metrics"],
+        weakest_question="What steps do you take when SLA is breached?"
+    )
+
+    final_report = _finalize_evaluation_report(
+        base_report,
+        turns_summary,
+        role="Customer Support",
+        scored_turns_count=2
+    )
+
+    # 1. Headline overall must be 50.0 (15.0 / 30 * 100), NOT 37.5 (15.0 / 40 * 100)
+    assert final_report.scores.overall == 50.0, f"Expected 50.0 provisional score, got {final_report.scores.overall}"
+
+    # 2. Status label and explanation
+    assert "Overall / 100 (Provisional) = (15.0) / (3 * 10) * 100 = 50.0 / 100" in final_report.calculation_explanation
+    assert "(1 answer recorded - scoring unavailable)" in final_report.calculation_explanation
+
+    # 3. Format complete markdown and verify rendered report text
+    md_text = format_session_markdown(
+        session_id="test_session_item_h",
+        role="Customer Support",
+        level="1-3 years",
+        language="en",
+        report=final_report,
+        turns_summary=turns_summary
+    )
+
+    print("\n--- REAL RENDERED REPORT TEXT (ITEM H) ---\n")
+    print(md_text)
+
+    # Assertions on rendered markdown report
+    assert "**Status:** PROVISIONAL" in md_text
+    assert "**50.0/100.0**" in md_text
+    assert "**Provisional**" in md_text
+    assert "| Q1 | How do you triage critical customer bugs? | Scored | 8.0/10 |" in md_text
+    assert "| Q2 | How do you communicate during an outage? | Scored | 7.0/10 |" in md_text
+    assert "| Q3 | Describe a difficult conflict with engineering. | Answer recorded - scoring unavailable | - |" in md_text
+    assert "| Q4 | What steps do you take when SLA is breached? | Not answered | 0.0/10 |" in md_text
+
+

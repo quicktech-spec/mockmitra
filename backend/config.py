@@ -1,12 +1,16 @@
 import os
 import yaml
-from typing import Optional, Dict
+from typing import Optional, Dict, Any
 from pydantic import BaseModel, Field
 from dotenv import dotenv_values, load_dotenv
 
 class Settings(BaseModel):
     groq_api_key: str = Field(..., description="Groq Cloud API Key")
+    groq_api_key_2: str = Field(default="", description="Secondary Groq API Key")
+    groq_api_key_3: str = Field(default="", description="Tertiary Groq API Key")
     gemini_api_key: str = Field(default="", description="Google Gemini API Key")
+    gemini_api_key_2: str = Field(default="", description="Secondary Gemini API Key")
+    gemini_api_key_3: str = Field(default="", description="Tertiary Gemini API Key")
     live_chat_model: str = Field(default="qwen/qwen3.8-27b", description="Primary conversational chat model")
     fallback_chat_model: str = Field(default="openai/gpt-oss-20b", description="Secondary Groq chat fallback")
     gemini_fallback_model: str = Field(default="gemini-3.8-flash", description="Gemini fallback chat model")
@@ -23,7 +27,7 @@ class Settings(BaseModel):
     gemini_timeout_s: float = Field(default=10.0, description="Gemini call timeout in seconds")
     t_low: float = Field(default=50.0, description="Decision engine low threshold")
     t_high: float = Field(default=72.0, description="Decision engine high threshold")
-    evaluator_thresholds: Dict[str, Dict[str, float]] = Field(
+    evaluator_thresholds: Dict[str, Dict[str, Any]] = Field(
         default_factory=dict,
         description="Per-model calibrated decision thresholds"
     )
@@ -89,7 +93,11 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
     if env_path:
         env_dict = dotenv_values(env_path)
         groq_key = (env_dict.get("GROQ_API_KEY") or "").strip()
+        groq_key_2 = (env_dict.get("GROQ_API_KEY_2") or "").strip()
+        groq_key_3 = (env_dict.get("GROQ_API_KEY_3") or "").strip()
         gemini_key = (env_dict.get("GEMINI_API_KEY") or "").strip()
+        gemini_key_2 = (env_dict.get("GEMINI_API_KEY_2") or "").strip()
+        gemini_key_3 = (env_dict.get("GEMINI_API_KEY_3") or "").strip()
         live_chat = (env_dict.get("LIVE_CHAT_MODEL") or models_cfg.get("live_chat_model") or "qwen/qwen3.8-27b").strip()
         fallback_chat = (env_dict.get("FALLBACK_CHAT_MODEL") or models_cfg.get("fallback_chat_model") or "openai/gpt-oss-20b").strip()
         gemini_fallback = (env_dict.get("GEMINI_FALLBACK_MODEL") or models_cfg.get("gemini_fallback_model") or "gemini-3.8-flash").strip()
@@ -108,7 +116,11 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         default_env = os.path.join(base_dir, ".env")
         load_dotenv(default_env, override=False)
         groq_key = os.getenv("GROQ_API_KEY", "").strip()
+        groq_key_2 = os.getenv("GROQ_API_KEY_2", "").strip()
+        groq_key_3 = os.getenv("GROQ_API_KEY_3", "").strip()
         gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        gemini_key_2 = os.getenv("GEMINI_API_KEY_2", "").strip()
+        gemini_key_3 = os.getenv("GEMINI_API_KEY_3", "").strip()
         live_chat = os.getenv("LIVE_CHAT_MODEL", models_cfg.get("live_chat_model") or "qwen/qwen3.8-27b").strip()
         fallback_chat = os.getenv("FALLBACK_CHAT_MODEL", models_cfg.get("fallback_chat_model") or "openai/gpt-oss-20b").strip()
         gemini_fallback = os.getenv("GEMINI_FALLBACK_MODEL", models_cfg.get("gemini_fallback_model") or "gemini-3.8-flash").strip()
@@ -132,7 +144,11 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
 
     return Settings(
         groq_api_key=groq_key,
+        groq_api_key_2=groq_key_2,
+        groq_api_key_3=groq_key_3,
         gemini_api_key=gemini_key,
+        gemini_api_key_2=gemini_key_2,
+        gemini_api_key_3=gemini_key_3,
         live_chat_model=live_chat,
         fallback_chat_model=fallback_chat,
         gemini_fallback_model=gemini_fallback,

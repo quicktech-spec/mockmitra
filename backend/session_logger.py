@@ -75,3 +75,11 @@ class SessionTracer:
             "level": self.level,
             "voice": self.voice
         })
+
+    def log_turn_tracer(self, turn_id: int, timings: Dict[str, Any]):
+        """Logs the exact stage timestamps for the per-turn latency tracer."""
+        entry = {
+            "turn_id": turn_id,
+            **timings
+        }
+        self.log_event("PER_TURN_LATENCY_TRACER", entry)

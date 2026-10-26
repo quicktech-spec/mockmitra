@@ -812,5 +812,28 @@ Per explicit user instruction in Prompt 8 Task 3, the multi-follow-up interview 
   - Found at line 129 of `C:\Users\shubh\.gemini\antigravity\brain\ef41d1eb-ed9a-4154-b576-a8663bb48fea\.system_generated\tasks\task-8485.log`:
     `======================= 120 passed in 184.28s (0:03:04) =======================`
 
+---
+
+## 15. Prompt 11: API Key Pool with Rotation on 429
+
+### 15.1 Architecture & Failover Mechanics
+- **Multi-Key Pool (`backend/llm/key_pool.py`)**:
+  - Supports up to 3 keys per provider (`GROQ_API_KEY`, `GROQ_API_KEY_2`, `GROQ_API_KEY_3` and `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`).
+  - Thread-safe round-robin allocation via `next_available_key()`.
+  - On 429 rate limit, the current key slot is marked rate-limited and the caller immediately rotates to the next available key for the **same model**.
+  - Pinned model policy remains intact: rotating keys for the same model is **not** a fallback and does not toggle fallback flags or alter scoring thresholds.
+- **Same-Organization Limits**:
+  - Groq enforces token-per-day (TPD) quotas at the organization level (e.g. 200,000 TPD).
+  - When error responses contain matching organization identifiers, `KeyPool` hashes the organization ID (`sha256[:8]`) and flags shared organization status.
+  - Emits warning: `keys groq#1 and groq#2 share one organization limit; rotation will not add daily capacity`.
+  - Rotating between keys of the same organization resolves transient per-minute concurrency bursts, but does **not** increase daily token capacity.
+- **Threshold Status Update**:
+  - Pinned model thresholds for `qwen/qwen3.8-27b` (`22.0 / 67.5`) are marked **provisional** in `config.yaml` and reports pending unconstrained non-zero-variance re-runs.
+  - Fallback model thresholds for `gemini-3.5-flash-lite` (`29.4 / 65.2`) remain calibrated.
+- **Security & Privacy**:
+  - Absolutely zero raw key material is exposed via logs, database entries, reports, or `/health` endpoints.
+  - `/health` exposes only counts (`keys_loaded`, `keys_cooling`) and boolean/slot tags (`has_shared_org`, `shared_slots`).
+
+
 
 

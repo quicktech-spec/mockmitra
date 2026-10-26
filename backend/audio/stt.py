@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 import soundfile as sf
 from backend.config import Settings, load_settings
+from backend.llm.key_pool import KeyPool, get_key_pool
 
 logger = logging.getLogger("ai_interviewer.stt")
 
@@ -42,16 +43,28 @@ class STTResult:
     script: str = "latin"         # "latin" or "devanagari"
 
 class GroqSTTAdapter:
-    def __init__(self, settings: Optional[Settings] = None):
+    def __init__(self, settings: Optional[Settings] = None, groq_pool: Optional[KeyPool] = None):
         self.settings = settings or load_settings()
-        self._groq_client = None
+        self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
+        self._groq_clients: Dict[str, Any] = {}
+
+    def _get_groq_client(self, slot: str, api_key: str):
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        if slot not in self._groq_clients:
+            from groq import Groq
+            self._groq_clients[slot] = Groq(api_key=api_key, timeout=12.0)
+        return self._groq_clients[slot]
 
     @property
     def groq_client(self):
-        if self._groq_client is None:
-            from groq import Groq
-            self._groq_client = Groq(api_key=self.settings.groq_api_key, timeout=12.0)
-        return self._groq_client
+        if getattr(self, "_groq_client", None) is not None:
+            return self._groq_client
+        slot, key = self.groq_pool.next_available_key()
+        if slot and key:
+            return self._get_groq_client(slot, key)
+        from groq import Groq
+        return Groq(api_key=self.settings.groq_api_key, timeout=12.0)
 
     @staticmethod
     def inspect_audio(audio_path_or_array: Union[str, np.ndarray], samplerate: int = 16000) -> Tuple[np.ndarray, float, float]:
@@ -210,15 +223,31 @@ class GroqSTTAdapter:
         if prompt_text:
             kwargs["prompt"] = prompt_text
 
-        # API Call with Exponential Backoff Retry (Up to 3 attempts)
+        # API Call with Exponential Backoff Retry & Key Pool Rotation (Up to 3 attempts)
         last_error = None
         retries_count = 0
+        rotations_count = 0
         api_time = 0.0
+        attempted_slots = set()
+        has_mock_client = getattr(self, "_groq_client", None) is not None
 
         for attempt in range(3):
+            if has_mock_client:
+                slot, api_key = "groq#1", "mock_key"
+            else:
+                slot, api_key = self.groq_pool.next_available_key()
+                if not slot:
+                    logger.warning("Groq STT: All keys currently cooling down.")
+                    break
+
+            if attempt > 0 and slot not in attempted_slots:
+                rotations_count += 1
+            attempted_slots.add(slot)
+
+            client = self._get_groq_client(slot, api_key)
             t0_api = time.perf_counter()
             try:
-                resp = self.groq_client.audio.transcriptions.create(**kwargs)
+                resp = client.audio.transcriptions.create(**kwargs)
                 api_time = time.perf_counter() - t0_api
                 total_elapsed_ms = (encode_time + api_time) * 1000
 
@@ -237,7 +266,9 @@ class GroqSTTAdapter:
                         input_tokens=duration_s,
                         output_tokens=0,
                         latency_ms=total_elapsed_ms,
-                        status="success"
+                        status="success",
+                        key_slot=slot,
+                        rotation_count=rotations_count
                     )
                 except Exception:
                     pass
@@ -258,9 +289,18 @@ class GroqSTTAdapter:
                 api_time = time.perf_counter() - t0_api
                 last_error = e
                 retries_count += 1
-                logger.warning("Groq STT attempt %d failed: %s", attempt + 1, e)
-                if attempt < 2:
-                    time.sleep(1.5 * (attempt + 1))
+                logger.warning("Groq STT attempt %d failed on slot %s: %s", attempt + 1, slot, e)
+                is_429 = "429" in str(e) or "rate_limit" in str(e).lower()
+                if is_429:
+                    from backend.llm.client import parse_retry_after
+                    wait_time = parse_retry_after(str(e))
+                    self.groq_pool.mark_rate_limited(slot, retry_after_s=wait_time, error_message=str(e))
+                    next_slot, _ = self.groq_pool.next_available_key()
+                    if next_slot and next_slot not in attempted_slots:
+                        logger.info("Groq STT 429 on %s. Rotating to slot %s", slot, next_slot)
+                        continue
+                if attempt < 2 and not is_429:
+                    time.sleep(1.0 * (attempt + 1))
 
         # If all 3 attempts failed
         total_elapsed_ms = (encode_time + api_time) * 1000

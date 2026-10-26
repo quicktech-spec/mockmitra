@@ -70,23 +70,29 @@ class InterviewEngine:
             if not self.main_questions:
                 self.main_questions = [q.text for q in self.plan.questions[1:]]
             self.closing_text = self.plan.questions[-1].text
-        elif total_main_questions is not None:
-            # Explicit question count: load from local YAML bank for test suite compatibility
-            self._load_question_bank(total_main_questions)
         else:
-            # Generate plan dynamically using LLM planner
-            self.plan = self.planner.plan_interview(
-                role=self.role,
-                level=self.level,
-                language="Hinglish" if self.language == "hi" else "English",
-                length=self.length,
-                session_id=self.session_id
-            )
-            self.warm_up_text = self.plan.questions[0].text
-            self.main_questions = [q.text for q in self.plan.questions[1:-1]]
-            if not self.main_questions:
-                self.main_questions = [q.text for q in self.plan.questions[1:]]
-            self.closing_text = self.plan.questions[-1].text
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            role_snake = self.role.lower().replace(" ", "_").replace("-", "_")
+            yaml_path = os.path.join(base_dir, "data", "questions", f"{role_snake}.yaml")
+            if os.path.exists(yaml_path):
+                # Load instantaneously from verified YAML question bank
+                self._load_question_bank(total_main_questions or 6)
+            elif total_main_questions is not None:
+                self._load_question_bank(total_main_questions)
+            else:
+                # Generate plan dynamically using LLM planner
+                self.plan = self.planner.plan_interview(
+                    role=self.role,
+                    level=self.level,
+                    language="Hinglish" if self.language == "hi" else "English",
+                    length=self.length,
+                    session_id=self.session_id
+                )
+                self.warm_up_text = self.plan.questions[0].text
+                self.main_questions = [q.text for q in self.plan.questions[1:-1]]
+                if not self.main_questions:
+                    self.main_questions = [q.text for q in self.plan.questions[1:]]
+                self.closing_text = self.plan.questions[-1].text
 
         # State tracking
         self.state = "warm_up" # warm_up, main_question, follow_up, closing, completed
@@ -179,18 +185,18 @@ class InterviewEngine:
         except Exception as e:
             logger.warning("Composite evaluation error: %s", e)
             return {
-                "score": 5.0,
-                "score_10": 5.0,
+                "score": 0.0,
+                "score_10": 0.0,
                 "dimensions": {
-                    "relevance": 5.0,
-                    "depth_and_evidence": 5.0,
-                    "structure_and_clarity": 5.0,
-                    "professionalism": 5.0
+                    "relevance": 0.0,
+                    "depth_and_evidence": 0.0,
+                    "structure_and_clarity": 0.0,
+                    "professionalism": 0.0
                 },
-                "status": "scored",
+                "status": "Answer recorded - scoring unavailable",
                 "main_answer": main_a,
                 "cross_answer": cross_a,
-                "evidence_quote": main_a[:140],
+                "evidence_quote": "Answer recorded - scoring unavailable",
                 "ideal_points_covered": [],
                 "ideal_points_missed": []
             }
@@ -232,13 +238,63 @@ class InterviewEngine:
                 try:
                     res = fut.result(timeout=20.0) if hasattr(fut, "result") else fut
                 except Exception as e:
-                    logger.warning("Error awaiting composite future for Q%d: %s", idx, e)
-                    res = {
-                        "score": 5.0,
-                        "status": "scored",
-                        "evidence_quote": "Answer recorded",
-                        "dimensions": {"relevance": 5.0, "depth_and_evidence": 5.0, "structure_and_clarity": 5.0, "professionalism": 5.0}
-                    }
+                    logger.warning("Error awaiting composite future for Q%d: %s. Retrying once (pinned, then fallback)...", idx, e)
+                    try:
+                        main_ans = asked.get("main_answer") or (self.last_main_answer if q_idx == self.current_question_idx else "")
+                        if main_ans:
+                            # 1. Try pinned model
+                            try:
+                                res = self._eval_composite_exchange(
+                                    asked.get("raw_question") or q_text,
+                                    main_ans,
+                                    asked.get("cross_question", ""),
+                                    asked.get("cross_answer", "")
+                                )
+                                if res and res.get("status") != "scored":
+                                    res = None
+                            except Exception:
+                                res = None
+
+                            # 2. If pinned failed, try fallback model
+                            if res is None:
+                                try:
+                                    fb_eval = self.evaluator.evaluate_answer(
+                                        role=self.role,
+                                        level=self.level,
+                                        question=asked.get("raw_question") or q_text,
+                                        answer=main_ans,
+                                        override_model=getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite")
+                                    )
+                                    d_rel = to_scale_10(fb_eval.scores.relevance) if fb_eval.scores.relevance is not None else 5.0
+                                    d_dep = to_scale_10(fb_eval.scores.depth_and_evidence) if fb_eval.scores.depth_and_evidence is not None else 5.0
+                                    d_st = to_scale_10(fb_eval.scores.structure_and_clarity) if fb_eval.scores.structure_and_clarity is not None else 5.0
+                                    d_pr = to_scale_10(fb_eval.scores.professionalism) if fb_eval.scores.professionalism is not None else 5.0
+                                    mean_q = round((d_rel + d_dep + d_st + d_pr) / 4.0, 1)
+                                    res = {
+                                        "score": mean_q,
+                                        "score_10": mean_q,
+                                        "dimensions": {"relevance": d_rel, "depth_and_evidence": d_dep, "structure_and_clarity": d_st, "professionalism": d_pr},
+                                        "status": "scored",
+                                        "main_answer": main_ans,
+                                        "evidence_quote": main_ans[:140],
+                                        "ideal_points_covered": fb_eval.ideal_points_covered,
+                                        "ideal_points_missed": fb_eval.ideal_points_missed,
+                                        "model_used": fb_eval.model_used,
+                                        "had_fallback": True
+                                    }
+                                except Exception as fb_err:
+                                    logger.warning("Fallback eval also failed for Q%d: %s", idx, fb_err)
+                    except Exception as retry_e:
+                        logger.warning("Composite eval retry also failed for Q%d: %s", idx, retry_e)
+                    if res is None:
+                        res = {
+                            "score": 0.0,
+                            "score_10": 0.0,
+                            "status": "Answer recorded - scoring unavailable",
+                            "main_answer": asked.get("main_answer", self.last_main_answer or ""),
+                            "evidence_quote": "Answer recorded - scoring unavailable",
+                            "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+                        }
 
             if res is None:
                 recorded = next((ex for ex in self.question_exchanges if ex.get("idx") == q_idx or ex.get("question_id") == q_id), None)
@@ -307,6 +363,30 @@ class InterviewEngine:
                     "ideal_points_covered": res.get("ideal_points_covered", []),
                     "ideal_points_missed": res.get("ideal_points_missed", []),
                     "model_used": res.get("model_used", getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")),
+                    "had_fallback": bool(res.get("had_fallback", False)),
+                    "had_429_retry": bool(res.get("had_429_retry", False))
+                })
+            elif res is not None and str(res.get("status", "")).lower() in ("scoring_unavailable", "failed", "unscored", "answer recorded - scoring unavailable"):
+                summary.append({
+                    "turn_order": idx,
+                    "question_number": idx,
+                    "question_id": q_id,
+                    "question": q_text,
+                    "question_text": q_text,
+                    "answer": res.get("main_answer", asked.get("main_answer", "")),
+                    "evidence_quote": "Answer recorded - scoring unavailable",
+                    "score": 0.0,
+                    "score_10": 0.0,
+                    "dimensions": {
+                        "relevance": 0.0,
+                        "depth_and_evidence": 0.0,
+                        "structure_and_clarity": 0.0,
+                        "professionalism": 0.0
+                    },
+                    "status": "Answer recorded - scoring unavailable",
+                    "ideal_points_covered": [],
+                    "ideal_points_missed": [],
+                    "model_used": res.get("model_used", None),
                     "had_fallback": bool(res.get("had_fallback", False)),
                     "had_429_retry": bool(res.get("had_429_retry", False))
                 })
@@ -687,10 +767,13 @@ class InterviewEngine:
             self.last_main_question = self.last_interviewer_question
 
             # 1. Start background evaluation of MAIN answer (off critical path)
+            # Route background evaluation to Gemini (or per_answer_model) to avoid Groq 6,000 TPM rate limiting
             if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
+                eval_model = getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite") if self.settings.gemini_api_key else getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")
                 self._main_eval_future = self._executor.submit(
                     self.evaluator.evaluate_answer,
-                    self.role, self.level, self.last_main_question, candidate_input
+                    self.role, self.level, self.last_main_question, candidate_input,
+                    override_model=eval_model
                 )
             else:
                 self._main_eval_future = None
@@ -722,8 +805,8 @@ class InterviewEngine:
             # 1. Update NEXT main question difficulty using MAIN answer's background evaluation
             if self._main_eval_future is not None:
                 try:
-                    # If done or finishes within 50ms, use exact score; never stall critical path
-                    eval_res = self._main_eval_future.result(timeout=0.05 if not self._main_eval_future.done() else 0.0)
+                    # Await background evaluation (typically already done during candidate cross-answer)
+                    eval_res = self._main_eval_future.result(timeout=5.0 if not self._main_eval_future.done() else 0.0)
                     dim_scores = {
                         "relevance": eval_res.scores.relevance,
                         "depth_and_evidence": eval_res.scores.depth_and_evidence,

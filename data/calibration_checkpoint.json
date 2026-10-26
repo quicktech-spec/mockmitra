@@ -1,0 +1,35 @@
+{
+  "qwen/qwen3.8-27b": {
+    "anchor_scores": {
+      "Weak": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Average": [
+        44.0,
+        44.0,
+        44.0,
+        44.0,
+        44.0
+      ],
+      "Strong": [
+        91.0,
+        91.0,
+        91.0,
+        91.0,
+        91.0
+      ]
+    },
+    "completed_calls": 15,
+    "fallbacks_count": 0,
+    "rate_limit_429_count": 0,
+    "weak_mean": 0.0,
+    "avg_mean": 44.0,
+    "strong_mean": 91.0,
+    "t_low": 22.0,
+    "t_high": 67.5
+  }
+}

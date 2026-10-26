@@ -158,6 +158,16 @@ export class InterviewWsClient {
             this.pendingTurnMetrics.headlineTime = now;
             this.pendingTurnMetrics.headlineLatency = Number(((now - this.pendingTurnMetrics.tDone) / 1000.0).toFixed(3));
             this.pendingTurnMetrics.headlineText = sText;
+            try {
+              this.sendJson({
+                type: 'client_turn_metrics',
+                turn_id: payload.turn_id,
+                t_first_audio_scheduled: Number(now.toFixed(2)),
+                headline_latency: this.pendingTurnMetrics.headlineLatency
+              });
+            } catch (e) {
+              // ignore
+            }
           }
         }
       }
@@ -347,6 +357,7 @@ export class InterviewWsClient {
 
   sendEndAnswer(turnId = null, extra = {}) {
     const tDone = performance.now();
+    this.lastCompletedTurnMode = extra.mode || 'done_button';
     this.pendingTurnMetrics = {
       turnId,
       tDone,

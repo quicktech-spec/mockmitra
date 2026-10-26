@@ -129,3 +129,19 @@ def test_silence_skip_garbled_handling(engine):
     assert d_skip_1.action == "advance_topic"
     assert d_skip_1.current_difficulty == 2
     assert d_skip_1.should_followup is False
+
+def test_model_specific_thresholds():
+    """Requirement A.2: Engine selects calibrated thresholds based on the model that evaluated."""
+    settings = load_settings()
+    engine = DecisionEngine(settings=settings)
+    
+    # Model qwen/qwen3.8-27b
+    qwen_t_low, qwen_t_high = engine.get_thresholds_for_model("qwen/qwen3.8-27b")
+    assert qwen_t_low == 22.0
+    assert qwen_t_high == 67.5
+
+    # Model gemini-3.5-flash-lite
+    gem_t_low, gem_t_high = engine.get_thresholds_for_model("gemini-3.5-flash-lite")
+    assert gem_t_low == 29.4
+    assert gem_t_high == 65.2
+

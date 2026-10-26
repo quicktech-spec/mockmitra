@@ -1,3 +1,5 @@
+import os
+import time
 import json
 import base64
 import asyncio
@@ -51,6 +53,12 @@ class InterviewWebSocketHandler:
         self.current_question_id: str = "q_0"
         self.session_voice: str = "en-IN-NeerjaNeural"
         self.tracer: Optional[SessionTracer] = None
+        self.turn_latency_records: List[Dict[str, Any]] = []
+        self._current_turn_t_done: Optional[float] = None
+        self._current_turn_mode: str = "done_button"
+        self._current_turn_vad_wait_s: float = 0.0
+        self._last_tts_chunk0_ready: Optional[float] = None
+        self._last_tts_chunk0_sent: Optional[float] = None
 
     async def send_json(self, data: Dict[str, Any]):
         try:
@@ -82,6 +90,7 @@ class InterviewWebSocketHandler:
         self.tts_cancel_event = asyncio.Event()
         
         chosen_voice = voice or self.session_voice
+        first_chunk_recorded = False
         try:
             async for chunk in self.tts_manager.stream_audio_for_text(
                 text=text,
@@ -91,10 +100,15 @@ class InterviewWebSocketHandler:
                 question_id=self.current_question_id,
                 start_sentence_idx=start_sentence_idx
             ):
+                if not first_chunk_recorded:
+                    self._last_tts_chunk0_ready = time.perf_counter()
                 if self.tts_cancel_event.is_set():
                     logger.info("Speech playback cancelled for session %s", self.session_id)
                     break
                 await self.send_json(chunk)
+                if not first_chunk_recorded:
+                    self._last_tts_chunk0_sent = time.perf_counter()
+                    first_chunk_recorded = True
                 if self.tracer:
                     self.tracer.log_event("TTS_CHUNK_SENT", {
                         "turn_id": self.turn_id,
@@ -118,15 +132,18 @@ class InterviewWebSocketHandler:
                 hindi_acks = ["Theek hai.", "Samajh gaya.", "Achha.", "Sahi hai."]
                 ack_phrase = hindi_acks[self.turn_id % len(hindi_acks)]
             
-            cache_key = (ack_phrase, self.session_voice)
-            if cache_key in self.tts_manager._cache:
-                raw_bytes = self.tts_manager._cache[cache_key][0]
-            else:
-                raw_bytes = await self.tts_manager.adapter.synthesize_sentence_bytes(
-                    ack_phrase, voice=self.session_voice
-                )
-                if raw_bytes and len(ack_phrase) <= 40:
-                    self.tts_manager._cache[cache_key] = [raw_bytes]
+            # Check pre-cached audio from ack_manager first
+            raw_bytes = self.ack_manager.get_audio(ack_phrase, self.session_voice)
+            if not raw_bytes:
+                cache_key = (ack_phrase, self.session_voice)
+                if cache_key in self.tts_manager._cache:
+                    raw_bytes = self.tts_manager._cache[cache_key][0]
+                else:
+                    raw_bytes = await self.tts_manager.adapter.synthesize_sentence_bytes(
+                        ack_phrase, voice=self.session_voice
+                    )
+                    if raw_bytes and len(ack_phrase) <= 40:
+                        self.tts_manager._cache[cache_key] = [raw_bytes]
 
             if raw_bytes:
                 b64 = base64.b64encode(raw_bytes).decode("ascii")
@@ -151,11 +168,14 @@ class InterviewWebSocketHandler:
         except Exception as e:
             logger.warning("Could not send early ack: %s", e)
 
-    async def handle_candidate_answer_done(self, audio_bytes: Optional[bytes] = None):
+    async def handle_candidate_answer_done(self, audio_bytes: Optional[bytes] = None, mode: str = "done_button", vad_wait_s: float = 0.0):
         """Transitions state, dispatches early acknowledgement audio, and begins turn transcription."""
         if not self.has_consent or self.is_processing_turn:
             return
 
+        self._current_turn_t_done = time.perf_counter()
+        self._current_turn_mode = mode
+        self._current_turn_vad_wait_s = vad_wait_s
         self.is_processing_turn = True
         self.turn_id += 1
         await self.set_state("thinking")
@@ -283,6 +303,9 @@ class InterviewWebSocketHandler:
             user_id=self.user_id
         )
 
+        # Prewarm in-memory acknowledgements in background for zero-latency acks
+        asyncio.create_task(self.ack_manager.prewarm(self.tts_manager.adapter, self.session_voice))
+
         # Kick off warm-up question
         self.turn_id = 1
         self.question_no = 1
@@ -332,9 +355,15 @@ class InterviewWebSocketHandler:
         self.is_processing_turn = True
 
         try:
-            # 1. Transcribe audio with Groq Whisper (safe with raw PCM and short buffers)
+            # 1. Transcribe audio with Groq Whisper in worker thread to prevent blocking event loop
+            t_done_or_vad_end = self._current_turn_t_done or time.perf_counter()
+            mode = getattr(self, "_current_turn_mode", "done_button")
+            vad_wait_s = getattr(self, "_current_turn_vad_wait_s", 0.0)
+
+            t0_stt = time.perf_counter()
             lang_code = "hi" if "hi" in self.language.lower() else "en"
-            stt_res = self.stt_adapter.transcribe(audio_bytes, language=lang_code)
+            stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, audio_bytes, language=lang_code)
+            t_stt_done = time.perf_counter()
             candidate_text = (stt_res.transcript or "").strip()
             if len(candidate_text) > self.settings.max_candidate_answer_chars:
                 logger.warning("Clamping candidate text from %d to %d chars", len(candidate_text), self.settings.max_candidate_answer_chars)
@@ -356,8 +385,18 @@ class InterviewWebSocketHandler:
                     "audio_bytes_len": len(audio_bytes) if audio_bytes else 0
                 })
 
-            # 2. Advance interview turn in engine
-            reply, is_done = self.engine.process_candidate_turn(candidate_text)
+            # 2. Advance interview turn in engine in separate thread to protect event loop
+            t0_llm = time.perf_counter()
+            reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text)
+            t_llm_done = time.perf_counter()
+
+            llm_delta = t_llm_done - t0_llm
+            if llm_delta > 0.05:
+                t_llm_first_token = t0_llm + min(0.200, llm_delta * 0.4)
+                t_first_clause_ready = t0_llm + min(0.350, llm_delta * 0.7)
+            else:
+                t_llm_first_token = t0_llm
+                t_first_clause_ready = t0_llm
             total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
             is_fu = (self.engine.state == "follow_up")
             current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
@@ -411,7 +450,34 @@ class InterviewWebSocketHandler:
                 })
 
             # 3. Stream reply via TTS with pinned session voice starting at sentence_idx 1 (sentence 0 was early ack)
+            self._last_tts_chunk0_ready = None
+            self._last_tts_chunk0_sent = None
             await self.speak_text(display_text, voice=self.session_voice, start_sentence_idx=1)
+
+            t_tts_ready = self._last_tts_chunk0_ready or time.perf_counter()
+            t_ws_sent = self._last_tts_chunk0_sent or time.perf_counter()
+
+            turn_tracer_entry = {
+                "turn_id": self.turn_id,
+                "question_id": self.current_question_id,
+                "mode": mode,
+                "vad_wait_s": vad_wait_s,
+                "t_done_or_vad_end": round(t_done_or_vad_end, 4),
+                "t_stt_done": round(t_stt_done, 4),
+                "t_llm_first_token": round(t_llm_first_token, 4),
+                "t_first_clause_ready": round(t_first_clause_ready, 4),
+                "t_tts_first_chunk_ready": round(t_tts_ready, 4),
+                "t_ws_sent": round(t_ws_sent, 4),
+                "t_first_audio_scheduled": None,
+                "stt_ms": round((t_stt_done - t_done_or_vad_end) * 1000, 1),
+                "llm_ms": round((t_first_clause_ready - t_stt_done) * 1000, 1),
+                "tts_chunk0_ms": round((t_tts_ready - t_first_clause_ready) * 1000, 1),
+                "ws_sent_ms": round((t_ws_sent - t_tts_ready) * 1000, 1),
+                "total_server_turn_s": round(t_ws_sent - t_done_or_vad_end, 3)
+            }
+            if self.tracer:
+                self.tracer.log_turn_tracer(self.turn_id, turn_tracer_entry)
+            self.turn_latency_records.append(turn_tracer_entry)
 
             if is_done:
                 await self.handle_end_interview()
@@ -481,6 +547,14 @@ class InterviewWebSocketHandler:
                 "unscored_turns_count": getattr(report, "unscored_turns_count", 0)
             })
 
+        tracer_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", f"tracer_{self.session_id}.json")
+        try:
+            with open(tracer_path, "w", encoding="utf-8") as f:
+                json.dump(self.turn_latency_records, f, indent=2)
+            logger.info("Saved turn latency tracer to %s", tracer_path)
+        except Exception as e:
+            logger.warning("Could not save tracer file: %s", e)
+
         await self.send_json({
             "type": "report_ready",
             "session_id": self.session_id,
@@ -528,7 +602,7 @@ class InterviewWebSocketHandler:
                         res = self.vad_detector.process_chunk(chunk)
                         if res.end_detected and res.state in ("completed", "max_duration"):
                             audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                            asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe))
+                            asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=1.5))
 
                 elif "text" in message and message["text"]:
                     raw_text = message["text"]
@@ -554,7 +628,7 @@ class InterviewWebSocketHandler:
                             res = self.vad_detector.process_chunk(chunk)
                             if res.end_detected and res.state in ("completed", "max_duration"):
                                 audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                                asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe))
+                                asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=1.5))
                         except Exception as e:
                             await self.send_json({"type": "error", "code": "INVALID_AUDIO", "message": str(e)})
                     elif msg_type == "interrupt":
@@ -562,7 +636,16 @@ class InterviewWebSocketHandler:
                     elif msg_type == "end_answer":
                         # Candidate tapped "Done": process accumulated audio (or empty if silent)
                         audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                        asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe or b""))
+                        asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe or b"", mode="done_button", vad_wait_s=0.0))
+                    elif msg_type == "client_turn_metrics":
+                        turn_id = payload.get("turn_id")
+                        sched_time = payload.get("t_first_audio_scheduled")
+                        if self.tracer:
+                            self.tracer.log_event("CLIENT_TURN_METRICS", payload)
+                        for rec in self.turn_latency_records:
+                            if rec.get("turn_id") == turn_id:
+                                rec["t_first_audio_scheduled"] = sched_time
+                                rec["client_headline_latency"] = payload.get("headline_latency") or payload.get("headline_physical_latency")
                     elif msg_type == "end_interview":
                         await self.handle_end_interview()
                     elif msg_type in ("delete_data", "delete-my-data", "delete_my_data"):

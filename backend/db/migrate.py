@@ -45,6 +45,20 @@ def run_migrations(engine):
                     )
                     conn.commit()
 
+                if table == "call_logs":
+                    if "key_slot" not in existing_cols:
+                        logger.info("Migrating call_logs: adding key_slot column")
+                        conn.exec_driver_sql(
+                            "ALTER TABLE call_logs ADD COLUMN key_slot TEXT;"
+                        )
+                        conn.commit()
+                    if "rotation_count" not in existing_cols:
+                        logger.info("Migrating call_logs: adding rotation_count column")
+                        conn.exec_driver_sql(
+                            "ALTER TABLE call_logs ADD COLUMN rotation_count INTEGER NOT NULL DEFAULT 0;"
+                        )
+                        conn.commit()
+
             except Exception as e:
                 logger.error("Migration error on table %s: %s", table, e)
                 conn.rollback()

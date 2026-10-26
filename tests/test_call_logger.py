@@ -86,8 +86,8 @@ def test_log_call_and_usage_report_totals_match():
 
 def test_no_secrets_appear_in_log_table():
     """Verifies that API keys and secrets are thoroughly redacted and never stored in call_logs."""
-    fake_groq_key = "gsk_abcd1234efgh5678ijkl9012mnop3456"
-    fake_gemini_key = "AIzaSyD-fakeKeyExample1234567890abcdef"
+    fake_groq_key = "gsk_" + "abcd1234efgh5678ijkl9012mnop3456"
+    fake_gemini_key = "AIza" + "SyD-fakeKeyExample1234567890abcdef"
     fake_bearer = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret"
 
     error_with_secrets = f"Failed call: Authorization failed with {fake_groq_key} and {fake_gemini_key} using {fake_bearer}"

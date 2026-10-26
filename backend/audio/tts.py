@@ -109,6 +109,24 @@ class EdgeTTSAdapter(BaseTTSAdapter):
             file_size_bytes=file_size
         )
 
+_SHARED_KOKORO_INSTANCES = {}
+
+def get_shared_kokoro(model_path: str, voices_path: str):
+    key = (model_path, voices_path)
+    if key not in _SHARED_KOKORO_INSTANCES:
+        from kokoro_onnx import Kokoro
+        _SHARED_KOKORO_INSTANCES[key] = Kokoro(model_path, voices_path)
+    return _SHARED_KOKORO_INSTANCES[key]
+
+def prewarm_kokoro(settings: Optional[Settings] = None):
+    try:
+        adapter = KokoroTTSAdapter(settings=settings)
+        # Prewarm ONNX inference graph with a short phrase
+        _ = adapter.kokoro.create("Ready.", voice="af_heart", speed=1.0, lang="en-us")
+        logger.info("Kokoro ONNX engine pre-warmed successfully.")
+    except Exception as e:
+        logger.warning(f"Failed to prewarm Kokoro ONNX: {e}")
+
 class KokoroTTSAdapter(BaseTTSAdapter):
     """
     Sentence-by-sentence streaming TTS adapter running Kokoro-ONNX locally.
@@ -141,8 +159,7 @@ class KokoroTTSAdapter(BaseTTSAdapter):
     @property
     def kokoro(self):
         if self._kokoro is None:
-            from kokoro_onnx import Kokoro
-            self._kokoro = Kokoro(self.model_path, self.voices_path)
+            self._kokoro = get_shared_kokoro(self.model_path, self.voices_path)
         return self._kokoro
 
     def get_gender(self, voice: Optional[str] = None) -> str:

@@ -113,22 +113,22 @@ def test_decision_engine_per_model_thresholds():
     qwen_t_low, qwen_t_high = engine.get_thresholds_for_model("qwen/qwen3.8-27b")
     gemini_t_low, gemini_t_high = engine.get_thresholds_for_model("gemini-3.5-flash-lite")
 
-    assert qwen_t_low == 25.0
-    assert qwen_t_high == 71.9
-    assert gemini_t_low == 40.0
-    assert gemini_t_high == 80.0
+    assert qwen_t_low == 22.0
+    assert qwen_t_high == 67.5
+    assert gemini_t_low == 29.4
+    assert gemini_t_high == 65.2
 
-    # Decision on borderline score 30.0 (weighted avg 2.2):
-    # Under Qwen (t_low=25.0): 30.0 > 25.0 -> MID
-    # Under Gemini (t_low=40.0): 30.0 <= 40.0 -> LOW
+    # Decision on borderline score 25.0 (weighted avg 2.0):
+    # Under Qwen (t_low=22.0): 25.0 > 22.0 -> MID
+    # Under Gemini (t_low=29.4): 25.0 <= 29.4 -> LOW
     dec_qwen = engine.decide(
-        dimension_scores={"relevance": 2.2, "depth_and_evidence": 2.2, "structure_and_clarity": 2.2, "professionalism": 2.2},
+        dimension_scores={"relevance": 2.0, "depth_and_evidence": 2.0, "structure_and_clarity": 2.0, "professionalism": 2.0},
         turn_type="scorable",
         current_difficulty=2,
         model_name="qwen/qwen3.8-27b"
     )
     dec_gemini = engine.decide(
-        dimension_scores={"relevance": 2.2, "depth_and_evidence": 2.2, "structure_and_clarity": 2.2, "professionalism": 2.2},
+        dimension_scores={"relevance": 2.0, "depth_and_evidence": 2.0, "structure_and_clarity": 2.0, "professionalism": 2.0},
         turn_type="scorable",
         current_difficulty=2,
         model_name="gemini-3.5-flash-lite"
@@ -165,10 +165,10 @@ def test_interview_engine_picks_thresholds_by_evaluator_model():
     engine.last_main_answer = "I handle tickets by priority."
     engine.last_cross_question = "How do you handle P0 tickets?"
 
-    # Simulate background main evaluation completed by gemini-3.5-flash-lite with score 30.0 (dim 2.2)
+    # Simulate background main evaluation completed by gemini-3.5-flash-lite with score 25.0 (dim 2.0)
     fut = Future()
     mock_eval = PerAnswerEvaluation(
-        scores=ScoreBreakdown(relevance=2.2, depth_and_evidence=2.2, structure_and_clarity=2.2, professionalism=2.2, overall=30.0),
+        scores=ScoreBreakdown(relevance=2.0, depth_and_evidence=2.0, structure_and_clarity=2.0, professionalism=2.0, overall=25.0),
         evidence={},
         ideal_points_covered=[],
         ideal_points_missed=[],
@@ -179,17 +179,17 @@ def test_interview_engine_picks_thresholds_by_evaluator_model():
     fut.set_result(mock_eval)
     engine._main_eval_future = fut
 
-    # When Gemini evaluated with score 30.0, because Gemini t_low=40.0, band is LOW -> difficulty lowers from 2 to 1
+    # When Gemini evaluated with score 25.0, because Gemini t_low=29.4, band is LOW -> difficulty lowers from 2 to 1
     engine.process_candidate_turn("I escalate to engineering immediately.")
     assert engine.last_decision.band == "LOW"
     assert engine.current_difficulty == 1
 
-    # Now reset and test with qwen/qwen3.8-27b where t_low=25.0 -> score 30.0 is MID -> difficulty stays 2
+    # Now reset and test with qwen/qwen3.8-27b where t_low=22.0 -> score 25.0 is MID -> difficulty stays 2
     engine.state = "follow_up"
     engine.current_difficulty = 2
     fut_qwen = Future()
     mock_eval_qwen = PerAnswerEvaluation(
-        scores=ScoreBreakdown(relevance=2.2, depth_and_evidence=2.2, structure_and_clarity=2.2, professionalism=2.2, overall=30.0),
+        scores=ScoreBreakdown(relevance=2.0, depth_and_evidence=2.0, structure_and_clarity=2.0, professionalism=2.0, overall=25.0),
         evidence={},
         ideal_points_covered=[],
         ideal_points_missed=[],

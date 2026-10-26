@@ -32,6 +32,11 @@ app = FastAPI(
     version="2.1.0"
 )
 
+@app.on_event("startup")
+def on_app_startup():
+    from backend.audio.tts import prewarm_kokoro
+    prewarm_kokoro(settings=settings)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -60,11 +65,13 @@ class StartSessionRequest(BaseModel):
 
 @app.get("/health")
 def health_check():
+    from backend.llm.key_pool import get_global_pool_health
     return {
         "status": "healthy",
         "vad_backend": settings.vad_backend,
         "stt_model": settings.stt_model,
-        "live_chat_model": settings.live_chat_model
+        "live_chat_model": settings.live_chat_model,
+        "key_pools": get_global_pool_health(settings)
     }
 
 @app.post("/api/session/start")

@@ -20,15 +20,16 @@ scoring_weights:
   structure_and_clarity: 0.2
   professionalism: 0.2
 thresholds:
-  t_low: 25.0
-  t_high: 71.9
+  t_low: 22.0
+  t_high: 67.5
 evaluator_thresholds:
   qwen/qwen3.8-27b:
-    t_low: 25.0
-    t_high: 71.9
+    status: provisional
+    t_low: 22.0
+    t_high: 67.5
   gemini-3.5-flash-lite:
-    t_low: 40.0
-    t_high: 80.0
+    t_low: 29.4
+    t_high: 65.2
 vad:
   backend: silero_onnx
   silence_after_speech_s: 1.5

@@ -48,6 +48,12 @@ export default function App() {
 
   // Question bank and active question index (1-based: 1 to totalQuestions)
   const [questionsList, setQuestionsList] = useState([]);
+  const isDebugMode = typeof window !== 'undefined' && (
+    window.location.search.includes('debug=1') ||
+    window.location.search.includes('test_mode=1') ||
+    window.location.search.includes('test_questions=') ||
+    Boolean(window.__TEST_MODE__)
+  );
   const [closingText, setClosingText] = useState('');
   const [questionIndex, setQuestionIndex] = useState(1);
   const [isFollowup, setIsFollowup] = useState(false);
@@ -682,13 +688,13 @@ export default function App() {
       // User tapped Done -> immediately show THINKING, flush audio, and notify backend
       setInterviewState(INTERVIEW_STATES.THINKING);
       setInterviewerStatus('Analyzing response... please hold on.');
-      if (audioRecorderRef.current) {
-        await audioRecorderRef.current.stopStreamingAndFlush();
-      }
       if (wsClientRef.current) {
         wsClientRef.current.sendEndAnswer(activeTurnIdRef.current, { mode: 'done_button' });
       } else {
         acceptAnswerAndAdvance();
+      }
+      if (audioRecorderRef.current) {
+        await audioRecorderRef.current.stopStreamingAndFlush();
       }
     } else {
       // User tapped Speak -> open mic and listen
@@ -849,6 +855,11 @@ export default function App() {
             <span className="badge-tag">
               Question {questionIndex} of {totalQuestions}{isFollowup ? ' - follow-up' : ''}
             </span>
+            {isDebugMode && (
+              <span className="badge-tag difficulty-tag" data-testid="difficulty">
+                Difficulty {difficulty}
+              </span>
+            )}
             <span className="timer-display" aria-label="Elapsed Time">
               {formatTimer(timerSeconds)}
             </span>
@@ -1061,6 +1072,11 @@ export default function App() {
                     <span className="question-num-pill">
                       Question {questionIndex} of {totalQuestions}{isFollowup ? ' - follow-up' : ''}
                     </span>
+                    {isDebugMode && (
+                      <span className="question-num-pill difficulty-tag" data-testid="difficulty">
+                        Difficulty {difficulty}
+                      </span>
+                    )}
                     {isAccepted && (
                       <span className="answer-accepted-pill">
                         ✓ Answer Accepted

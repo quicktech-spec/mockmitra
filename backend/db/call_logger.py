@@ -31,6 +31,7 @@ PRICING_RATES = {
     "openai/gpt-oss-120b": {"input": 0.00040, "output": 0.00120},
     "openai/gpt-oss-20b": {"input": 0.00010, "output": 0.00030},
     # Gemini (per 1k tokens)
+    "gemini-3.5-flash-lite": {"input": 0.000075, "output": 0.00030},
     "gemini-2.5-flash": {"input": 0.000075, "output": 0.00030},
     "gemini-1.5-flash": {"input": 0.000075, "output": 0.00030},
     # Groq Whisper STT (per second of audio processed)
@@ -91,7 +92,9 @@ def log_call(
     session_id: Optional[str] = None,
     organization_id: str = "default_org",
     user_id: str = "default_user",
-    estimated_cost_usd: Optional[float] = None
+    estimated_cost_usd: Optional[float] = None,
+    key_slot: Optional[str] = None,
+    rotation_count: int = 0
 ) -> int:
     """
     Persists call telemetry (tokens, latency, cost, status).
@@ -127,7 +130,9 @@ def log_call(
             latency_ms=round(latency_ms, 2),
             estimated_cost_usd=estimated_cost_usd,
             status=status,
-            error_message=clean_error
+            error_message=clean_error,
+            key_slot=key_slot,
+            rotation_count=rotation_count
         )
         db.add(log_entry)
         db.commit()

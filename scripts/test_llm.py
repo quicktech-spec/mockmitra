@@ -63,12 +63,12 @@ def test_gemini():
         print("[Gemini] No GEMINI_API_KEY found in environment.")
         return False
 
-    print("[Gemini] Attempting call with model gemini-2.5-flash...")
+    print("[Gemini] Attempting call with model gemini-3.5-flash-lite...")
     try:
         from google import genai
         client = genai.Client(api_key=gemini_key)
         
-        target_model = "gemini-2.5-flash"
+        target_model = "gemini-3.5-flash-lite"
         t0 = time.perf_counter()
         try:
             response = client.models.generate_content(

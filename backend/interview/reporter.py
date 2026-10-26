@@ -28,6 +28,9 @@ def format_session_markdown(
     total_q = getattr(report, "total_planned_questions", 0)
     summary_rows = getattr(report, "turns_summary", []) or turns_summary or []
 
+    is_prov = any("scoring unavailable" in str(r.get("status", "")).lower() for r in summary_rows)
+    status_label = "Provisional" if is_prov else report.status.capitalize()
+
     md = f"""# Interview Assessment Report: {session_id}
 
 **Target Role:** {role}  
@@ -35,7 +38,7 @@ def format_session_markdown(
 **Language:** {language}  
 **Generated At:** {now_str}  
 **Coverage:** {report.coverage_summary}  
-**Status:** {report.status.upper()}  
+**Status:** {status_label.upper()}  
 
 ---
 
@@ -47,7 +50,7 @@ def format_session_markdown(
 | **Depth & Evidence** | {scores_10.get('depth_and_evidence', 0.0):.1f}/10 | 30% | Concrete metrics & tools |
 | **Structure & Clarity** | {scores_10.get('structure_and_clarity', 0.0):.1f}/10 | 20% | Logical STAR flow |
 | **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 | 20% | Ownership & accountability |
-| **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **100%** | **{report.status.capitalize()}** |
+| **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **100%** | **{status_label}** |
 
 **Average on answered questions only:** {answered_avg:.1f}/10 ({answered_cnt} of {total_q} answered)
 
@@ -90,7 +93,11 @@ def format_session_markdown(
             q_txt = row.get("question_text", "").replace("|", "/")[:100]
             st = row.get("status", "Not answered")
             sc = row.get("score_10", 0.0)
-            md += f"| Q{q_num} | {q_txt} | {st} | {sc:.1f}/10 |\n"
+            if "scoring unavailable" in st.lower():
+                score_str = "-"
+            else:
+                score_str = f"{sc:.1f}/10"
+            md += f"| Q{q_num} | {q_txt} | {st} | {score_str} |\n"
 
     return md
 

@@ -22,7 +22,7 @@ Follow these exact Windows PowerShell commands to set up, configure, and launch 
 * Windows 10/11 with PowerShell 5.1 or PowerShell 7+
 * Python 3.11 or 3.12 installed and added to `PATH`
 * Node.js v18+ and npm installed and added to `PATH`
-* A valid Groq API key (`gsk_...`) and optional Gemini API key
+* A valid Groq API key and optional Gemini API key
 
 ### Step 1: Navigate to Repository & Create Virtual Environment
 Open PowerShell:
@@ -56,9 +56,20 @@ Copy-Item .env.example .env
 ```
 Open `.env` in your text editor and ensure:
 ```env
-GROQ_API_KEY=gsk_your_groq_api_key_here
-GEMINI_API_KEY=AIzaSy_your_gemini_api_key_here
+GROQ_API_KEY=your_primary_groq_key
+GROQ_API_KEY_2=your_secondary_groq_key   # Optional extra key for 429 rotation
+GROQ_API_KEY_3=your_tertiary_groq_key    # Optional extra key for 429 rotation
+GEMINI_API_KEY=your_primary_gemini_key
+GEMINI_API_KEY_2=your_secondary_gemini_key # Optional extra key for 429 rotation
+GEMINI_API_KEY_3=your_tertiary_gemini_key  # Optional extra key for 429 rotation
 ```
+
+> [!WARNING]
+> **API Key Pool Rotation & Same-Organization Limits:**
+> When a 429 rate limit is encountered, the backend automatically rotates to the next available key for the **same model and provider** before falling back to secondary providers.
+> - **Same-Organization Detection:** Groq daily token limits (e.g. 200,000 Tokens Per Day) are scoped to the **organization**, not individual keys. If multiple Groq keys belong to the same organization, they share a single daily limit.
+> - **Capacity Clarification:** Key rotation across keys of the **same organization** provides resilience against per-minute RPM / concurrency bursts, but **does not raise daily capacity (TPD)**. When the daily limit is exhausted across all keys, the system falls back to secondary providers (e.g. Google Gemini).
+> - **Threshold Calibration Status:** Note that the pinned model (`qwen/qwen3.8-27b`) thresholds (`t_low: 22.0`, `t_high: 67.5`) are marked **provisional** in `config.yaml` pending unconstrained re-run, while Gemini thresholds (`29.4 / 65.2`) are calibrated.
 
 ### Step 4: Run Database Migrations
 Initialize the multi-tenant SQLite database and apply schema migrations:
