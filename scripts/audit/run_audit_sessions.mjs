@@ -57,12 +57,16 @@ async function streamFixtureAudio(page, fixturePath, useDoneButton) {
   }, b64Chunks);
 
   if (!useDoneButton) {
-    // VAD Mode: stream silence frames so Silero VAD triggers after 1.5s silence
+    // VAD Mode: stream silence frames in real time until VAD detects end-of-speech
     const silenceB64 = Buffer.alloc(4096, 0).toString('base64');
     await page.evaluate(async (sChunk) => {
-      for (let s = 0; s < 25; s++) {
+      const startT = Date.now();
+      while (Date.now() - startT < 8000) {
+        const banner = document.querySelector('.state-label-banner');
+        const curState = banner ? banner.textContent.trim().toUpperCase() : '';
+        if (curState && curState !== 'LISTENING') break;
         window.__interviewWsClient?.sendAudioChunk(sChunk);
-        await new Promise(r => setTimeout(r, 80));
+        await new Promise(r => setTimeout(r, 100));
       }
     }, silenceB64);
   }

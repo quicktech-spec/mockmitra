@@ -118,6 +118,18 @@ def format_session_markdown(
             for fn in fallback_notes:
                 md += f"{fn}\n"
 
+    from backend.interview.roles import resolve_role
+    role_info = resolve_role(role)
+    is_draft = getattr(report, "is_draft_bank", False) or (getattr(role_info, "is_draft", False) if role_info else False)
+    bank_src = getattr(report, "bank_source", getattr(role_info, "bank_file", None))
+
+    md += "\n---\n\n"
+    if bank_src:
+        md += f"**Question Bank Source:** `{bank_src}`  \n"
+    if is_draft:
+        md += "*Note: This interview used a draft question bank (beta) that has not yet undergone human review.*  \n"
+    md += f"*Report generated: {now_str}*\n"
+
     return md
 
 def save_session_report(

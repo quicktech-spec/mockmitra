@@ -14,6 +14,8 @@ class RoleInfo(BaseModel):
     question_counts_by_difficulty: Dict[int, int] = Field(default_factory=dict)
     total_questions: int = 0
     has_bank: bool = True
+    status: str = "production"
+    is_draft: bool = False
 
 # Known aliases mapping to canonical role IDs
 CANONICAL_ALIASES: Dict[str, List[str]] = {
@@ -66,6 +68,8 @@ def load_role_registry() -> Dict[str, RoleInfo]:
                 }
                 total = sum(diff_counts.values())
                 aliases = CANONICAL_ALIASES.get(role_id, [display_name.lower(), role_id])
+                status = str(ydata.get("status", "production")).strip().lower()
+                is_draft = (status == "draft")
 
                 registry[role_id] = RoleInfo(
                     id=role_id,
@@ -74,7 +78,9 @@ def load_role_registry() -> Dict[str, RoleInfo]:
                     aliases=aliases,
                     question_counts_by_difficulty=diff_counts,
                     total_questions=total,
-                    has_bank=True
+                    has_bank=True,
+                    status=status,
+                    is_draft=is_draft
                 )
             except Exception as e:
                 # Skip unparseable files

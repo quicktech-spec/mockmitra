@@ -813,9 +813,17 @@ def _finalize_evaluation_report(
             f"Average on answered questions only: {ans_avg:.1f}/10 ({ans_count} of {total_n} answered) "
             f"— Score based on {effective_scored_count} of {total_candidate_answers} candidate answers ({unscored_count} unscored)"
         )
-    any_fallback = any(t.get("had_fallback", False) for t in turns_summary)
-    if any_fallback and "scored partly with a fallback model" not in report.coverage_summary:
-        report.coverage_summary += " — scored partly with a fallback model"
+    scored_turns = [t for t in turns_summary if str(t.get("status", "")).lower() == "scored"]
+    answered_turns = [t for t in turns_summary if is_valid_candidate_answer(t)]
+    eval_target_turns = scored_turns if scored_turns else answered_turns
+    fb_turns = [t for t in eval_target_turns if t.get("had_fallback", False)]
+
+    if eval_target_turns and len(fb_turns) == len(eval_target_turns):
+        if "scored with a fallback model" not in report.coverage_summary:
+            report.coverage_summary += " — scored with a fallback model"
+    elif fb_turns:
+        if "scored partly with a fallback model" not in report.coverage_summary:
+            report.coverage_summary += " — scored partly with a fallback model"
     if unscored_count > 0:
         report.is_partial = True
 

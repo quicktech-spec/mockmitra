@@ -57,7 +57,9 @@ def analyze_tracers():
         print(f"Done Button Turns: Median = {np.median(done_totals):.1f} ms, p95 = {np.percentile(done_totals, 95):.1f} ms")
     if vad_turns:
         vad_totals = [t.get("total_server_turn_s", 0.0) * 1000.0 for t in vad_turns]
-        print(f"VAD End Turns:     Median = {np.median(vad_totals):.1f} ms, p95 = {np.percentile(vad_totals, 95):.1f} ms (plus 1.5s silence wait)")
+        from backend.config import load_settings
+        silence_s = getattr(load_settings().vad, "end_of_speech_silence_s", 4.0)
+        print(f"VAD End Turns:     Median = {np.median(vad_totals):.1f} ms, p95 = {np.percentile(vad_totals, 95):.1f} ms (plus {silence_s:.1f}s silence wait)")
 
 if __name__ == "__main__":
     analyze_tracers()

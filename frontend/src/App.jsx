@@ -22,7 +22,12 @@ export default function App() {
   const [hasConsented, setHasConsented] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
   const [supportedRoles, setSupportedRoles] = useState([
-    'Software Developer', 'Sales Executive', 'Customer Support', 'Bank PO', 'Staff Nurse', 'Teacher'
+    { name: 'Software Developer', isDraft: false },
+    { name: 'Sales Executive', isDraft: false },
+    { name: 'Customer Support', isDraft: false },
+    { name: 'Bank PO', isDraft: true },
+    { name: 'Staff Nurse', isDraft: true },
+    { name: 'Teacher', isDraft: true }
   ]);
 
   useEffect(() => {
@@ -32,7 +37,7 @@ export default function App() {
         if (res.ok) {
           const data = await res.json();
           if (data && data.roles && Array.isArray(data.roles)) {
-            setSupportedRoles(data.roles.map(r => r.display_name));
+            setSupportedRoles(data.roles.map(r => ({ name: r.display_name, isDraft: Boolean(r.is_draft || r.status === 'draft') })));
             return;
           }
         }
@@ -946,16 +951,20 @@ export default function App() {
                   onChange={(e) => setRole(e.target.value)}
                 />
                 <div className="role-chips-container" aria-label="Role suggestion chips">
-                  {supportedRoles.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      className={`role-chip ${role === chip ? 'selected' : ''}`}
-                      onClick={() => setRole(chip)}
-                    >
-                      {chip}
-                    </button>
-                  ))}
+                  {supportedRoles.map((chip) => {
+                    const chipName = typeof chip === 'string' ? chip : chip.name;
+                    const isDraft = typeof chip === 'object' && chip.isDraft;
+                    return (
+                      <button
+                        key={chipName}
+                        type="button"
+                        className={`role-chip ${role === chipName ? 'selected' : ''}`}
+                        onClick={() => setRole(chipName)}
+                      >
+                        {chipName}{isDraft ? ' (beta)' : ''}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1533,6 +1542,13 @@ export default function App() {
               <div className="fairness-disclaimer">
                 <strong>Notice:</strong> AI practice interview score. Scoring evaluates substantive content, reasoning, and domain competence only. Accent, non-standard grammar, Hinglish, and demographic attributes are never judged or penalized.
               </div>
+
+              {/* Draft Bank Disclaimer */}
+              {(evaluationReport?.is_draft_bank || ['Bank PO', 'Staff Nurse', 'Teacher'].includes(role)) && (
+                <div className="draft-bank-notice" style={{ marginTop: '10px', fontSize: '0.82rem', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center' }}>
+                  Note: This interview used a draft question bank (beta) that has not yet undergone human review.
+                </div>
+              )}
 
               {/* Action Buttons: Start New, Print, and Delete My Data */}
               <div className="results-action-row">

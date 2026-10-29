@@ -71,6 +71,7 @@ class InterviewEngine:
                 self.main_questions = [q.text for q in self.plan.questions[1:]]
             self.closing_text = self.plan.questions[-1].text
             self.bank_source = getattr(self.plan, "bank_source", "generated")
+            self.is_draft_bank = False
         else:
             from backend.interview.roles import resolve_role, get_role_or_raise
             role_info = resolve_role(self.role)
@@ -92,6 +93,7 @@ class InterviewEngine:
                 self.main_questions = [q.text for q in self.plan.questions[1:]]
             self.closing_text = self.plan.questions[-1].text
             self.bank_source = getattr(self.plan, "bank_source", role_info.bank_file)
+            self.is_draft_bank = getattr(role_info, "is_draft", False)
             self._load_question_bank(len(self.main_questions))
 
         # State tracking
@@ -245,6 +247,22 @@ class InterviewEngine:
             }
         except Exception as e:
             logger.warning("Composite evaluation error: %s", e)
+            try:
+                from backend.db.call_logger import log_call
+                err_str = str(e)
+                is_429 = "429" in err_str or "rate_limit" in err_str.lower()
+                log_call(
+                    call_type="evaluator",
+                    provider="groq",
+                    model=getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b"),
+                    status="rate_limited" if is_429 else "error",
+                    error_message=f"[q_{q_idx + 1}] {err_str}",
+                    session_id=self.session_id,
+                    organization_id=self.organization_id,
+                    user_id=self.user_id
+                )
+            except Exception as log_err:
+                logger.debug("Could not log evaluation error to call_logs: %s", log_err)
             return {
                 "score": 0.0,
                 "score_10": 0.0,

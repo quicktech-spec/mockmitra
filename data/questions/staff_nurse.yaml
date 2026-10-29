@@ -1,4 +1,5 @@
 role: "Staff Nurse"
+status: draft
 description: "Interview question bank for Staff Nurse clinical roles across multiple seniority levels."
 
 levels:

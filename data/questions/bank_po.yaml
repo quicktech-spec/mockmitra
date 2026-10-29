@@ -1,4 +1,5 @@
 role: "Bank PO"
+status: draft
 description: "Interview question bank for Bank Probationary Officer (Bank PO) roles across multiple seniority levels."
 
 levels:

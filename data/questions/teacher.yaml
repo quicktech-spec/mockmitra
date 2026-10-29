@@ -1,4 +1,5 @@
 role: "Teacher"
+status: draft
 description: "Interview question bank for Primary/Secondary Teaching roles across multiple seniority levels."
 
 levels:

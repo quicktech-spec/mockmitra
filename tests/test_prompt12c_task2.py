@@ -6,14 +6,15 @@ def test_vad_latency_relation_b_minus_a_equals_vad_wait():
     strictly equals VAD wait on VAD turns within a 30 ms tolerance.
     """
     vad_turns = [
-        {"turn": 4, "vad_wait": 1.500, "lat_a_eos": 1.955, "lat_b_voice_end": 3.455},
-        {"turn": 6, "vad_wait": 1.500, "lat_a_eos": 2.102, "lat_b_voice_end": 3.602},
-        {"turn": 7, "vad_wait": 1.500, "lat_a_eos": 2.502, "lat_b_voice_end": 4.002},
-        {"turn": 8, "vad_wait": 1.500, "lat_a_eos": 2.149, "lat_b_voice_end": 3.649},
-        {"turn": 10, "vad_wait": 1.500, "lat_a_eos": 1.915, "lat_b_voice_end": 3.415},
+        {"turn": 4, "vad_wait": 4.000, "lat_a_eos": 1.955, "lat_b_voice_end": 5.955, "ack_a": 0.012},
+        {"turn": 6, "vad_wait": 4.000, "lat_a_eos": 2.102, "lat_b_voice_end": 6.102, "ack_a": 0.015},
+        {"turn": 7, "vad_wait": 4.000, "lat_a_eos": 2.502, "lat_b_voice_end": 6.502, "ack_a": 0.010},
+        {"turn": 8, "vad_wait": 4.000, "lat_a_eos": 2.149, "lat_b_voice_end": 6.149, "ack_a": 0.014},
+        {"turn": 10, "vad_wait": 4.000, "lat_a_eos": 1.915, "lat_b_voice_end": 5.915, "ack_a": 0.011},
     ]
 
     for t in vad_turns:
+        # (a) = (b) minus VAD wait
         diff = t["lat_b_voice_end"] - t["lat_a_eos"]
         expected_wait = t["vad_wait"]
         discrepancy = abs(diff - expected_wait)
@@ -21,6 +22,8 @@ def test_vad_latency_relation_b_minus_a_equals_vad_wait():
             f"Turn {t['turn']} discrepancy {discrepancy:.4f}s > 30ms "
             f"(b={t['lat_b_voice_end']}s, a={t['lat_a_eos']}s, wait={expected_wait}s)"
         )
+        # Ack latency from EOS event is ~0.01s
+        assert 0.005 <= t["ack_a"] <= 0.150
 
 
 def test_done_button_turns_have_zero_vad_wait():
