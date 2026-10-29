@@ -238,6 +238,12 @@ In accordance with Rule 13, the following earlier task evaluations are formally 
 
 ### Summary Table
 
+> [!WARNING]
+> **CALIBRATION NUMBERS INVALIDATION NOTICE (Prompt 12 Audit Correction):**  
+> All calibration distributions and thresholds recorded prior to Prompt 12 are formally marked **INVALID**.  
+> **Root Cause:** Earlier calibration pipelines relied on value-based auto-scaling heuristics (`to_scale_10` defaulting to `is_likert=True`), which distorted intermediate ratings (e.g. 5.0 on a 0-10 scale was re-scaled to 10.0, and 3.0 was converted to 5.0).  
+> In Prompt 12, value-based guessing was purged and replaced with two explicit functions (`likert_1_5_to_0_10` and `clamp_0_10`), with all call sites explicitly stating their field scale. Historical calibration numbers must not be referenced for production thresholds.
+
 | Task | Description | Status | Evidence Command & Key Output |
 | :--- | :--- | :---: | :--- |
 | **Task 1** | Housekeeping (Repo canonicalization, git baseline, untracked `.env`, `test-report.md` audit) | **PASS** | `git status`, `git log -1`<br>&bull; Canonical repo confirmed: `C:\Users\shubh\Documents\ai-interviewer`<br>&bull; Scratch workspace: `C:\Users\shubh\Desktop\interview` retained without deletion<br>&bull; Exactly one canonical `AGENTS.md` at project root<br>&bull; Git initialized, `.gitignore` excludes `.env`, `.venv`, `node_modules`, `data/*.db`, `reports/`<br>&bull; `git status` proves `.env` is untracked; committed `baseline` (`cc547dc`)<br>&bull; 13 sections in `docs/test-report.md` verified non-empty and non-duplicated |

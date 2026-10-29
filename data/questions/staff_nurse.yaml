@@ -1,7 +1,18 @@
 role: "Staff Nurse"
-description: "Interview question bank for Staff Nurse clinical roles."
+description: "Interview question bank for Staff Nurse clinical roles across multiple seniority levels."
 
 levels:
+  fresher:
+    warm_up: "Welcome to your nursing interview. Please introduce yourself and tell me what motivated you to pursue a professional career in nursing."
+    main_questions:
+      - "What standard infection control and hand hygiene protocols do you follow before and after touching any patient?"
+      - "Describe the core baseline vital signs you assess during routine morning rounds and which signs signal an immediate escalation."
+      - "How do you ensure proper patient identification and verify the five rights of medication administration before giving a dose?"
+      - "If an anxious patient is frightened about an impending IV cannulation or blood draw, how do you calm and reassure them?"
+      - "What steps do you take to maintain clean, accurate, and confidential nursing documentation and bedside charts?"
+      - "How do you handle a scenario where a patient complains of sudden dizziness or nausea right after getting out of bed?"
+    closing: "Thank you for explaining these foundational clinical nursing practices. That concludes our interview session. Best of luck!"
+
   "1-3 years":
     warm_up: "Welcome to your nursing interview. Please introduce yourself and describe your clinical nursing background and department experience."
     main_questions:
@@ -12,3 +23,14 @@ levels:
       - "Tell me about a challenging clinical emergency or code situation where effective interdisciplinary communication was critical."
       - "How do you maintain compassionate patient-centered care and thorough charting during demanding 12-hour shifts?"
     closing: "Thank you for your dedicated clinical insights. That concludes our nursing interview session today. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To start, please summarize your clinical nursing leadership, ICU/ward charge nurse duties, and quality improvement initiatives."
+    main_questions:
+      - "How do you manage emergency department or ICU bed allocation and patient acuity balancing during mass casualty or pandemic surges?"
+      - "Describe how you lead rapid response and Code Blue resuscitation teams to maintain calm, standardized ACLS protocols."
+      - "Tell me about a clinical near-miss or medication incident you investigated, and what root-cause system changes you implemented."
+      - "How do you mentor junior nursing staff, precept new graduates, and reduce burnout across demanding rotating shift rosters?"
+      - "What quality indicators and audit tools do you utilize to drive down hospital-acquired infections (HAI) like CLABSI and CAUTI?"
+      - "How do you resolve tense clinical disagreements between junior nursing staff and attending consultant physicians regarding patient treatment plans?"
+    closing: "Thank you for sharing your high-level nursing leadership and clinical governance experience. Best of luck!"

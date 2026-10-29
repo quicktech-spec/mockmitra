@@ -146,14 +146,20 @@ class MultiProviderLLMClient:
                     )
                 content = resp.choices[0].message.content or ""
                 latency_ms = (time.perf_counter() - t0) * 1000
-                p_tok = getattr(getattr(resp, "usage", None), "prompt_tokens", 0) or 0
-                c_tok = getattr(getattr(resp, "usage", None), "completion_tokens", 0) or 0
+                u = getattr(resp, "usage", None)
+                p_tok = getattr(u, "prompt_tokens", 0) or 0
+                c_tok = getattr(u, "completion_tokens", 0) or 0
+                tot_tok = getattr(u, "total_tokens", None)
+                details = getattr(u, "completion_tokens_details", None)
+                r_tok = getattr(details, "reasoning_tokens", 0) or 0
                 log_call(
                     call_type="llm",
                     provider="groq",
                     model=model,
                     input_tokens=p_tok,
                     output_tokens=c_tok,
+                    total_tokens=tot_tok,
+                    reasoning_tokens=r_tok,
                     latency_ms=latency_ms,
                     status="success",
                     key_slot=slot,

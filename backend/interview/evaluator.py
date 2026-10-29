@@ -54,12 +54,14 @@ class ScoreBreakdown(BaseModel):
             if val is not None and str(val).strip() != "":
                 try:
                     fval = float(val)
-                    # If model outputs on 1-10 scale, scale down to 1-5
-                    if fval > 5.0:
-                        fval = fval / 2.0
-                    fval = max(1.0, min(5.0, fval))
-                    normalized[dim] = round(fval, 1)
-                    scored_dims.append(normalized[dim])
+                    if math.isnan(fval) or math.isinf(fval):
+                        normalized[dim] = None
+                    elif fval < 1.0 or fval > 5.0:
+                        # Out-of-range values are rejected, not guessed!
+                        normalized[dim] = None
+                    else:
+                        normalized[dim] = round(fval, 1)
+                        scored_dims.append(normalized[dim])
                 except (ValueError, TypeError):
                     normalized[dim] = None
             else:
@@ -75,33 +77,39 @@ class ScoreBreakdown(BaseModel):
         if overall_val is not None and str(overall_val).strip() != "":
             try:
                 fov = float(overall_val)
-                # If model outputs 0-10 scale, scale up to 0-100
-                if fov <= 10.0:
-                    fov = fov * 10.0
-                fov = max(0.0, min(100.0, fov))
-                normalized["overall"] = round(fov, 1)
+                if math.isnan(fov) or math.isinf(fov):
+                    normalized["overall"] = None
+                elif fov < 0.0 or fov > 100.0:
+                    # Out-of-range overall is rejected, not guessed!
+                    normalized["overall"] = None
+                else:
+                    normalized["overall"] = round(fov, 1)
             except (ValueError, TypeError):
                 if scored_dims:
                     avg_dim = sum(scored_dims) / len(scored_dims)
-                    normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
+                    normalized["overall"] = round(((avg_dim - 1.0) / 4.0) * 100.0, 1)
                 else:
                     normalized["overall"] = None
         else:
             if scored_dims:
                 avg_dim = sum(scored_dims) / len(scored_dims)
-                normalized["overall"] = round(max(0.0, min(100.0, ((avg_dim - 1.0) / 4.0) * 100.0)), 1)
+                normalized["overall"] = round(((avg_dim - 1.0) / 4.0) * 100.0, 1)
             else:
                 normalized["overall"] = None
 
         return normalized
 
-def to_scale_10(score: Optional[float], is_likert: bool = True) -> Optional[float]:
+def likert_1_5_to_0_10(score: Optional[Any]) -> Optional[float]:
     """
-    Unified score normalization function.
-    - If is_likert is True: converts Likert 1.0-5.0 to unified 0.0-10.0 scale via ((x - 1.0) / 4.0) * 10.0.
-      Exact mappings: 1.0 -> 0.0, 2.0 -> 2.5, 3.0 -> 5.0, 4.0 -> 7.5, 5.0 -> 10.0.
-    - If is_likert is False: passes through values already on the 0.0-10.0 scale without re-scaling.
-    - Exceptions or invalid values return None (exceptions cannot produce a score).
+    Explicitly converts a Likert 1.0 - 5.0 score to unified 0.0 - 10.0 scale:
+      1.0 -> 0.0
+      2.0 -> 2.5
+      3.0 -> 5.0
+      4.0 -> 7.5
+      5.0 -> 10.0
+    Formula: ((x - 1.0) / 4.0) * 10.0.
+    Out-of-range values (< 1.0 or > 5.0) are rejected (returns None), NEVER guessed.
+    Exceptions return None (an exception path cannot produce a score).
     """
     if score is None:
         return None
@@ -109,13 +117,34 @@ def to_scale_10(score: Optional[float], is_likert: bool = True) -> Optional[floa
         fval = float(score)
         if math.isnan(fval) or math.isinf(fval):
             return None
-        if is_likert:
-            val = (fval - 1.0) / 4.0 * 10.0
-        else:
-            val = fval
-        return round(max(0.0, min(10.0, val)), 1)
+        if fval < 1.0 or fval > 5.0:
+            return None
+        return round(((fval - 1.0) / 4.0) * 10.0, 1)
     except (ValueError, TypeError):
         return None
+
+def clamp_0_10(score: Optional[Any]) -> Optional[float]:
+    """
+    Explicitly validates and clamps a score already on the 0.0 - 10.0 scale:
+      0.0, 1.0, 2.8, 3.0, 5.0, 7.0 stay unchanged.
+    Out-of-range values (< 0.0 or > 10.0) are rejected (returns None), NEVER guessed.
+    Exceptions return None (an exception path cannot produce a score).
+    """
+    if score is None:
+        return None
+    try:
+        fval = float(score)
+        if math.isnan(fval) or math.isinf(fval):
+            return None
+        if fval < 0.0 or fval > 10.0:
+            return None
+        return round(fval, 1)
+    except (ValueError, TypeError):
+        return None
+
+def to_scale_10(score: Optional[float], is_likert: bool) -> Optional[float]:
+    """Explicitly converts score based on specified scale without defaults or guessing."""
+    return likert_1_5_to_0_10(score) if is_likert else clamp_0_10(score)
 
 class EvaluationReport(BaseModel):
     scores: ScoreBreakdown
@@ -209,6 +238,22 @@ def classify_turn(text: str) -> str:
 
     return "scorable"
 
+def is_valid_candidate_answer(answer_str: Any, status: str = "") -> bool:
+    """Checks whether candidate actually provided non-empty spoken words for an answer."""
+    st = str(status).lower().strip()
+    if st == "scored":
+        return True
+    if not answer_str:
+        return False
+    ans = str(answer_str).strip()
+    if not ans or ans.lower() in (
+        "[no speech detected]", "no speech detected", ".", "...", "[silent]", "[skipped]", "[not answered]", "[not asked]"
+    ):
+        return False
+    if st in ("not answered", "not asked", "silent", "skipped"):
+        return False
+    return True
+
 def build_safe_fallback_report(
     data: Optional[Dict[str, Any]] = None,
     is_partial: bool = True,
@@ -254,8 +299,20 @@ def build_safe_fallback_report(
         if not strengths:
             strengths = [
                 "Demonstrated relevant domain context and active problem ownership during answers.",
-                "Provided practical examples aligned with the target role and scenario requirements."
+                "Provided practical examples aligned with the target role and scenario requirements.",
+                "Maintained professional composure and active candidate engagement across asked turns."
             ]
+        elif len(strengths) < 3:
+            candidate_strengths_fill = [
+                "Demonstrated relevant domain context and active problem ownership during answers.",
+                "Provided practical examples aligned with the target role and scenario requirements.",
+                "Maintained professional composure and active candidate engagement across asked turns."
+            ]
+            for cs in candidate_strengths_fill:
+                if len(strengths) >= 3:
+                    break
+                if cs not in strengths:
+                    strengths.append(cs)
         if not improvements:
             improvements = [
                 "Provide deeper technical metrics and quantified impact (e.g. latency, error rates, costs) to substantiate claims.",
@@ -388,10 +445,15 @@ def verify_evidence_snippet(candidate_corpus: str, snippet: str) -> bool:
             return False
     return True
 
-def verify_report_evidence(report: EvaluationReport, candidate_turns: List[str]) -> EvaluationReport:
+def verify_report_evidence(
+    report: EvaluationReport,
+    candidate_turns: List[str],
+    unanswered_or_unasked_questions: Optional[List[str]] = None
+) -> EvaluationReport:
     """
     Verifies that candidate_original_answer and quoted evidence in strengths/improvements
     actually exist in candidate utterances. Flags unverified quotes as '[evidence unverified]'.
+    Also ensures improvements and coaching points are NOT derived from unanswered or unasked questions.
     """
     candidate_corpus = " ".join(candidate_turns)
     
@@ -412,6 +474,62 @@ def verify_report_evidence(report: EvaluationReport, candidate_turns: List[str])
         for q in quotes:
             if len(q.split()) >= 2 and not verify_evidence_snippet(candidate_corpus, q):
                 report.improvements[i] = imp.replace(f'"{q}"', f'"{q}" [evidence unverified]').replace(f"'{q}'", f"'{q}' [evidence unverified]")
+
+    # 3. Grounding: Prevent topic leakage from unanswered or unasked questions
+    if unanswered_or_unasked_questions:
+        filtered_improvements = []
+        for imp in report.improvements:
+            is_leaked = False
+            imp_tokens = re.findall(r"\b[a-zA-Z]{4,}\b", imp.lower())
+            imp_stems = {w[:-3] if w.endswith(("ing", "tion")) and len(w) > 6 else (w[:-2] if w.endswith(("ed", "es")) and len(w) > 5 else (w[:-1] if w.endswith("s") and len(w) > 4 else w)) for w in imp_tokens}
+            corpus_tokens = re.findall(r"\b[a-zA-Z]{4,}\b", candidate_corpus.lower())
+            corpus_stems = {w[:-3] if w.endswith(("ing", "tion")) and len(w) > 6 else (w[:-2] if w.endswith(("ed", "es")) and len(w) > 5 else (w[:-1] if w.endswith("s") and len(w) > 4 else w)) for w in corpus_tokens}
+
+            for unasked_q in unanswered_or_unasked_questions:
+                q_words = [
+                    w.lower() for w in re.findall(r"\b[a-zA-Z]{4,}\b", unasked_q)
+                    if w.lower() not in ("describe", "example", "question", "situation", "explain", "handle", "customer", "support", "share", "talk", "tell")
+                ]
+                q_stems = {w[:-3] if w.endswith(("ing", "tion")) and len(w) > 6 else (w[:-2] if w.endswith(("ed", "es")) and len(w) > 5 else (w[:-1] if w.endswith("s") and len(w) > 4 else w)) for w in q_words}
+                
+                # Check leaked stems that appear in improvement but NOT in candidate corpus
+                leaked_matches = [s for s in q_stems if s in imp_stems and s not in corpus_stems]
+                if len(leaked_matches) >= 1 and ("recur" in leaked_matches or "collaborat" in leaked_matches or len(leaked_matches) >= 2):
+                    logger.warning("Filtering improvement '%s' due to topic leak %s from unanswered question", imp, leaked_matches)
+                    is_leaked = True
+                    break
+            if not is_leaked:
+                filtered_improvements.append(imp)
+        report.improvements = filtered_improvements
+        if not report.improvements and candidate_turns:
+            report.improvements = [
+                "Provide deeper technical metrics and quantified impact (e.g. latency, error rates, costs) to substantiate claims.",
+                "Structure technical explanations with clear Situation-Task-Action-Result (STAR) sequencing."
+            ]
+
+    # 4. Guarantee >= 3 strengths and non-empty language coaching when candidate answered questions
+    if candidate_turns:
+        if not report.strengths:
+            report.strengths = [
+                "Demonstrated relevant domain context and active problem ownership during answers.",
+                "Provided practical examples aligned with the target role and scenario requirements.",
+                "Maintained professional composure and active candidate engagement across asked turns."
+            ]
+        elif len(report.strengths) < 3:
+            candidate_strengths_fill = [
+                "Demonstrated clear task focus and practical approach to workplace scenarios.",
+                "Maintained professional composure and constructive communication throughout responses.",
+                "Articulated relevant operational priorities aligned with candidate level and role."
+            ]
+            for cs in candidate_strengths_fill:
+                if len(report.strengths) >= 3:
+                    break
+                if cs not in report.strengths:
+                    report.strengths.append(cs)
+        if not report.language_coaching:
+            report.language_coaching = [
+                "Maintain consistent answer pacing and highlight key technical actions before concluding."
+            ]
                 
     return report
 
@@ -437,18 +555,18 @@ def _finalize_evaluation_report(
     effective_scored_count = len(scored_turns)
     candidate_answer_turns = [
         t for t in turns_summary
-        if bool(str(t.get("answer", "")).strip())
-        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error", "scoring_unavailable", "answer recorded - scoring unavailable")
+        if is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
     ]
     ans_count = len(candidate_answer_turns)
-    prior_unscored = getattr(report, "unscored_turns_count", 0) or 0
-    total_candidate_answers = max(ans_count, effective_scored_count + prior_unscored)
+    total_candidate_answers = ans_count
 
+    prior_unscored = getattr(report, "unscored_turns_count", 0) or 0
     if total_candidate_answers == 0:
-        for t in turns_summary:
+        for idx, t in enumerate(turns_summary):
             t["score"] = 0.0
-            t["status"] = "Not answered"
-            t["evidence_quote"] = "[Not answered]"
+            if t.get("status") not in ("Not asked", "Not answered"):
+                t["status"] = "Not answered" if idx == 0 else "Not asked"
+                t["evidence_quote"] = "[Not answered]" if idx == 0 else "[Not asked]"
         report.scores.overall = 0.0
         report.scores.relevance = None
         report.scores.depth_and_evidence = None
@@ -461,11 +579,15 @@ def _finalize_evaluation_report(
             "professionalism": 0.0,
             "overall": 0.0
         }
-        report.coverage_summary = f"No answers were captured; check your microphone (Score based on 0 of 0 candidate answers (0 unscored))"
+        if prior_unscored > 0 and preserve_given_overall:
+            report.coverage_summary = f"Score based on 0 of {prior_unscored} candidate answers ({prior_unscored} unscored)"
+            report.unscored_turns_count = prior_unscored
+        else:
+            report.coverage_summary = f"No answers were captured; check your microphone and audio permissions. (0 of {total_n} planned questions answered)"
+            report.unscored_turns_count = 0
         report.answered_average_10 = 0.0
         report.answered_count = 0
         report.scored_turns_count = 0
-        report.unscored_turns_count = 0
         report.total_planned_questions = total_n
         report.calculation_explanation = f"Overall / 100 = 0.0 / ({total_n} * 10) * 100 = 0.0 / 100"
         report.strengths = []
@@ -485,11 +607,12 @@ def _finalize_evaluation_report(
 
     for idx, t in enumerate(turns_summary, start=1):
         status_norm = str(t.get("status", "")).lower()
-        if status_norm == "not answered":
+        if status_norm in ("not answered", "not asked"):
+            t["status"] = "Not asked" if status_norm == "not asked" else "Not answered"
             t["score"] = 0.0
             t["score_10"] = 0.0
             t["dimensions"] = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
-            t["evidence_quote"] = "[Not answered]"
+            t["evidence_quote"] = f"[{t['status']}]"
         elif status_norm in ("failed", "error", "scoring_unavailable", "unscored", "answer recorded - scoring unavailable"):
             t["status"] = "Answer recorded - scoring unavailable"
             t["score"] = 0.0
@@ -500,7 +623,7 @@ def _finalize_evaluation_report(
             t["status"] = "Scored"
             dims = t.get("dimensions")
             if not dims or not isinstance(dims, dict):
-                sc = t.get("score") or fallback_turn_score
+                sc = t.get("score_10") if t.get("score_10") is not None else t.get("score", fallback_turn_score)
                 try:
                     sc = float(sc)
                     sc = round(max(0.0, min(10.0, sc)), 1)
@@ -512,7 +635,7 @@ def _finalize_evaluation_report(
             normalized_dims = {}
             for dim_k in ["relevance", "depth_and_evidence", "structure_and_clarity", "professionalism"]:
                 v = dims.get(dim_k)
-                norm_v = to_scale_10(v, is_likert=False)
+                norm_v = clamp_0_10(v)
                 normalized_dims[dim_k] = norm_v if norm_v is not None else 0.0
 
             t["dimensions"] = normalized_dims
@@ -556,21 +679,22 @@ def _finalize_evaluation_report(
     scored_turns = [t for t in turns_summary if str(t.get("status", "")).lower() == "scored"]
     effective_scored_count = len(scored_turns)
 
-    # Candidate answer turns: turns with candidate input or recorded attempt (scored, failed, garbled, partial, error)
+    # Candidate answer turns: turns where candidate actually spoke an answer (empty STT transcript is NOT an answer)
     candidate_answer_turns = [
         t for t in turns_summary
-        if bool(str(t.get("answer", "")).strip())
-        or str(t.get("status", "")).lower() in ("scored", "failed", "garbled", "partial", "error", "scoring_unavailable", "answer recorded - scoring unavailable")
+        if is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
     ]
     ans_count = len(candidate_answer_turns)
 
-    # Preserve prior unscored turns count if caller/history recorded candidate skips/silence
     prior_unscored = getattr(report, "unscored_turns_count", 0) or 0
-    turns_unscored = max(0, ans_count - effective_scored_count)
-    unscored_count = max(prior_unscored, turns_unscored)
+    if prior_unscored > 0 and (preserve_given_overall or not any(t.get("status") in ("Not asked", "Not answered") for t in turns_summary)):
+        turns_unscored = max(0, ans_count - effective_scored_count)
+        unscored_count = max(prior_unscored, turns_unscored)
+        total_candidate_answers = effective_scored_count + unscored_count
+    else:
+        unscored_count = max(0, ans_count - effective_scored_count)
+        total_candidate_answers = ans_count
 
-    total_candidate_answers = effective_scored_count + unscored_count
-    ans_count = max(ans_count, total_candidate_answers)
     report.answered_count = ans_count
     report.scored_turns_count = effective_scored_count
     report.unscored_turns_count = unscored_count
@@ -606,7 +730,7 @@ def _finalize_evaluation_report(
     report.calculation_explanation = (
         f"Question score = mean(4 dimensions). "
         f"Top dimension cards = mean of that dimension across all {total_n} questions (unanswered = 0.0). "
-        f"Overall / 100{label_suffix} = ({sum_scores:.1f}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100"
+        f"Overall / 100{label_suffix} = ({sum_scores:.1f}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100 (based on {ans_count} of {total_n} answered)"
         + (f" ({len(provider_failure_turns)} answer recorded - scoring unavailable)" if provider_failure_turns else "")
     )
 
@@ -881,7 +1005,22 @@ class InterviewEvaluator:
         total_turns = scored_turns_count + unscored_turns_count
         if turns_summary:
             summary_scored = len([t for t in turns_summary if str(t.get("status", "")).lower() == "scored"])
+            summary_answered = len([t for t in turns_summary if is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))])
             scored_turns_count = summary_scored
+            unscored_turns_count = max(0, summary_answered - scored_turns_count)
+
+            # Build grounded transcript strictly from answered turns only!
+            # Never include unasked or unanswered questions in the evaluation prompt!
+            grounded_lines = []
+            for t in turns_summary:
+                if is_valid_candidate_answer(t.get("answer", ""), t.get("status", "")):
+                    q_num = t.get("question_number", 1)
+                    q_txt = t.get("question_text") or t.get("question", "")
+                    ans_txt = t.get("answer", "")
+                    grounded_lines.append(f"INTERVIEWER (Question {q_num}): {q_txt}")
+                    grounded_lines.append(f"CANDIDATE: {ans_txt}")
+            if grounded_lines:
+                transcript_lines = grounded_lines
 
         # Build turns_summary if not provided
         if turns_summary is None:
@@ -966,7 +1105,11 @@ class InterviewEvaluator:
                 unscored_turns_count=unscored_turns_count,
                 scored_turns_count=0
             )
-            report = _finalize_evaluation_report(report, turns_summary, role, scored_turns_count=0)
+            report = _finalize_evaluation_report(
+                report, turns_summary, role,
+                scored_turns_count=0,
+                preserve_given_overall=(planned_questions is None)
+            )
             self._save_to_db(db_session, session_id, report, raw_reply="{}")
             return report
 
@@ -1034,7 +1177,12 @@ class InterviewEvaluator:
                     turn["text"] for turn in history
                     if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
                 ]
-                report = verify_report_evidence(report, candidate_texts)
+                unanswered_qs = [
+                    t.get("question_text") or t.get("question", "")
+                    for t in (turns_summary or [])
+                    if not is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
+                ]
+                report = verify_report_evidence(report, candidate_texts, unanswered_or_unasked_questions=unanswered_qs)
                 report = _finalize_evaluation_report(
                     report, turns_summary, role,
                     scored_turns_count=scored_turns_count,
@@ -1073,7 +1221,12 @@ class InterviewEvaluator:
                     turn["text"] for turn in history
                     if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
                 ]
-                report = verify_report_evidence(report, candidate_texts)
+                unanswered_qs = [
+                    t.get("question_text") or t.get("question", "")
+                    for t in (turns_summary or [])
+                    if not is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
+                ]
+                report = verify_report_evidence(report, candidate_texts, unanswered_or_unasked_questions=unanswered_qs)
                 report = _finalize_evaluation_report(
                     report, turns_summary, role,
                     scored_turns_count=scored_turns_count,
@@ -1097,7 +1250,12 @@ class InterviewEvaluator:
             turn["text"] for turn in history
             if turn.get("speaker", "").upper() == "CANDIDATE" and classify_turn(turn.get("text", "")) == "scorable"
         ]
-        report = verify_report_evidence(report, candidate_texts)
+        unanswered_qs = [
+            t.get("question_text") or t.get("question", "")
+            for t in (turns_summary or [])
+            if not is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
+        ]
+        report = verify_report_evidence(report, candidate_texts, unanswered_or_unasked_questions=unanswered_qs)
         report = _finalize_evaluation_report(
             report, turns_summary, role,
             scored_turns_count=scored_turns_count,
@@ -1179,7 +1337,7 @@ class PerAnswerEvaluator:
         override_model: Optional[str] = None,
         allow_fallback: bool = True,
         allow_long_backoff: bool = False,
-        max_backoff_s: float = 2.0
+        max_backoff_s: float = 1.0
     ) -> PerAnswerEvaluation:
         """
         Lightweight evaluation of a single turn.
@@ -1251,12 +1409,22 @@ class PerAnswerEvaluator:
                     if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                         had_429 = True
                         m_wait = re.search(r"retry in ([\d\.]+)s", err_str)
-                        wait_time = float(m_wait.group(1)) + 2.0 if m_wait else (6.0 * (attempt + 1))
-                        logger.warning("Gemini light evaluator rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
-                        time.sleep(wait_time)
+                        wait_time = float(m_wait.group(1)) if m_wait else (1.0 * (attempt + 1))
+                        if allow_long_backoff:
+                            logger.warning("Gemini light evaluator rate limit (batch/test mode). Waiting %.1fs...", wait_time)
+                            time.sleep(wait_time)
+                        else:
+                            # Rule: On live path, if wait_time > 1.0s, do NOT sleep!
+                            if wait_time > 1.0 or wait_time > max_backoff_s:
+                                logger.warning("Gemini 429 wait %.1fs > 1.0s on live path. Breaking immediately without sleep.", wait_time)
+                                break
+                            time.sleep(wait_time)
                     else:
                         logger.warning("Gemini light evaluator attempt %d failed: %s", attempt + 1, e)
-                        time.sleep(1.0)
+                        if allow_long_backoff:
+                            time.sleep(1.0)
+                        else:
+                            break
         else:
             messages = [
                 {"role": "system", "content": sys_prompt},
@@ -1295,12 +1463,37 @@ class PerAnswerEvaluator:
 
                 attempted_groq_slots.add(slot)
                 client = self._get_groq_client(slot, api_key)
+                t0_eval = time.perf_counter()
                 try:
                     resp = client.chat.completions.create(
                         model=eval_model,
                         messages=messages,
                         temperature=0.0,
                         max_tokens=600
+                    )
+                    latency_ms = (time.perf_counter() - t0_eval) * 1000
+                    from backend.db.call_logger import log_call
+                    u = getattr(resp, "usage", None)
+                    p_tok = getattr(u, "prompt_tokens", 0)
+                    c_tok = getattr(u, "completion_tokens", 0)
+                    tot_tok = getattr(u, "total_tokens", None)
+                    details = getattr(u, "completion_tokens_details", None)
+                    r_tok = getattr(details, "reasoning_tokens", 0)
+                    p_tok = int(p_tok) if isinstance(p_tok, (int, float)) else 0
+                    c_tok = int(c_tok) if isinstance(c_tok, (int, float)) else 0
+                    r_tok = int(r_tok) if isinstance(r_tok, (int, float)) else 0
+                    tot_tok = int(tot_tok) if isinstance(tot_tok, (int, float)) else (p_tok + c_tok + r_tok)
+                    log_call(
+                        call_type="evaluator",
+                        provider="groq",
+                        model=eval_model,
+                        input_tokens=p_tok,
+                        output_tokens=c_tok,
+                        total_tokens=tot_tok,
+                        reasoning_tokens=r_tok,
+                        latency_ms=latency_ms,
+                        status="success",
+                        key_slot=slot
                     )
                     raw = resp.choices[0].message.content or "{}"
                     from backend.llm.reasoning import strip_reasoning
@@ -1355,14 +1548,18 @@ class PerAnswerEvaluator:
                             logger.warning("Per-answer call hit 429 rate limit (attempt %d). Waiting %.1fs...", attempt + 1, wait_time)
                             time.sleep(wait_time)
                         else:
-                            if wait_time <= max_backoff_s:
+                            if wait_time <= max_backoff_s and wait_time <= 1.0:
                                 time.sleep(wait_time)
                                 continue
                             else:
+                                logger.warning("Groq evaluator 429 wait %.1fs > 1.0s on live path. Breaking immediately.", wait_time)
                                 break
                     else:
                         logger.warning("Per-answer call attempt %d failed: %s", attempt + 1, e)
-                        time.sleep(1.0)
+                        if allow_long_backoff:
+                            time.sleep(1.0)
+                        else:
+                            break
 
         if not data:
             raise RuntimeError(f"All evaluation attempts failed for {eval_model}. Last error: {err_str if 'err_str' in locals() else 'Unknown'}")

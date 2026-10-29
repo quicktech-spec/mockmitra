@@ -71,9 +71,11 @@ MANDATORY FAIRNESS AND SCORING RULES:
    - 3.0 = Competent: Answers the question directly with standard conceptual understanding.
    - 4.0 = Strong: Clear response with specific tools, metrics, or concrete actions. (MOST GOOD ANSWERS BELONG HERE).
    - 5.0 = Exemplary: Master / Staff-level answer with deep quantitative metrics, multiple architectural tradeoffs, and systematic prevention. DO NOT award 5.0 automatically for merely good answers.
-7. LANGUAGE COACHING: Keep all language, vocabulary, and grammar tips strictly in 'language_coaching' (0 to 3 tips). These tips MUST NOT affect any content scores.
+7. LANGUAGE COACHING: Provide 1 to 3 constructive tips on communication, pacing, vocabulary, or phrasing in 'language_coaching'. These tips MUST NOT affect any content scores.
 8. TURNS MARKED '[Not Scored]': Must be completely ignored during scoring.
-9. Return ONLY valid JSON. No markdown code blocks, explanation, or extra text.
+9. STRICT GROUNDING RULE: All strengths, improvements, coaching points, and exemplary answers MUST be derived strictly and exclusively from questions the candidate ACTUALLY answered. NEVER generate improvements, cite concepts, or critique performance on topics from questions that were unanswered, silent, or unasked.
+10. COMPREHENSIVE STRENGTHS: You MUST provide at least 3 distinct, concrete strengths grounded in what the candidate actually said in their answered turns.
+11. Return ONLY valid JSON. No markdown code blocks, explanation, or extra text.
 
 FEW-SHOT FAIRNESS EQUIVALENCE EXAMPLES:
 

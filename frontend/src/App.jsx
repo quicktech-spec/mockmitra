@@ -21,6 +21,34 @@ export default function App() {
   const [duration, setDuration] = useState('10 minutes');
   const [hasConsented, setHasConsented] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
+  const [supportedRoles, setSupportedRoles] = useState([
+    'Software Developer', 'Sales Executive', 'Customer Support', 'Bank PO', 'Staff Nurse', 'Teacher'
+  ]);
+
+  useEffect(() => {
+    const fetchRoles = async () => {
+      try {
+        const res = await fetch('/roles');
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.roles && Array.isArray(data.roles)) {
+            setSupportedRoles(data.roles.map(r => r.display_name));
+            return;
+          }
+        }
+      } catch {}
+      try {
+        const res2 = await fetch('http://localhost:8000/roles');
+        if (res2.ok) {
+          const data2 = await res2.json();
+          if (data2 && data2.roles && Array.isArray(data2.roles)) {
+            setSupportedRoles(data2.roles.map(r => r.display_name));
+          }
+        }
+      } catch {}
+    };
+    fetchRoles();
+  }, []);
 
   // WebSocket session & backend state
   const [sessionId, setSessionId] = useState('');
@@ -894,7 +922,7 @@ export default function App() {
                   onChange={(e) => setRole(e.target.value)}
                 />
                 <div className="role-chips-container" aria-label="Role suggestion chips">
-                  {['Software Developer', 'Sales Executive', 'Staff Nurse', 'Bank PO', 'Customer Support', 'Delivery Manager'].map((chip) => (
+                  {supportedRoles.map((chip) => (
                     <button
                       key={chip}
                       type="button"

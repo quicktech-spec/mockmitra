@@ -290,18 +290,28 @@ class InterviewWebSocketHandler:
             db.close()
 
         total_main_questions = payload.get("total_main_questions")
-        self.engine = InterviewEngine(
-            session_id=self.session_id,
-            role=self.role,
-            level=self.level,
-            language="hi" if "hi" in self.language.lower() else "en",
-            length=length,
-            total_main_questions=total_main_questions,
-            debug=True,
-            settings=self.settings,
-            organization_id=self.organization_id,
-            user_id=self.user_id
-        )
+        try:
+            self.engine = InterviewEngine(
+                session_id=self.session_id,
+                role=self.role,
+                level=self.level,
+                language="hi" if "hi" in self.language.lower() else "en",
+                length=length,
+                total_main_questions=total_main_questions,
+                debug=True,
+                settings=self.settings,
+                organization_id=self.organization_id,
+                user_id=self.user_id
+            )
+        except ValueError as ve:
+            logger.error("Session configuration error: %s", ve)
+            await self.send_json({
+                "type": "error",
+                "code": "UNKNOWN_ROLE",
+                "message": str(ve)
+            })
+            await self.set_state("error")
+            return
 
         # Prewarm in-memory acknowledgements in background for zero-latency acks
         asyncio.create_task(self.ack_manager.prewarm(self.tts_manager.adapter, self.session_voice))
@@ -321,7 +331,8 @@ class InterviewWebSocketHandler:
             "question_no": 1,
             "total_questions": total_planned,
             "is_followup": False,
-            "difficulty": self.engine.current_difficulty
+            "difficulty": self.engine.current_difficulty,
+            "bank_source": getattr(self.engine, "bank_source", "generated")
         })
         # F2 Sync: Exactly the same warmup_q string sent to caption and TTS
         await self.send_json({
@@ -355,6 +366,23 @@ class InterviewWebSocketHandler:
         self.is_processing_turn = True
 
         try:
+            if audio_bytes and len(audio_bytes) > 0:
+                try:
+                    audit_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "audit_runs")
+                    os.makedirs(audit_dir, exist_ok=True)
+                    audio_dump_path = os.path.join(audit_dir, f"turn_{self.session_id}_{self.turn_id}.wav")
+                    if audio_bytes.startswith(b"RIFF"):
+                        with open(audio_dump_path, "wb") as f:
+                            f.write(audio_bytes)
+                    else:
+                        import numpy as np
+                        import soundfile as sf
+                        pcm = np.frombuffer(audio_bytes, dtype=np.int16)
+                        data_f32 = pcm.astype(np.float32) / 32768.0
+                        sf.write(audio_dump_path, data_f32, 16000, format="WAV")
+                except Exception as dump_err:
+                    logger.debug("Failed to dump raw audio: %s", dump_err)
+
             # 1. Transcribe audio with Groq Whisper in worker thread to prevent blocking event loop
             t_done_or_vad_end = self._current_turn_t_done or time.perf_counter()
             mode = getattr(self, "_current_turn_mode", "done_button")
@@ -378,25 +406,25 @@ class InterviewWebSocketHandler:
             })
 
             if self.tracer:
-                self.tracer.log_event("CANDIDATE_ANSWER", {
+                tracer_payload = {
                     "turn_id": self.turn_id,
                     "question_id": self.current_question_id,
                     "text": candidate_text,
                     "audio_bytes_len": len(audio_bytes) if audio_bytes else 0
-                })
+                }
+                if getattr(stt_res, "segments", None):
+                    tracer_payload["segments"] = stt_res.segments
+                self.tracer.log_event("CANDIDATE_ANSWER", tracer_payload)
 
             # 2. Advance interview turn in engine in separate thread to protect event loop
             t0_llm = time.perf_counter()
             reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text)
             t_llm_done = time.perf_counter()
 
-            llm_delta = t_llm_done - t0_llm
-            if llm_delta > 0.05:
-                t_llm_first_token = t0_llm + min(0.200, llm_delta * 0.4)
-                t_first_clause_ready = t0_llm + min(0.350, llm_delta * 0.7)
-            else:
-                t_llm_first_token = t0_llm
-                t_first_clause_ready = t0_llm
+            # Non-streaming conversational LLM: first-token and first-clause are honest nulls
+            t_llm_first_token = None
+            t_first_clause_ready = None
+
             total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
             is_fu = (self.engine.state == "follow_up")
             current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
@@ -415,7 +443,8 @@ class InterviewWebSocketHandler:
                 "question_no": current_q_num,
                 "total_questions": total_planned,
                 "is_followup": is_fu,
-                "difficulty": self.engine.current_difficulty
+                "difficulty": self.engine.current_difficulty,
+                "bank_source": getattr(self.engine, "bank_source", "generated")
             })
 
             clean_reply = re.sub(
@@ -438,7 +467,8 @@ class InterviewWebSocketHandler:
             })
 
             if not is_fu and self.engine and self.engine.state not in ("warm_up", "closing"):
-                self.engine.record_asked_question(self.current_question_id, self.turn_id, display_text)
+                if not self.engine._is_system_utterance(display_text):
+                    self.engine.record_asked_question(self.current_question_id, self.turn_id, display_text)
 
             if self.tracer:
                 self.tracer.log_event("INTERVIEWER_REPLY", {
@@ -450,6 +480,7 @@ class InterviewWebSocketHandler:
                 })
 
             # 3. Stream reply via TTS with pinned session voice starting at sentence_idx 1 (sentence 0 was early ack)
+            t0_tts = time.perf_counter()
             self._last_tts_chunk0_ready = None
             self._last_tts_chunk0_sent = None
             await self.speak_text(display_text, voice=self.session_voice, start_sentence_idx=1)
@@ -463,15 +494,22 @@ class InterviewWebSocketHandler:
                 "mode": mode,
                 "vad_wait_s": vad_wait_s,
                 "t_done_or_vad_end": round(t_done_or_vad_end, 4),
+                "t_stt_request_sent": round(t0_stt, 4),
                 "t_stt_done": round(t_stt_done, 4),
-                "t_llm_first_token": round(t_llm_first_token, 4),
-                "t_first_clause_ready": round(t_first_clause_ready, 4),
+                "t_llm_request_sent": round(t0_llm, 4),
+                "t_llm_first_token": None,
+                "t_first_clause_ready": None,
+                "t_llm_done": round(t_llm_done, 4),
+                "t_tts_request_sent": round(t0_tts, 4),
                 "t_tts_first_chunk_ready": round(t_tts_ready, 4),
                 "t_ws_sent": round(t_ws_sent, 4),
                 "t_first_audio_scheduled": None,
-                "stt_ms": round((t_stt_done - t_done_or_vad_end) * 1000, 1),
-                "llm_ms": round((t_first_clause_ready - t_stt_done) * 1000, 1),
-                "tts_chunk0_ms": round((t_tts_ready - t_first_clause_ready) * 1000, 1),
+                "eos_to_stt_ms": round((t0_stt - t_done_or_vad_end) * 1000, 1),
+                "stt_ms": round((t_stt_done - t0_stt) * 1000, 1),
+                "stt_to_llm_gap_ms": round((t0_llm - t_stt_done) * 1000, 1),
+                "llm_ms": round((t_llm_done - t0_llm) * 1000, 1),
+                "llm_to_tts_gap_ms": round((t0_tts - t_llm_done) * 1000, 1),
+                "tts_chunk0_ms": round((t_tts_ready - t0_tts) * 1000, 1),
                 "ws_sent_ms": round((t_ws_sent - t_tts_ready) * 1000, 1),
                 "total_server_turn_s": round(t_ws_sent - t_done_or_vad_end, 3)
             }

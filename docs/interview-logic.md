@@ -78,6 +78,36 @@ To keep response latency under 3.0 seconds (median) and 5.0 seconds (p95), all h
    - When the candidate clicks "Done", the frontend recorder stops streaming, flushes the final audio frame across the WebSocket, and only then transmits `end_answer`.
    - This ensures the trailing words of candidate speech are fully captured and transcribed by STT.
 
+### 3.1 Adaptive Difficulty Band Source vs. Final Report Composite Scores
+
+A critical architectural distinction exists between **Live Adaptive Difficulty Decisions** and **Final Evaluation Report Scores**:
+
+1. **Which Score Drives the Adaptive Band (`LOW` / `MID` / `HIGH`)?**
+   - The live adaptive difficulty band is driven **exclusively by the light per-answer evaluation of the candidate's main question answer alone** (evaluated asynchronously in the background via `_main_eval_future` while the cross-question is in progress).
+   - This evaluation runs using the fast per-answer model (`gemini-3.5-flash-lite` or `qwen/qwen3.8-27b`).
+   - The resulting score is matched against the calibrated thresholds **for that specific model** ($T_{\text{low}}, T_{\text{high}}$) from `config.yaml`.
+   - The cross-answer has not yet been spoken when the main answer evaluation runs, so it does NOT influence the main answer score.
+
+2. **Which Score Drives the Final Assessment Report?**
+   - The final score displayed in Section 6 ("Per-Question Detailed Breakdown") of the report is the **Composite Exchange Evaluation** (`_eval_composite_exchange`).
+   - This composite evaluation assesses the candidate's **main answer and cross-question answer combined**, synthesized at the conclusion of the exchange and evaluated via the primary model (`qwen/qwen3.8-27b`).
+
+3. **Case Study & Discrepancy Analysis (Session `sess_1793243279758_kxyi8y`):**
+   In session `sess_1793243279758_kxyi8y` (Customer Support), Exchange 2 appeared to have a mismatch: the report displayed a composite score of `3.8 / 10` ($37.5 / 100$), yet the live decision engine categorized it as `LOW` and decreased difficulty from 2 to 1.
+   
+   | Exchange | Spoken Utterance Evaluated | Evaluator Model | Raw Likert (1-5) | Score (/100) | Model Thresholds ($T_{\text{low}} / T_{\text{high}}$) | Resulting Band |
+   | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
+   | **Ex 1: Main Answer Alone** (Live Band Driver) | *"So the very first thing that I did with them is I asked them very very calmly..."* | `gemini-3.5-flash-lite` | Rel: 3.0, Dep: 2.5, Str: 3.0, Prof: 3.0 | **$47.5$** | $29.4 / 65.2$ | **`MID`** |
+   | **Ex 1: Composite** (Report Stored) | Main Answer + Cross Answer | `qwen/qwen3.8-27b` | Rel: 5.0, Dep: 3.8, Str: 5.0, Prof: 5.0 | **$47.0$** (`4.7/10`) | $22.0 / 67.5$ | - |
+   | **Ex 2: Main Answer Alone** (Live Band Driver) | *"Urgent support is urgent support. We have to focus on them very first, after which I will focus on the second one..."* | `gemini-3.5-flash-lite` | Rel: 3.0, Dep: 1.0, Str: 2.0, Prof: 2.0 (weighted avg 1.95) | **$23.8$** | $29.4 / 65.2$ | **`LOW`** |
+   | **Ex 2: Composite** (Report Stored) | Main Answer + Cross Answer (*"If that's the scenario, then we have to focus on that one also..."*) | `qwen/qwen3.8-27b` | Rel: 5.0, Dep: 2.5, Str: 2.5, Prof: 5.0 | **$37.5$** (`3.8/10`) | $22.0 / 67.5$ | - |
+
+   **Root Cause of the Apparent Mismatch:**
+   - On Exchange 2, the candidate's initial main answer was brief and vague, scoring only **$23.8 / 100$** under `gemini-3.5-flash-lite`. Because $23.8 \le T_{\text{low}} = 29.4$, the adaptive engine correctly triggered a **`LOW`** band and reduced difficulty to 1 for Question 3.
+   - However, when asked the cross-question (*"What if that second ticket is from a key enterprise client?"*), the candidate redeemed their response by acknowledging enterprise SLA importance.
+   - The composite evaluation scored both answers together at **`3.8 / 10`** ($37.5 / 100$).
+   - The engine behaves correctly: live branching was governed by the candidate's weak initial main answer ($23.8 \le 29.4$), while the final report reflects the fuller picture of the combined dialogue ($3.8 / 10$).
+
 ---
 
 ## 4. Scoring & Report Calculation

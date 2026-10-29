@@ -94,7 +94,7 @@ def test_score_and_answer_strictly_attached_to_correct_exchange():
 
     # Row 4 is unasked
     assert summary[3]["question_id"] == "q_4"
-    assert summary[3]["status"] == "Not answered"
+    assert summary[3]["status"] == "Not asked"
     assert summary[3]["score_10"] == 0.0
 
     # Negative test: If composite futures are deliberately swapped (off-by-one simulation)

@@ -1,5 +1,11 @@
 # Real End-to-End Latency Report (Live Providers)
 
+> [!WARNING]
+> **SYNTHETIC TIMESTAMPS INVALIDATION NOTICE (Prompt 12 Audit Correction):**  
+> All prior latency tables utilizing intermediate columns `t_llm_first_token` and `t_first_clause_ready` are formally marked **INVALID**.  
+> **Root Cause:** In earlier versions of `backend/ws_handler.py`, intermediate timestamps (`t_llm_first_token` and `t_first_clause_ready`) were synthesized using mathematical heuristics (`t0_llm + min(0.200, llm_delta * 0.4)` and `min(0.350, llm_delta * 0.7)`) rather than physical stream telemetry. Because the conversational LLM is non-streaming, these sub-stages were simulated.  
+> As of Prompt 12, all synthetic formulas are purged. Real physical events only are captured (with non-streaming events recorded as null), and latency is strictly measured from the physical end-of-speech event (`t_done_or_vad_end`).
+
 - **Date & Timestamp**: `2026-10-21 12:00:10 UTC`
 - **Test Harness**: `scripts/benchmark_e2e_latency.py`
 - **Providers Used**:

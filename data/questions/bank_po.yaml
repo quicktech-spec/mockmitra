@@ -1,7 +1,18 @@
 role: "Bank PO"
-description: "Interview question bank for Bank Probationary Officer (Bank PO) roles."
+description: "Interview question bank for Bank Probationary Officer (Bank PO) roles across multiple seniority levels."
 
 levels:
+  fresher:
+    warm_up: "Welcome to your Bank Probationary Officer interview. Please introduce yourself and share what drew you toward a career in public sector banking."
+    main_questions:
+      - "What are the primary differences between savings, current, and recurring deposit accounts, and who are their typical users?"
+      - "Explain the importance of Know Your Customer (KYC) guidelines and what basic documents you verify when opening a new account."
+      - "If a customer approaches the counter confused about digital banking or UPI fraud, how would you assist them with empathy and patience?"
+      - "How do central bank monetary policy tools such as the Repo Rate and Cash Reserve Ratio (CRR) influence commercial bank lending?"
+      - "Describe the essential checks you must perform before passing and clearing a high-value physical cheque over the branch counter."
+      - "If you notice an arithmetic or ledger discrepancy at the end of the day during cash closing, what steps do you take to trace it?"
+    closing: "Thank you for explaining these foundational banking concepts. That concludes our interview session today. Best of luck!"
+
   "1-3 years":
     warm_up: "Welcome to your Bank Probationary Officer interview. Please introduce yourself and summarize your banking or finance background."
     main_questions:
@@ -12,3 +23,14 @@ levels:
       - "How do you prioritize cross-selling banking products and deposit mobilization while maintaining meticulous branch regulatory compliance?"
       - "What measures do you take to monitor potential Non-Performing Assets (NPAs) and initiate early loan recovery workflows?"
     closing: "Thank you for sharing your banking operations insights. That completes our interview session. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your branch banking leadership experience, credit appraisal portfolio, and statutory audit achievements."
+    main_questions:
+      - "How do you structure and manage a high-value corporate working capital consortium loan while mitigating sector-specific concentration risk?"
+      - "Describe your end-to-end strategy for managing stressed asset accounts and restructuring Non-Performing Assets (NPAs) under SARFAESI guidelines."
+      - "How do you maintain branch operational risk controls, internal audit ratings, and strict statutory compliance during aggressive business growth?"
+      - "Tell me about a time you managed branch liquidity during a severe cash crunch or regional deposit outflow."
+      - "How do you lead, mentor, and motivate cross-functional branch staff to achieve demanding CASA deposit and third-party fee targets?"
+      - "What governance frameworks and forensic audit checks do you employ to detect and neutralize insider fraud or systematic cyber threats?"
+    closing: "Thank you for sharing your comprehensive banking leadership insights. That concludes our interview session. Best of luck!"

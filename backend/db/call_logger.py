@@ -94,7 +94,9 @@ def log_call(
     user_id: str = "default_user",
     estimated_cost_usd: Optional[float] = None,
     key_slot: Optional[str] = None,
-    rotation_count: int = 0
+    rotation_count: int = 0,
+    total_tokens: Optional[int] = None,
+    reasoning_tokens: int = 0
 ) -> int:
     """
     Persists call telemetry (tokens, latency, cost, status).
@@ -103,7 +105,14 @@ def log_call(
     from backend.db.database import SessionLocal
     from backend.db.models import CallLog
 
-    total_tokens = input_tokens + output_tokens
+    input_tokens = int(input_tokens) if isinstance(input_tokens, (int, float)) else 0
+    output_tokens = int(output_tokens) if isinstance(output_tokens, (int, float)) else 0
+    reasoning_tokens = int(reasoning_tokens) if isinstance(reasoning_tokens, (int, float)) else 0
+
+    if total_tokens is None or not isinstance(total_tokens, (int, float)):
+        total_tokens = input_tokens + output_tokens + reasoning_tokens
+    else:
+        total_tokens = max(int(total_tokens), input_tokens + output_tokens + reasoning_tokens)
     if estimated_cost_usd is None:
         estimated_cost_usd = calculate_estimated_cost(
             call_type=call_type,

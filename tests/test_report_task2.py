@@ -38,12 +38,12 @@ init_db()
 
 def test_unified_scale_10_formula():
     """Verify (x - 1) / 4 * 10 transformation properties."""
-    assert to_scale_10(1.0) == 0.0
-    assert to_scale_10(5.0) == 10.0
-    assert to_scale_10(3.0) == 5.0
-    assert to_scale_10(2.0) == 2.5
-    assert to_scale_10(4.0) == 7.5
-    assert to_scale_10(None) is None
+    assert to_scale_10(1.0, is_likert=True) == 0.0
+    assert to_scale_10(5.0, is_likert=True) == 10.0
+    assert to_scale_10(3.0, is_likert=True) == 5.0
+    assert to_scale_10(2.0, is_likert=True) == 2.5
+    assert to_scale_10(4.0, is_likert=True) == 7.5
+    assert to_scale_10(None, is_likert=True) is None
 
 
 def test_zero_answers_report():
@@ -333,7 +333,7 @@ def test_markdown_report_formatting_out_of_10():
     assert "/10" in md
     # Must have explanation and all 6 rows
     assert "Average on answered questions only:" in md
-    assert "7.2/10 (4 of 6 answered)" in md
+    assert "7.2/10 (4 of 6 answered" in md
     assert "Q1" in md and "Q6" in md
 
 
@@ -511,7 +511,7 @@ def test_item_h_provisional_report_text_4_planned_3_answered_2_scored_1_unscorab
     assert "**Provisional**" in md_text
     assert "| Q1 | How do you triage critical customer bugs? | Scored | 8.0/10 |" in md_text
     assert "| Q2 | How do you communicate during an outage? | Scored | 7.0/10 |" in md_text
-    assert "| Q3 | Describe a difficult conflict with engineering. | Answer recorded - scoring unavailable | - |" in md_text
+    assert "| Q3 | Describe a difficult conflict with engineering. | Answer recorded - scoring unavailable | 0.0/10 |" in md_text
     assert "| Q4 | What steps do you take when SLA is breached? | Not answered | 0.0/10 |" in md_text
 
 

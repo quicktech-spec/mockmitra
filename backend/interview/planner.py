@@ -45,27 +45,16 @@ class InterviewPlan(BaseModel):
     length: str = Field(default="10 minutes", description="Interview duration")
     is_vague_role: bool = Field(default=False, description="Flag indicating if the entered role was broad or vague")
     vague_role_notice: Optional[str] = Field(default=None, description="Notice message if vague role was detected")
+    bank_source: str = Field(default="generated", description="Question bank filename or 'generated'")
     questions: List[PlannedQuestion] = Field(..., min_length=3, description="Structured interview questions")
+
+    @property
+    def main_questions(self) -> List[PlannedQuestion]:
+        """Returns all main questions excluding warm_up and closing."""
+        return [q for q in self.questions if q.category not in ("warm_up", "closing")]
 
     @model_validator(mode="after")
     def validate_structure(self) -> "InterviewPlan":
-        # Ensure at least 4 questions total by inserting a role behavioral question if model returned only 3
-        if len(self.questions) < 4:
-            has_behavioral = any(q.category == "behavioral_star" for q in self.questions)
-            if not has_behavioral:
-                self.questions.insert(
-                    -1 if len(self.questions) > 1 else len(self.questions),
-                    PlannedQuestion(
-                        text=f"Describe a challenging situation or obstacle you resolved in your work related to {self.role}.",
-                        category="behavioral_star",
-                        difficulty=2,
-                        ideal_points=[
-                            "Context and problem framing using STAR method",
-                            "Specific actions taken with tools and methodologies",
-                            "Measurable positive resolution and team impact"
-                        ]
-                    )
-                )
         # Ensure at least 1 warm_up and 1 closing exist
         has_warmup = any(q.category == "warm_up" for q in self.questions)
         has_closing = any(q.category == "closing" for q in self.questions)
@@ -191,13 +180,103 @@ class InterviewPlanner:
         length: str = "10 minutes",
         job_description: Optional[str] = "",
         cv: Optional[str] = "",
-        session_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        n_main_questions: Optional[int] = None,
+        allow_custom_role: bool = False
     ) -> InterviewPlan:
         """
-        Generates a customized interview plan for any free-text role using LLM structured output.
-        Enforces variety, protected-topic protection, and fallback safety.
+        Generates a customized interview plan for any supported role using verified question banks,
+        or dynamically for custom roles if explicitly allowed.
+        Enforces exact N main questions, protected-topic protection, and bank source attribution.
         """
         role_clean = role.strip()
+        from backend.interview.roles import resolve_role, get_role_or_raise
+        role_info = resolve_role(role_clean)
+        if role_info is None and not allow_custom_role:
+            get_role_or_raise(role_clean)
+
+        sess_id = session_id or f"session_{uuid.uuid4().hex[:8]}"
+
+        # Calculate exact target N main questions
+        if n_main_questions is not None:
+            target_n = max(1, int(n_main_questions))
+        else:
+            min_q, max_q = self._get_target_counts(length)
+            target_n = max_q - 2
+
+        # 1. Supported role with question bank: load directly from bank file
+        if role_info is not None:
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            yaml_path = os.path.join(base_dir, "data", "questions", role_info.bank_file)
+            if os.path.exists(yaml_path):
+                import yaml
+                with open(yaml_path, "r", encoding="utf-8") as f:
+                    ydata = yaml.safe_load(f) or {}
+
+                norm_level = level.lower().strip()
+                lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
+
+                warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
+                closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                main_qs = list(lvl.get("main_questions", []))
+
+                if len(main_qs) < target_n:
+                    logger.warning(
+                        "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
+                        role_info.bank_file, len(main_qs), target_n, len(main_qs)
+                    )
+                    target_n = len(main_qs)
+
+                chosen_main_qs = main_qs[:target_n]
+
+                questions = [
+                    PlannedQuestion(
+                        text=warmup,
+                        category="warm_up",
+                        difficulty=1,
+                        ideal_points=[
+                            "Clear introduction of professional background",
+                            "Key achievements and skills relevant to the role",
+                            "Demonstrated interest and motivation"
+                        ]
+                    )
+                ]
+                for idx, q_text in enumerate(chosen_main_qs, start=1):
+                    questions.append(PlannedQuestion(
+                        text=q_text,
+                        category="role_domain" if idx % 2 == 1 else "behavioral_star",
+                        difficulty=2,
+                        ideal_points=[
+                            "Context framing and structured scenario explanation",
+                            "Concrete methodologies, actions, and tooling employed",
+                            "Quantified positive resolution, business impact, and learnings"
+                        ]
+                    ))
+                questions.append(PlannedQuestion(
+                    text=closing,
+                    category="closing",
+                    difficulty=1,
+                    ideal_points=[
+                        "Concise professional closing reflection",
+                        "Thoughtful inquiry regarding team culture or next steps",
+                        "Polite conclusion"
+                    ]
+                ))
+
+                plan = InterviewPlan(
+                    role=role_info.display_name,
+                    level=level,
+                    language=language,
+                    length=length,
+                    is_vague_role=False,
+                    vague_role_notice=None,
+                    bank_source=role_info.bank_file,
+                    questions=questions
+                )
+                self.record_plan_questions(plan, session_id=sess_id)
+                return plan
+
+        # 2. Custom role (only reached if allow_custom_role is True)
         is_vague = detect_vague_role(role_clean)
         vague_notice = None
         if is_vague:
@@ -206,119 +285,18 @@ class InterviewPlanner:
                 "A general-competency plan (evaluating problem-solving, communication, teamwork, and ownership) has been generated."
             )
 
-        min_q, max_q = self._get_target_counts(length)
-
-        # Retrieve last 30 questions for this role to prevent duplication
-        recent_questions = get_recent_questions_for_role(role_clean, limit=30)
-        recent_context = ""
-        if recent_questions:
-            recent_context = (
-                "RECENTLY ASKED QUESTIONS FOR THIS ROLE (MANDATORY NEGATIVE CONSTRAINT: "
-                "DO NOT REPEAT, DUPLICATE, OR CLOSELY PARAPHRASE ANY OF THESE SCENARIOS OR QUESTIONS):\n"
-                + "\n".join(f"- {q}" for q in recent_questions[:30])
-                + "\nYOU MUST ASK QUESTIONS COVERING COMPLETELY DIFFERENT PROBLEMS, TOPICS, AND SCENARIOS."
-            )
-
-        # Additional JD and CV context
-        extra_context = ""
-        if job_description and job_description.strip():
-            extra_context += f"\nPASTED JOB DESCRIPTION:\n{job_description.strip()[:1500]}\n"
-        if cv and cv.strip():
-            extra_context += f"\nCANDIDATE CV / RESUME:\n{cv.strip()[:1500]}\n"
-
-        # Varied focus topics to ensure diverse question dimensions across runs
-        is_support = any(kw in role_clean.lower() for kw in ["support", "service", "helpdesk", "call center", "care", "agent"])
-        is_hr_or_manager = any(kw in role_clean.lower() for kw in ["hr", "human resource", "recruit", "talent", "hiring", "lead", "manager", "head"])
-        is_senior = "senior" in str(level).lower() or "5+" in str(level).lower() or "lead" in str(level).lower()
-
-        if is_support:
-            focus_angles = [
-                "handling deeply upset or angry customer de-escalation and retention",
-                "urgent triage and prioritizing incoming tickets during high-volume spikes or outages",
-                "structured troubleshooting and root-cause discovery for technical glitches",
-                "collaborating with product and engineering teams on bug reports and documentation gaps",
-                "maintaining empathy, patience, and high CSAT under strict SLA targets",
-                "handling difficult policy enforcement while preserving customer trust"
-            ]
-        elif not is_hr_or_manager and not is_senior:
-            # Individual contributor roles (fresher, 1-3 years): no onboarding/hiring angles
-            focus_angles = [
-                "cross-functional stakeholder communication and conflict resolution",
-                "crisis management, emergency triaging, and urgent incident response",
-                "prioritization under tight deadlines and competing task trade-offs",
-                "data-driven metrics, quality assurance, and execution best practices",
-                "customer or user feedback integration and problem-solving",
-                "handling ambiguous project requirements or shifting priorities"
-            ]
-        else:
-            focus_angles = [
-                "cross-functional stakeholder conflict and negotiation",
-                "crisis management, emergency triaging, and urgent incident response",
-                "budgeting, resource trade-offs, and technical debt decisions",
-                "team mentorship, coaching, and onboarding junior members",
-                "data-driven metrics, retrospective process optimization, and KPIs",
-                "customer dissatisfaction escalation and recovery strategies",
-                "vendor evaluation, external dependency failures, and contract management",
-                "scope change management and handling shifting executive priorities"
-            ]
-
-        chosen_angles = random.sample(focus_angles, min(2, len(focus_angles)))
-        angle_hint = f"Focus particularly on unique aspects such as: {chosen_angles[0]} AND {chosen_angles[1]}."
-
-        role_enforcement_note = ""
-        if is_support:
-            role_enforcement_note = "\nMANDATORY: This is a Customer Support interview. NEVER ask questions about recruiting, hiring, or onboarding new employees. Focus strictly on customer empathy, de-escalation, troubleshooting, and support workflows.\n"
-
-        # Unique entropy seed to guarantee variation
-        entropy_token = f"seed_{random.randint(100000, 999999)}_{uuid.uuid4().hex[:6]}"
-
-        user_prompt = f"""Plan an interview for:
-- Job Role: {role_clean}
-- Seniority Level: {level}
-- Language: {language}
-- Target Duration: {length} (Target question count: {min_q} to {max_q} questions total)
-- Variety Focus: {angle_hint}
-- Randomness Token: {entropy_token}
-{role_enforcement_note}
-{extra_context}
-{recent_context}
-
-Generate the structured JSON plan now with 1 warm_up, role_domain and behavioral_star questions, and 1 closing question.
-Ensure questions are completely unique and do not borrow phrasing or scenarios from previous questions.
-"""
-
-        messages = [
-            {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt}
-        ]
-
-        model_name = getattr(self.settings, "planner_model", "qwen/qwen3.8-27b")
-        sess_id = session_id or f"session_{uuid.uuid4().hex[:8]}"
-
-        # Attempt 1: Call with json_object mode
-        try:
-            plan = self._call_model_for_plan(model_name, messages, role_clean, level, language, length, is_vague, vague_notice)
-            self.record_plan_questions(plan, session_id=sess_id)
-            return plan
-        except Exception as e:
-            logger.warning("Planner initial call failed (%s). Retrying with schema reminder...", e)
-
-        # Attempt 2: Retry with explicit reminder
-        try:
-            retry_messages = messages + [
-                {"role": "assistant", "content": '{"error": "invalid format"}'},
-                {"role": "user", "content": "Please output strictly the valid JSON object conforming to the schema with all required fields."}
-            ]
-            plan = self._call_model_for_plan(model_name, retry_messages, role_clean, level, language, length, is_vague, vague_notice)
-            self.record_plan_questions(plan, session_id=sess_id)
-            return plan
-        except Exception as retry_err:
-            logger.error("Planner retry failed (%s). Falling back to safe question bank.", retry_err)
-
-        # Fallback to local question bank
-        fallback_plan = self._build_fallback_plan(role_clean, level, language, length, is_vague, vague_notice)
-        self.record_plan_questions(fallback_plan, session_id=sess_id)
-        return fallback_plan
+        fb_plan = self._build_fallback_plan(
+            role=role_clean,
+            level=level,
+            language=language,
+            length=length,
+            is_vague=is_vague,
+            vague_notice=vague_notice,
+            n_main_questions=target_n,
+            allow_custom_role=allow_custom_role
+        )
+        self.record_plan_questions(fb_plan, session_id=sess_id)
+        return fb_plan
 
     def _call_model_for_plan(
         self,
@@ -420,105 +398,112 @@ Ensure questions are completely unique and do not borrow phrasing or scenarios f
         language: str,
         length: str,
         is_vague: bool,
-        vague_notice: Optional[str]
+        vague_notice: Optional[str],
+        n_main_questions: Optional[int] = None,
+        allow_custom_role: bool = True
     ) -> InterviewPlan:
-        """Constructs a guaranteed valid plan using data/questions or generic bank with random order."""
-        min_q, max_q = self._get_target_counts(length)
+        """Constructs a guaranteed valid plan using data/questions or generic bank with exact N honored."""
+        if n_main_questions is not None:
+            target_n = max(1, int(n_main_questions))
+        else:
+            min_q, max_q = self._get_target_counts(length)
+            target_n = max_q - 2
 
-        # Check local yaml banks
-        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        role_snake = role.lower().replace(" ", "_").replace("-", "_")
-        yaml_path = os.path.join(base_dir, "data", "questions", f"{role_snake}.yaml")
+        from backend.interview.roles import resolve_role, get_role_or_raise
+        role_info = resolve_role(role)
+
+        if role_info is None and not allow_custom_role:
+            get_role_or_raise(role)
 
         questions = []
-        if os.path.exists(yaml_path):
-            try:
-                import yaml
-                with open(yaml_path, "r", encoding="utf-8") as f:
-                    ydata = yaml.safe_load(f)
-                norm_level = level.lower().strip()
-                lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
-                
-                warmup = lvl.get("warm_up", f"Welcome to the interview. Please introduce yourself and your background relevant to {role}.")
-                questions.append(PlannedQuestion(
-                    text=warmup,
-                    category="warm_up",
-                    difficulty=1,
-                    ideal_points=["Clear introduction of career background", "Key technical or functional achievements", "Motivation for this role"]
-                ))
+        bank_source = "generated"
 
-                main_qs = lvl.get("main_questions", [])
-                random.shuffle(main_qs)
-                for q_text in main_qs[:max_q - 2]:
+        if role_info is not None:
+            bank_source = role_info.bank_file
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            yaml_path = os.path.join(base_dir, "data", "questions", role_info.bank_file)
+            if os.path.exists(yaml_path):
+                try:
+                    import yaml
+                    with open(yaml_path, "r", encoding="utf-8") as f:
+                        ydata = yaml.safe_load(f) or {}
+                    norm_level = level.lower().strip()
+                    lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
+
+                    warmup = lvl.get("warm_up", f"Welcome to the interview. Please introduce yourself and your background relevant to {role_info.display_name}.")
                     questions.append(PlannedQuestion(
-                        text=q_text,
-                        category="role_domain" if len(questions) % 2 == 1 else "behavioral_star",
-                        difficulty=random.choice([1, 2, 3]),
-                        ideal_points=["Context and problem description", "Concrete actions taken with tools/methodologies", "Measurable outcomes and learnings"]
+                        text=warmup,
+                        category="warm_up",
+                        difficulty=1,
+                        ideal_points=["Clear introduction of career background", "Key technical or functional achievements", "Motivation for this role"]
                     ))
 
-                closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
-                questions.append(PlannedQuestion(
-                    text=closing,
-                    category="closing",
-                    difficulty=1,
-                    ideal_points=["Clear final remarks", "Professional closing questions", "Enthusiasm for next steps"]
-                ))
-            except Exception as e:
-                logger.warning("Error reading fallback YAML: %s", e)
+                    main_qs = list(lvl.get("main_questions", []))
+                    if len(main_qs) < target_n:
+                        logger.warning("Bank %s has %d questions, fewer than %d. Capping to %d.", role_info.bank_file, len(main_qs), target_n, len(main_qs))
+                        target_n = len(main_qs)
 
-        # If questions still empty (e.g. unknown role), build general competency bank
+                    for idx, q_text in enumerate(main_qs[:target_n], start=1):
+                        questions.append(PlannedQuestion(
+                            text=q_text,
+                            category="role_domain" if idx % 2 == 1 else "behavioral_star",
+                            difficulty=2,
+                            ideal_points=["Context and problem description", "Concrete actions taken with tools/methodologies", "Measurable outcomes and learnings"]
+                        ))
+
+                    closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                    questions.append(PlannedQuestion(
+                        text=closing,
+                        category="closing",
+                        difficulty=1,
+                        ideal_points=["Clear final remarks", "Professional closing questions", "Enthusiasm for next steps"]
+                    ))
+                except Exception as e:
+                    logger.warning("Error reading fallback YAML: %s", e)
+
+        # If custom role allowed and no bank exists, build general competency bank with grammatically correct wording
         if len(questions) < 4:
+            bank_source = "generated"
+            generic_pool = [
+                f"What methodologies and quality practices do you follow to ensure high performance and reliability in {role}?",
+                "Describe a high-stakes or time-sensitive challenge you encountered in a recent project. How did you prioritize and resolve it?",
+                "Tell me about a situation where you had a disagreement with a team member or stakeholder regarding a project requirement.",
+                f"How do you stay updated with industry trends and continuously upgrade your skills in {role}?",
+                "Walk me through how you prioritize competing tasks and deadlines when multiple high-urgency requests arrive simultaneously.",
+                "Describe a time you identified a process inefficiency or bottleneck in your workflow and took initiative to improve it."
+            ]
+            chosen_generic = generic_pool[:target_n]
+
             questions = [
                 PlannedQuestion(
                     text=f"Welcome to your interview for {role}. To start, could you please introduce yourself and summarize your professional journey?",
                     category="warm_up",
                     difficulty=1,
                     ideal_points=["Clear professional background", "Highlighting core skills", "Expressing interest in the position"]
-                ),
-                PlannedQuestion(
-                    text=f"What methodologies and quality practices do you follow to ensure high performance and reliability as a {role}?",
-                    category="role_domain",
-                    difficulty=2,
-                    ideal_points=["Specific technical or domain workflow", "Quality control and error mitigation", "Handling unexpected delays"]
-                ),
-                PlannedQuestion(
-                    text="Describe a high-stakes or time-sensitive challenge you encountered in a recent project. How did you prioritize and resolve it?",
-                    category="behavioral_star",
-                    difficulty=2,
-                    ideal_points=["STAR method structured response", "Specific personal contributions", "Quantified positive impact"]
-                ),
-                PlannedQuestion(
-                    text="Tell me about a situation where you had a disagreement with a team member or stakeholder regarding a project requirement.",
-                    category="behavioral_star",
-                    difficulty=2,
-                    ideal_points=["Active listening and empathy", "Constructive debate focusing on business goals", "Successful collaborative resolution"]
-                ),
-                PlannedQuestion(
-                    text=f"How do you stay updated with industry trends and continuously upgrade your skills in {role}?",
-                    category="role_domain",
-                    difficulty=1,
-                    ideal_points=["Continuous learning habits", "Applying new learnings to work", "Knowledge sharing with team"]
-                ),
-                PlannedQuestion(
-                    text="Thank you for your responses today. Do you have any questions for me regarding this role or our team?",
-                    category="closing",
-                    difficulty=1,
-                    ideal_points=["Thoughtful inquiry about team culture or goals", "Reiterating enthusiasm for the role", "Professional conclusion"]
                 )
             ]
-
-        # Slice to requested count
-        if len(questions) > max_q:
-            questions = [questions[0]] + questions[1:max_q - 1] + [questions[-1]]
+            for idx, q_text in enumerate(chosen_generic, start=1):
+                questions.append(PlannedQuestion(
+                    text=q_text,
+                    category="role_domain" if idx % 2 == 1 else "behavioral_star",
+                    difficulty=2,
+                    ideal_points=["STAR method structured response", "Specific personal contributions", "Quantified positive impact"]
+                ))
+            questions.append(PlannedQuestion(
+                text="Thank you for your responses today. Do you have any questions for me regarding this role or our team?",
+                category="closing",
+                difficulty=1,
+                ideal_points=["Thoughtful inquiry about team culture or goals", "Reiterating enthusiasm for the role", "Professional conclusion"]
+            ))
 
         return InterviewPlan(
-            role=role,
+            role=role_info.display_name if role_info else role,
             level=level,
             language=language,
             length=length,
             is_vague_role=is_vague,
             vague_role_notice=vague_notice,
+            bank_source=bank_source,
             questions=questions
         )
 

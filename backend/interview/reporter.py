@@ -25,6 +25,7 @@ def format_session_markdown(
     explanation = getattr(report, "calculation_explanation", "")
     answered_avg = getattr(report, "answered_average_10", 0.0)
     answered_cnt = getattr(report, "answered_count", 0)
+    scored_cnt = getattr(report, "scored_turns_count", 0)
     total_q = getattr(report, "total_planned_questions", 0)
     summary_rows = getattr(report, "turns_summary", []) or turns_summary or []
 
@@ -52,7 +53,7 @@ def format_session_markdown(
 | **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 | 20% | Ownership & accountability |
 | **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **100%** | **{status_label}** |
 
-**Average on answered questions only:** {answered_avg:.1f}/10 ({answered_cnt} of {total_q} answered)
+**Average on answered questions only:** {answered_avg:.1f}/10 ({answered_cnt} of {total_q} answered, {scored_cnt} scored)
 
 ### How this score was calculated:
 {explanation or f"Overall Score = (Sum of question scores) / ({total_q} * 10) * 100 = {overall_score:.1f}/100"}
@@ -88,16 +89,25 @@ def format_session_markdown(
         md += "\n---\n\n## 6. Per-Question Detailed Breakdown (All Planned Questions)\n\n"
         md += "| Question # | Question Text | Status | Score (0-10) |\n"
         md += "|:----------:|:--------------|:------:|:------------:|\n"
+        fallback_notes = []
         for row in summary_rows:
             q_num = row.get("question_number", "-")
             q_txt = row.get("question_text", "").replace("|", "/")[:100]
             st = row.get("status", "Not answered")
             sc = row.get("score_10", 0.0)
-            if "scoring unavailable" in st.lower():
-                score_str = "-"
-            else:
-                score_str = f"{sc:.1f}/10"
+            had_fb = bool(row.get("had_fallback", False))
+            fb_model = row.get("model_used") or "gemini-3.5-flash-lite"
+            if had_fb:
+                fallback_notes.append(f"- **Q{q_num} scored by fallback model ({fb_model})**")
+                if "scored" in st.lower():
+                    st = f"Scored (fallback: {fb_model})"
+            score_str = f"{sc:.1f}/10"
             md += f"| Q{q_num} | {q_txt} | {st} | {score_str} |\n"
+
+        if fallback_notes:
+            md += "\n### Scoring Model Disclosures\n"
+            for fn in fallback_notes:
+                md += f"{fn}\n"
 
     return md
 

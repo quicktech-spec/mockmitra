@@ -41,6 +41,7 @@ class STTResult:
     error: Optional[str] = None
     retries_count: int = 0
     script: str = "latin"         # "latin" or "devanagari"
+    segments: Optional[list] = None
 
 class GroqSTTAdapter:
     def __init__(self, settings: Optional[Settings] = None, groq_pool: Optional[KeyPool] = None):
@@ -254,6 +255,25 @@ class GroqSTTAdapter:
                 transcript_text = getattr(resp, "text", str(resp)).strip()
                 detected_lang = getattr(resp, "language", requested_lang or "auto")
 
+                segments_raw = getattr(resp, "segments", None)
+                parsed_segments = []
+                if segments_raw:
+                    for s in segments_raw:
+                        s_dict = s if isinstance(s, dict) else (s.model_dump() if hasattr(s, "model_dump") else getattr(s, "__dict__", {}))
+                        parsed_segments.append({
+                            "id": s_dict.get("id"),
+                            "start": round(float(s_dict.get("start", 0.0) or 0.0), 2),
+                            "end": round(float(s_dict.get("end", 0.0) or 0.0), 2),
+                            "text": str(s_dict.get("text", "")).strip(),
+                            "no_speech_prob": round(float(s_dict.get("no_speech_prob", 0.0) or 0.0), 4),
+                            "avg_logprob": round(float(s_dict.get("avg_logprob", 0.0) or 0.0), 4),
+                            "compression_ratio": round(float(s_dict.get("compression_ratio", 0.0) or 0.0), 2),
+                        })
+                    logger.info("STT Whisper segments count: %d", len(parsed_segments))
+                    for ps in parsed_segments:
+                        logger.info("  Segment [%.2fs - %.2fs]: text='%s', no_speech_prob=%.4f, avg_logprob=%.4f",
+                                    ps["start"], ps["end"], ps["text"], ps["no_speech_prob"], ps["avg_logprob"])
+
                 script_type = "devanagari" if contains_devanagari(transcript_text) else "latin"
 
                 try:
@@ -283,7 +303,8 @@ class GroqSTTAdapter:
                     encode_time_s=encode_time,
                     api_time_s=api_time,
                     retries_count=retries_count,
-                    script=script_type
+                    script=script_type,
+                    segments=parsed_segments
                 )
             except Exception as e:
                 api_time = time.perf_counter() - t0_api
@@ -300,7 +321,7 @@ class GroqSTTAdapter:
                         logger.info("Groq STT 429 on %s. Rotating to slot %s", slot, next_slot)
                         continue
                 if attempt < 2 and not is_429:
-                    time.sleep(1.0 * (attempt + 1))
+                    time.sleep(min(1.0, 0.5 * (attempt + 1)))
 
         # If all 3 attempts failed
         total_elapsed_ms = (encode_time + api_time) * 1000

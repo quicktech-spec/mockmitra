@@ -53,6 +53,13 @@ if os.path.exists(samples_dir):
 def redirect_to_listening_sheet():
     return RedirectResponse(url="/samples/listen.html")
 
+@app.get("/roles")
+@app.get("/api/roles")
+def list_supported_roles():
+    """Returns canonical supported role banks."""
+    from backend.interview.roles import get_supported_roles
+    return {"roles": get_supported_roles()}
+
 class StartSessionRequest(BaseModel):
     role: str = "Software Developer"
     level: str = "1-3 years"
@@ -92,6 +99,16 @@ def start_session_rest(req: StartSessionRequest):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Job description exceeds maximum allowed length of {settings.max_jd_length} characters."
+        )
+
+    # Validate role against canonical roles registry
+    from backend.interview.roles import resolve_role, get_role_or_raise
+    try:
+        role_info = get_role_or_raise(req.role)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(ve)
         )
 
     # Daily Cost Cap Check

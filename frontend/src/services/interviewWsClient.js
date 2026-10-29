@@ -216,13 +216,15 @@ export class InterviewWsClient {
         break;
       }
       case 'question_meta': {
+        this.lastQuestionMeta = payload;
         this.onQuestionMeta({
           turnId: payload.turn_id,
           questionId: payload.question_id,
           questionNo: payload.question_no,
           totalQuestions: payload.total_questions,
           difficulty: payload.difficulty,
-          isFollowup: !!payload.is_followup
+          isFollowup: !!payload.is_followup,
+          bankSource: payload.bank_source || 'generated'
         });
         break;
       }

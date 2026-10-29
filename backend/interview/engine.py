@@ -70,29 +70,29 @@ class InterviewEngine:
             if not self.main_questions:
                 self.main_questions = [q.text for q in self.plan.questions[1:]]
             self.closing_text = self.plan.questions[-1].text
+            self.bank_source = getattr(self.plan, "bank_source", "generated")
         else:
-            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            role_snake = self.role.lower().replace(" ", "_").replace("-", "_")
-            yaml_path = os.path.join(base_dir, "data", "questions", f"{role_snake}.yaml")
-            if os.path.exists(yaml_path):
-                # Load instantaneously from verified YAML question bank
-                self._load_question_bank(total_main_questions or 6)
-            elif total_main_questions is not None:
-                self._load_question_bank(total_main_questions)
-            else:
-                # Generate plan dynamically using LLM planner
-                self.plan = self.planner.plan_interview(
-                    role=self.role,
-                    level=self.level,
-                    language="Hinglish" if self.language == "hi" else "English",
-                    length=self.length,
-                    session_id=self.session_id
-                )
-                self.warm_up_text = self.plan.questions[0].text
-                self.main_questions = [q.text for q in self.plan.questions[1:-1]]
-                if not self.main_questions:
-                    self.main_questions = [q.text for q in self.plan.questions[1:]]
-                self.closing_text = self.plan.questions[-1].text
+            from backend.interview.roles import resolve_role, get_role_or_raise
+            role_info = resolve_role(self.role)
+            if role_info is None:
+                role_info = get_role_or_raise(self.role)
+            
+            target_n = total_main_questions if total_main_questions is not None else 4
+            self.plan = self.planner.plan_interview(
+                role=role_info.display_name,
+                level=self.level,
+                language="Hinglish" if self.language == "hi" else "English",
+                length=self.length,
+                session_id=self.session_id,
+                n_main_questions=target_n
+            )
+            self.warm_up_text = self.plan.questions[0].text
+            self.main_questions = [q.text for q in self.plan.questions[1:-1]]
+            if not self.main_questions:
+                self.main_questions = [q.text for q in self.plan.questions[1:]]
+            self.closing_text = self.plan.questions[-1].text
+            self.bank_source = getattr(self.plan, "bank_source", role_info.bank_file)
+            self._load_question_bank(len(self.main_questions))
 
         # State tracking
         self.state = "warm_up" # warm_up, main_question, follow_up, closing, completed
@@ -128,21 +128,82 @@ class InterviewEngine:
         self.last_decision: Optional[DecisionOutput] = None
         self.last_overhead_ms: float = 0.0
 
+    def _is_system_utterance(self, text: str) -> bool:
+        """Identifies system awkward prompts, repeat requests, and boilerplate utterances."""
+        if not text:
+            return False
+        clean = text.strip()
+        system_patterns = [
+            r"^(?:I didn't catch that|Could you please repeat|Please repeat your answer)",
+            r"^(?:Sure\.\s+The question is:|Zaroor\.\s+Question yeh hai:)",
+            r"^(?:Mujhe aawaaz nahi aayi)",
+            r"^(?:No response detected|Understood, moving to the next question|Theek hai, aage badhte hain)",
+        ]
+        for pat in system_patterns:
+            if re.search(pat, clean, flags=re.IGNORECASE):
+                return True
+        return False
+
     def record_asked_question(self, question_id: str, turn_id: int, text: str, raw_question: str = ""):
         """Records an actually asked main question with exact on-screen/spoken text."""
+        text_str = str(text or "")
+        clean_text = re.sub(
+            r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right|Theek hai)[,\.\s!\?-]*',
+            '',
+            text_str,
+            flags=re.IGNORECASE
+        ).strip()
+        if clean_text:
+            clean_text = clean_text[0].upper() + clean_text[1:]
+        effective_text = clean_text if clean_text else text_str
+
+        # Never allow system utterances or repeat prompts to be recorded as question text
+        if self._is_system_utterance(effective_text) and not raw_question:
+            return
+
         if question_id.startswith("q_") and not question_id.endswith("_fu") and question_id not in ("q_0", "q_closing"):
             for item in self.asked_main_questions:
                 if item["question_id"] == question_id:
-                    item["text"] = text
-                    item["turn_id"] = turn_id
-                    if raw_question:
-                        item["raw_question"] = raw_question
+                    # If this question already exists, NEVER overwrite it with a system utterance
+                    if self._is_system_utterance(effective_text):
+                        return
+                    if raw_question and not self._is_system_utterance(raw_question):
+                        clean_raw = re.sub(
+                            r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right|Theek hai)[,\.\s!\?-]*',
+                            '',
+                            raw_question,
+                            flags=re.IGNORECASE
+                        ).strip()
+                        if clean_raw:
+                            clean_raw = clean_raw[0].upper() + clean_raw[1:]
+                        item["raw_question"] = clean_raw or raw_question
+                        item["text"] = effective_text if not self._is_system_utterance(effective_text) else (clean_raw or raw_question)
+                        item["turn_id"] = turn_id
+                    elif not item.get("text") or self._is_system_utterance(item.get("text", "")):
+                        if not self._is_system_utterance(effective_text):
+                            item["text"] = effective_text
+                            item["turn_id"] = turn_id
+                    else:
+                        if not self._is_system_utterance(effective_text):
+                            item["text"] = effective_text
                     return
+            # New question being asked
+            q_text = effective_text if not self._is_system_utterance(effective_text) else raw_question
+            if self._is_system_utterance(q_text):
+                return
+            clean_raw = re.sub(
+                r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right|Theek hai)[,\.\s!\?-]*',
+                '',
+                raw_question,
+                flags=re.IGNORECASE
+            ).strip()
+            if clean_raw:
+                clean_raw = clean_raw[0].upper() + clean_raw[1:]
             self.asked_main_questions.append({
                 "question_id": question_id,
                 "turn_id": turn_id,
-                "text": text,
-                "raw_question": raw_question or text,
+                "text": q_text,
+                "raw_question": clean_raw or raw_question or q_text,
                 "q_idx": len(self.asked_main_questions)
             })
 
@@ -156,11 +217,11 @@ class InterviewEngine:
                 question=main_q,
                 answer=combined_answer
             )
-            from backend.interview.evaluator import to_scale_10
-            d_rel = to_scale_10(eval_res.scores.relevance) if eval_res.scores.relevance is not None else 5.0
-            d_dep = to_scale_10(eval_res.scores.depth_and_evidence) if eval_res.scores.depth_and_evidence is not None else 5.0
-            d_st = to_scale_10(eval_res.scores.structure_and_clarity) if eval_res.scores.structure_and_clarity is not None else 5.0
-            d_pr = to_scale_10(eval_res.scores.professionalism) if eval_res.scores.professionalism is not None else 5.0
+            from backend.interview.evaluator import likert_1_5_to_0_10
+            d_rel = likert_1_5_to_0_10(eval_res.scores.relevance) if eval_res.scores.relevance is not None else 5.0
+            d_dep = likert_1_5_to_0_10(eval_res.scores.depth_and_evidence) if eval_res.scores.depth_and_evidence is not None else 5.0
+            d_st = likert_1_5_to_0_10(eval_res.scores.structure_and_clarity) if eval_res.scores.structure_and_clarity is not None else 5.0
+            d_pr = likert_1_5_to_0_10(eval_res.scores.professionalism) if eval_res.scores.professionalism is not None else 5.0
             mean_q_score = round((d_rel + d_dep + d_st + d_pr) / 4.0, 1)
 
             return {
@@ -207,7 +268,7 @@ class InterviewEngine:
         Builds report rows strictly from asked turns (question_id and exact text spoken/shown),
         never from the plan by index. Unasked planned questions appear as 'Not answered' after them.
         """
-        from backend.interview.evaluator import to_scale_10
+        from backend.interview.evaluator import to_scale_10, likert_1_5_to_0_10
         summary = []
         total_n = len(self.main_questions) if self.main_questions else 6
         asked_texts = set()
@@ -228,9 +289,11 @@ class InterviewEngine:
             q_idx = asked.get("q_idx", idx - 1)
             q_id = asked.get("question_id", f"q_{idx}")
             q_text = asked.get("text", "")
-            raw_q = asked.get("raw_question", q_text)
+            raw_q = asked.get("raw_question", "")
+            display_question_text = raw_q if (self._is_system_utterance(q_text) and raw_q and not self._is_system_utterance(raw_q)) else (q_text or raw_q)
             asked_texts.add(raw_q)
             asked_texts.add(q_text)
+            asked_texts.add(display_question_text)
 
             res = None
             if q_idx in self._composite_futures:
@@ -238,78 +301,25 @@ class InterviewEngine:
                 try:
                     res = fut.result(timeout=20.0) if hasattr(fut, "result") else fut
                 except Exception as e:
-                    logger.warning("Error awaiting composite future for Q%d: %s. Retrying once (pinned, then fallback)...", idx, e)
-                    try:
-                        main_ans = asked.get("main_answer") or (self.last_main_answer if q_idx == self.current_question_idx else "")
-                        if main_ans:
-                            # 1. Try pinned model
-                            try:
-                                res = self._eval_composite_exchange(
-                                    asked.get("raw_question") or q_text,
-                                    main_ans,
-                                    asked.get("cross_question", ""),
-                                    asked.get("cross_answer", "")
-                                )
-                                if res and res.get("status") != "scored":
-                                    res = None
-                            except Exception:
-                                res = None
+                    logger.warning("Error awaiting composite future for Q%d: %s", idx, e)
+                    res = None
 
-                            # 2. If pinned failed, try fallback model
-                            if res is None:
-                                try:
-                                    fb_eval = self.evaluator.evaluate_answer(
-                                        role=self.role,
-                                        level=self.level,
-                                        question=asked.get("raw_question") or q_text,
-                                        answer=main_ans,
-                                        override_model=getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite")
-                                    )
-                                    d_rel = to_scale_10(fb_eval.scores.relevance) if fb_eval.scores.relevance is not None else 5.0
-                                    d_dep = to_scale_10(fb_eval.scores.depth_and_evidence) if fb_eval.scores.depth_and_evidence is not None else 5.0
-                                    d_st = to_scale_10(fb_eval.scores.structure_and_clarity) if fb_eval.scores.structure_and_clarity is not None else 5.0
-                                    d_pr = to_scale_10(fb_eval.scores.professionalism) if fb_eval.scores.professionalism is not None else 5.0
-                                    mean_q = round((d_rel + d_dep + d_st + d_pr) / 4.0, 1)
-                                    res = {
-                                        "score": mean_q,
-                                        "score_10": mean_q,
-                                        "dimensions": {"relevance": d_rel, "depth_and_evidence": d_dep, "structure_and_clarity": d_st, "professionalism": d_pr},
-                                        "status": "scored",
-                                        "main_answer": main_ans,
-                                        "evidence_quote": main_ans[:140],
-                                        "ideal_points_covered": fb_eval.ideal_points_covered,
-                                        "ideal_points_missed": fb_eval.ideal_points_missed,
-                                        "model_used": fb_eval.model_used,
-                                        "had_fallback": True
-                                    }
-                                except Exception as fb_err:
-                                    logger.warning("Fallback eval also failed for Q%d: %s", idx, fb_err)
-                    except Exception as retry_e:
-                        logger.warning("Composite eval retry also failed for Q%d: %s", idx, retry_e)
-                    if res is None:
-                        res = {
-                            "score": 0.0,
-                            "score_10": 0.0,
-                            "status": "Answer recorded - scoring unavailable",
-                            "main_answer": asked.get("main_answer", self.last_main_answer or ""),
-                            "evidence_quote": "Answer recorded - scoring unavailable",
-                            "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
-                        }
-
-            if res is None:
-                recorded = next((ex for ex in self.question_exchanges if ex.get("idx") == q_idx or ex.get("question_id") == q_id), None)
-                if recorded and str(recorded.get("status", "")).lower() == "scored":
-                    sc = recorded.get("score_10") or recorded.get("score", 5.0)
-                    dims = recorded.get("dimensions") or {"relevance": sc, "depth_and_evidence": sc, "structure_and_clarity": sc, "professionalism": sc}
-                    res = {
-                        "score": sc,
-                        "status": "scored",
-                        "main_answer": recorded.get("main_answer", ""),
-                        "evidence_quote": recorded.get("main_answer", "")[:140],
-                        "dimensions": dims,
-                        "ideal_points_covered": [],
-                        "ideal_points_missed": []
-                    }
+            recorded = next((ex for ex in self.question_exchanges if ex.get("idx") == q_idx or ex.get("question_id") == q_id), None)
+            if res is None and recorded and str(recorded.get("status", "")).lower() == "scored":
+                sc = recorded.get("score_10") or recorded.get("score", 5.0)
+                dims = recorded.get("dimensions") or {"relevance": sc, "depth_and_evidence": sc, "structure_and_clarity": sc, "professionalism": sc}
+                res = {
+                    "score": sc,
+                    "score_10": sc,
+                    "status": "scored",
+                    "main_answer": recorded.get("main_answer", ""),
+                    "evidence_quote": recorded.get("main_answer", "")[:140],
+                    "dimensions": dims,
+                    "ideal_points_covered": recorded.get("ideal_points_covered", []),
+                    "ideal_points_missed": recorded.get("ideal_points_missed", []),
+                    "model_used": recorded.get("model_used", getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")),
+                    "had_fallback": bool(recorded.get("had_fallback", False))
+                }
 
             # If still None, check if candidate answered main question before end
             if res is None and q_idx == self.current_question_idx and self.last_main_answer:
@@ -317,23 +327,88 @@ class InterviewEngine:
                     try:
                         eval_m = self._main_eval_future.result(timeout=10.0)
                         dim_map = {
-                            "relevance": to_scale_10(eval_m.scores.relevance) if eval_m.scores.relevance is not None else 5.0,
-                            "depth_and_evidence": to_scale_10(eval_m.scores.depth_and_evidence) if eval_m.scores.depth_and_evidence is not None else 5.0,
-                            "structure_and_clarity": to_scale_10(eval_m.scores.structure_and_clarity) if eval_m.scores.structure_and_clarity is not None else 5.0,
-                            "professionalism": to_scale_10(eval_m.scores.professionalism) if eval_m.scores.professionalism is not None else 5.0,
+                            "relevance": likert_1_5_to_0_10(eval_m.scores.relevance) if eval_m.scores.relevance is not None else 5.0,
+                            "depth_and_evidence": likert_1_5_to_0_10(eval_m.scores.depth_and_evidence) if eval_m.scores.depth_and_evidence is not None else 5.0,
+                            "structure_and_clarity": likert_1_5_to_0_10(eval_m.scores.structure_and_clarity) if eval_m.scores.structure_and_clarity is not None else 5.0,
+                            "professionalism": likert_1_5_to_0_10(eval_m.scores.professionalism) if eval_m.scores.professionalism is not None else 5.0,
                         }
                         sc = round(sum(dim_map.values()) / 4.0, 1)
                         res = {
                             "score": sc,
+                            "score_10": sc,
                             "status": "scored",
                             "main_answer": self.last_main_answer,
                             "evidence_quote": self.last_main_answer[:140],
                             "dimensions": dim_map,
                             "ideal_points_covered": eval_m.ideal_points_covered,
-                            "ideal_points_missed": eval_m.ideal_points_missed
+                            "ideal_points_missed": eval_m.ideal_points_missed,
+                            "model_used": eval_m.model_used,
+                            "had_fallback": bool(getattr(eval_m, "had_fallback", False))
                         }
                     except Exception as e:
                         logger.warning("Error awaiting main eval future: %s", e)
+
+            # Report-time retry for answered questions marked unscorable
+            main_ans = str(asked.get("main_answer") or (recorded.get("main_answer") if recorded else "") or (self.last_main_answer if q_idx == self.current_question_idx else "") or "").strip()
+            from backend.interview.evaluator import is_valid_candidate_answer
+            is_answered = is_valid_candidate_answer(main_ans, str(res.get("status", "")) if isinstance(res, dict) else "") or bool(main_ans)
+
+            if is_answered and (res is None or str(res.get("status", "")).lower() != "scored"):
+                logger.warning("Answered question Q%d is unscorable at report time. Retrying scoring (pinned, then fallback)...", idx)
+                # 1. Try pinned model
+                try:
+                    res_retry = self._eval_composite_exchange(
+                        asked.get("raw_question") or q_text,
+                        main_ans,
+                        asked.get("cross_question", ""),
+                        asked.get("cross_answer", "")
+                    )
+                    if res_retry and str(res_retry.get("status", "")).lower() == "scored":
+                        res = res_retry
+                except Exception as pinned_err:
+                    logger.warning("Pinned retry failed for Q%d: %s", idx, pinned_err)
+
+                # 2. Try fallback model if pinned failed
+                if res is None or str(res.get("status", "")).lower() != "scored":
+                    try:
+                        fb_model = getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite")
+                        fb_eval = self.evaluator.evaluate_answer(
+                            role=self.role,
+                            level=self.level,
+                            question=asked.get("raw_question") or q_text,
+                            answer=main_ans,
+                            override_model=fb_model
+                        )
+                        d_rel = likert_1_5_to_0_10(fb_eval.scores.relevance) if fb_eval.scores.relevance is not None else 5.0
+                        d_dep = likert_1_5_to_0_10(fb_eval.scores.depth_and_evidence) if fb_eval.scores.depth_and_evidence is not None else 5.0
+                        d_st = likert_1_5_to_0_10(fb_eval.scores.structure_and_clarity) if fb_eval.scores.structure_and_clarity is not None else 5.0
+                        d_pr = likert_1_5_to_0_10(fb_eval.scores.professionalism) if fb_eval.scores.professionalism is not None else 5.0
+                        mean_q = round((d_rel + d_dep + d_st + d_pr) / 4.0, 1)
+                        res = {
+                            "score": mean_q,
+                            "score_10": mean_q,
+                            "dimensions": {"relevance": d_rel, "depth_and_evidence": d_dep, "structure_and_clarity": d_st, "professionalism": d_pr},
+                            "status": "scored",
+                            "main_answer": main_ans,
+                            "evidence_quote": main_ans[:140],
+                            "ideal_points_covered": fb_eval.ideal_points_covered,
+                            "ideal_points_missed": fb_eval.ideal_points_missed,
+                            "model_used": fb_eval.model_used or fb_model,
+                            "had_fallback": True
+                        }
+                    except Exception as fb_err:
+                        logger.warning("Fallback eval also failed for Q%d: %s", idx, fb_err)
+
+                # 3. If both retries failed, cleanly mark unscorable
+                if res is None or str(res.get("status", "")).lower() != "scored":
+                    res = {
+                        "score": 0.0,
+                        "score_10": 0.0,
+                        "status": "Answer recorded - scoring unavailable",
+                        "main_answer": main_ans,
+                        "evidence_quote": "Answer recorded - scoring unavailable",
+                        "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+                    }
 
             if res is not None and str(res.get("status", "")).lower() == "scored":
                 dims = res.get("dimensions") or {}
@@ -347,8 +422,8 @@ class InterviewEngine:
                     "turn_order": idx,
                     "question_number": idx,
                     "question_id": q_id,
-                    "question": q_text,
-                    "question_text": q_text,
+                    "question": display_question_text,
+                    "question_text": display_question_text,
                     "answer": res.get("main_answer", ""),
                     "evidence_quote": res.get("evidence_quote", res.get("main_answer", "")[:140]),
                     "score": mean_q_score,
@@ -371,8 +446,8 @@ class InterviewEngine:
                     "turn_order": idx,
                     "question_number": idx,
                     "question_id": q_id,
-                    "question": q_text,
-                    "question_text": q_text,
+                    "question": display_question_text,
+                    "question_text": display_question_text,
                     "answer": res.get("main_answer", asked.get("main_answer", "")),
                     "evidence_quote": "Answer recorded - scoring unavailable",
                     "score": 0.0,
@@ -395,8 +470,8 @@ class InterviewEngine:
                     "turn_order": idx,
                     "question_number": idx,
                     "question_id": q_id,
-                    "question": q_text,
-                    "question_text": q_text,
+                    "question": display_question_text,
+                    "question_text": display_question_text,
                     "answer": "",
                     "evidence_quote": "[Not answered]",
                     "score": 0.0,
@@ -424,7 +499,7 @@ class InterviewEngine:
                 "question": unasked_q,
                 "question_text": unasked_q,
                 "answer": "",
-                "evidence_quote": "[Not answered]",
+                "evidence_quote": "[Not asked]",
                 "score": 0.0,
                 "score_10": 0.0,
                 "dimensions": {
@@ -433,7 +508,7 @@ class InterviewEngine:
                     "structure_and_clarity": 0.0,
                     "professionalism": 0.0
                 },
-                "status": "Not answered",
+                "status": "Not asked",
                 "ideal_points_covered": [],
                 "ideal_points_missed": []
             })
@@ -441,10 +516,15 @@ class InterviewEngine:
         return summary
 
     def _load_question_bank(self, total_main_questions: int):
-        """Loads question bank from data/questions/<role_snake>.yaml, or builds role-specific plan."""
+        """Loads question bank from data/questions/<bank_file>, or builds role-specific plan."""
+        from backend.interview.roles import resolve_role, get_role_or_raise
+        role_info = resolve_role(self.role)
+        if role_info is None:
+            role_info = get_role_or_raise(self.role)
+
         base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        role_snake = self.role.lower().replace(" ", "_").replace("-", "_")
-        yaml_path = os.path.join(base_dir, "data", "questions", f"{role_snake}.yaml")
+        yaml_path = os.path.join(base_dir, "data", "questions", role_info.bank_file)
+        self.bank_source = role_info.bank_file
 
         if os.path.exists(yaml_path):
             with open(yaml_path, "r", encoding="utf-8") as f:
@@ -459,25 +539,27 @@ class InterviewEngine:
             if not level_data:
                 level_data = levels_data.get("1-3 years") or levels_data.get("fresher", {})
 
-            self.warm_up_text = level_data.get("warm_up", f"Welcome. Please introduce yourself and your background relevant to {self.role}.")
+            self.warm_up_text = level_data.get("warm_up", f"Welcome. Please introduce yourself and your background relevant to {role_info.display_name}.")
             bank_questions = level_data.get("main_questions", [])
             self.main_questions = bank_questions[:total_main_questions]
             self.closing_text = level_data.get("closing", "Thank you for taking the time to interview today. Best of luck!")
         else:
-            # Fallback must be specific to THIS role - NEVER borrow from another role
             fb_plan = self.planner._build_fallback_plan(
-                role=self.role,
+                role=role_info.display_name,
                 level=self.level,
                 language="Hinglish" if self.language == "hi" else "English",
                 length=self.length,
                 is_vague=False,
-                vague_notice=None
+                vague_notice=None,
+                n_main_questions=total_main_questions,
+                allow_custom_role=False
             )
             self.warm_up_text = fb_plan.questions[0].text
             self.main_questions = [q.text for q in fb_plan.questions[1:-1]]
             if not self.main_questions:
                 self.main_questions = [q.text for q in fb_plan.questions[1:]]
             self.closing_text = fb_plan.questions[-1].text
+            self.bank_source = fb_plan.bank_source
             for q in fb_plan.questions[1:-1]:
                 diff = max(1, min(3, getattr(q, "difficulty", 2)))
                 self.difficulty_pools[diff].append(q.text)
@@ -878,7 +960,7 @@ class InterviewEngine:
             self.record_asked_question(
                 question_id=f"q_{self.current_question_idx + 1}",
                 turn_id=self.turn_order,
-                text=reply,
+                text=next_q,
                 raw_question=next_q
             )
             return reply, False
