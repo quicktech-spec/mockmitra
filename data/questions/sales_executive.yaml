@@ -14,7 +14,7 @@ levels:
     closing: "Thank you for answering all the questions. That concludes our interview session today. Best of luck!"
 
   "1-3 years":
-    warm_up: "Hello! Welcome to the interview. Could you briefly summarize your sales background and the typical deal sizes you've managed?"
+    warm_up: "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed."
     main_questions:
       - "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?"
       - "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?"

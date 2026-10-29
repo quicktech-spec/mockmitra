@@ -23,10 +23,10 @@ def format_session_markdown(
     overall_score = report.scores.overall if report.scores.overall is not None else 0.0
     scores_10 = getattr(report, "scores_10", {}) or {}
     explanation = getattr(report, "calculation_explanation", "")
-    answered_avg = getattr(report, "answered_average_10", 0.0)
-    answered_cnt = getattr(report, "answered_count", 0)
-    scored_cnt = getattr(report, "scored_turns_count", 0)
-    total_q = getattr(report, "total_planned_questions", 0)
+    answered_avg = getattr(report, "answered_average_10", 0.0) or 0.0
+    answered_cnt = getattr(report, "answered_count", 0) or 0
+    scored_cnt = getattr(report, "scored_turns_count", 0) or 0
+    total_q = getattr(report, "total_planned_questions", 0) or 0
     summary_rows = getattr(report, "turns_summary", []) or turns_summary or []
 
     is_prov = any("scoring unavailable" in str(r.get("status", "")).lower() for r in summary_rows)
@@ -45,13 +45,13 @@ def format_session_markdown(
 
 ## 1. Executive Summary & Scores
 
-| Evaluation Dimension | Score (0-10) | Weight | Normalized Impact |
-|:---------------------|:-----------:|:------:|:-----------------:|
-| **Relevance** | {scores_10.get('relevance', 0.0):.1f}/10 | 30% | Direct task alignment |
-| **Depth & Evidence** | {scores_10.get('depth_and_evidence', 0.0):.1f}/10 | 30% | Concrete metrics & tools |
-| **Structure & Clarity** | {scores_10.get('structure_and_clarity', 0.0):.1f}/10 | 20% | Logical STAR flow |
-| **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 | 20% | Ownership & accountability |
-| **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **100%** | **{status_label}** |
+| Evaluation Dimension | Score (0-10) | Normalized Impact |
+|:---------------------|:-----------:|:-----------------:|
+| **Relevance** | {scores_10.get('relevance', 0.0):.1f}/10 | Direct task alignment |
+| **Depth & Evidence** | {scores_10.get('depth_and_evidence', 0.0):.1f}/10 | Concrete metrics & tools |
+| **Structure & Clarity** | {scores_10.get('structure_and_clarity', 0.0):.1f}/10 | Logical STAR flow |
+| **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 | Ownership & accountability |
+| **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **{status_label}** |
 
 **Average on answered questions only:** {answered_avg:.1f}/10 ({answered_cnt} of {total_q} answered, {scored_cnt} scored)
 
@@ -101,7 +101,10 @@ def format_session_markdown(
                 fallback_notes.append(f"- **Q{q_num} scored by fallback model ({fb_model})**")
                 if "scored" in st.lower():
                     st = f"Scored (fallback: {fb_model})"
-            score_str = f"{sc:.1f}/10"
+            if "scoring unavailable" in st.lower():
+                score_str = "-"
+            else:
+                score_str = f"{sc:.1f}/10"
             md += f"| Q{q_num} | {q_txt} | {st} | {score_str} |\n"
 
         if fallback_notes:

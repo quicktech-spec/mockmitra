@@ -12,8 +12,8 @@ from backend.db.call_logger import log_call
 
 
 def test_token_accounting_reasoning_tokens():
-    """Verifies that Groq reasoning tokens are accounted for in total_tokens."""
-    # When total_tokens is None, reasoning_tokens is added to input + output
+    """Verifies that completion_tokens already accounts for output tokens without double-counting reasoning tokens in total_tokens."""
+    # When total_tokens is computed, total = input_tokens + output_tokens (no double counting)
     log_id = log_call(
         call_type="llm",
         provider="groq",
@@ -31,8 +31,8 @@ def test_token_accounting_reasoning_tokens():
         assert entry is not None
         assert entry.input_tokens == 100
         assert entry.output_tokens == 50
-        # total_tokens must include the 30 reasoning tokens (100 + 50 + 30 = 180)
-        assert entry.total_tokens == 180
+        # total_tokens must equal input + output (100 + 50 = 150), never double-counting reasoning tokens
+        assert entry.total_tokens == 150
     finally:
         db.close()
 
@@ -108,8 +108,8 @@ def test_report_rendering_4_planned_3_answered_2_scored_1_unscorable():
     assert finalized.answered_count == 3
     assert finalized.scored_turns_count == 2
     assert "3 of 4 answered, 2 scored" in md
-    # 3. Unscorable row with 'Answer recorded - scoring unavailable' and score 0.0
-    assert "| Q3 | Describe a time you collaborated with tier 2 engineering. | Answer recorded - scoring unavailable | 0.0/10 |" in md
+    # 3. Unscorable row with 'Answer recorded - scoring unavailable' and score '-'
+    assert "| Q3 | Describe a time you collaborated with tier 2 engineering. | Answer recorded - scoring unavailable | - |" in md
     assert "| Q4 | How do you manage high ticket volume without sacrificing quality? | Not answered | 0.0/10 |" in md
 
 

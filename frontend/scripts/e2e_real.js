@@ -172,7 +172,12 @@ async function main() {
           console.log(`[E2E] [VAD Mode] Candidate stopped speaking. Streaming silence frames to trigger VAD silence detection...`);
           const silenceB64 = Buffer.alloc(4096, 0).toString('base64');
           await page.evaluate(async (sChunk) => {
-            for (let s = 0; s < 25; s++) {
+            for (let s = 0; s < 15; s++) {
+              const banner = document.querySelector('.state-label-banner');
+              const curState = banner ? banner.textContent.trim().toUpperCase() : '';
+              if (curState && curState !== 'LISTENING') {
+                break;
+              }
               window.__interviewWsClient?.sendAudioChunk(sChunk);
               await new Promise(r => setTimeout(r, 80));
             }
@@ -229,9 +234,9 @@ async function main() {
     // Q4: Offtopic -> expect low score, difficulty min
     // Q5: Strong -> expect recovery, difficulty increases
     const exchangeConfigs = [
-      { qNum: 1, fixtureMain: fixtures.strong, fixtureCross: fixtures.strong, label: 'Strong CS Response', crossIsDone: false },
+      { qNum: 1, fixtureMain: fixtures.mediocre, fixtureCross: fixtures.weak, label: 'Mediocre CS Response', crossIsDone: false },
       { qNum: 2, fixtureMain: fixtures.weak, fixtureCross: fixtures.weak, label: 'Weak CS Response', crossIsDone: false },
-      { qNum: 3, fixtureMain: fixtures.mediocre, fixtureCross: fixtures.mediocre, label: 'Mediocre CS Response', crossIsDone: false },
+      { qNum: 3, fixtureMain: fixtures.strong, fixtureCross: fixtures.strong, label: 'Strong CS Response', crossIsDone: false },
       { qNum: 4, fixtureMain: fixtures.offtopic, fixtureCross: fixtures.weak, label: 'Off-topic CS Response', crossIsDone: false },
       { qNum: 5, fixtureMain: fixtures.strong, fixtureCross: fixtures.strong, label: 'Strong CS Response', crossIsDone: true }
     ];
@@ -382,23 +387,57 @@ async function main() {
     console.log('✓ PASS Task 1: Every report row strictly matches the asked turn caption text!\n');
 
     console.log('======================================================================');
-    console.log('TASK 2 VERIFICATION: SCORED VS UNANSWERED STATUS & SCORES');
+    console.log('TASK 2 VERIFICATION: SCORED VS UNANSWERED STATUS & SCORES PER FIXTURE');
     console.log('======================================================================');
     for (let i = 0; i < parsedRows.length; i++) {
       const r = parsedRows[i];
       console.log(`Row ${r.idx} [${r.num}]: Status = "${r.status}", Score = ${r.scoreVal.toFixed(1)} / 10`);
-      if (r.idx <= 5) {
-        const isScored = r.status.toLowerCase() === 'scored' || r.status.toLowerCase().includes('scoring unavailable');
-        if (!isScored || r.scoreVal < 0.0) {
-          throw new Error(`FAIL Task 2: Row ${r.idx} expected status "Scored" and score >= 0, got status "${r.status}" score ${r.scoreVal}`);
+      
+      const isUnavailable = r.status.toLowerCase().includes('scoring unavailable');
+      if (isUnavailable) {
+        // Check whether this was a real provider failure
+        const hasProviderError = serverEvents.some(e => e.type === 'error' || (e.message && e.message.includes('429')));
+        if (hasProviderError) {
+          console.warn(`[PROVIDER FAILURE] Row ${r.idx} scoring unavailable due to verified provider failure.`);
+          continue;
+        } else {
+          throw new Error(`FAIL Task 2: Row ${r.idx} scoring unavailable without logged provider failure.`);
+        }
+      }
+
+      if (r.idx === 1) {
+        // Q1: Mediocre fixture -> Scored, score within 2.0 - 6.5 / 10
+        if (r.status.toLowerCase() !== 'scored' || r.scoreVal < 2.0 || r.scoreVal > 6.5) {
+          throw new Error(`FAIL Task 2: Row 1 (Mediocre) expected status "Scored" and score 2.0-6.5, got status "${r.status}" score ${r.scoreVal}`);
+        }
+      } else if (r.idx === 2) {
+        // Q2: Weak fixture -> Scored, score <= 2.0 / 10
+        if (r.status.toLowerCase() !== 'scored' || r.scoreVal > 2.0) {
+          throw new Error(`FAIL Task 2: Row 2 (Weak) expected status "Scored" and score <= 2.0, got status "${r.status}" score ${r.scoreVal}`);
+        }
+      } else if (r.idx === 3) {
+        // Q3: Strong fixture -> Scored, score >= 6.0 / 10
+        if (r.status.toLowerCase() !== 'scored' || r.scoreVal < 6.0) {
+          throw new Error(`FAIL Task 2: Row 3 (Strong) expected status "Scored" and score >= 6.0, got status "${r.status}" score ${r.scoreVal}`);
+        }
+      } else if (r.idx === 4) {
+        // Q4: Off-topic fixture -> Scored, score <= 2.0 / 10
+        if (r.status.toLowerCase() !== 'scored' || r.scoreVal > 2.0) {
+          throw new Error(`FAIL Task 2: Row 4 (Off-topic) expected status "Scored" and score <= 2.0, got status "${r.status}" score ${r.scoreVal}`);
+        }
+      } else if (r.idx === 5) {
+        // Q5: Strong fixture -> Scored, score >= 6.0 / 10
+        if (r.status.toLowerCase() !== 'scored' || r.scoreVal < 6.0) {
+          throw new Error(`FAIL Task 2: Row 5 (Strong) expected status "Scored" and score >= 6.0, got status "${r.status}" score ${r.scoreVal}`);
         }
       } else {
+        // Q6: Unasked -> Not answered, score 0.0
         if (r.status.toLowerCase() !== 'not answered' || r.scoreVal !== 0.0) {
           throw new Error(`FAIL Task 2: Row ${r.idx} expected status "Not answered" and score 0.0, got status "${r.status}" score ${r.scoreVal}`);
         }
       }
     }
-    console.log('✓ PASS Task 2: Q1-Q4 Scored > 0, Q5 Answered, Q6 Unanswered (0.0 / 10)!\n');
+    console.log('✓ PASS Task 2: Strict fixture-based score assertions passed (Strong >= 6.0, Mediocre 2.0-6.5, Weak/Off-topic <= 2.0, Unasked == 0.0)!\n');
 
     console.log('======================================================================');
     console.log('TASK 3 VERIFICATION: THREE-LEVEL MATHEMATICAL CONSISTENCY');

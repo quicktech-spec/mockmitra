@@ -647,28 +647,33 @@ def _finalize_evaluation_report(
         t["question_number"] = t.get("question_number") or t.get("turn_order") or idx
         t["question_text"] = t.get("question_text") or t.get("question", "")
 
-    # Top dimension averages = mean of that dimension over ALL N questions (unanswered count as 0.0)
-    dim_sums = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
-    for t in turns_summary:
-        dims = t.get("dimensions") or {}
-        for k in dim_sums:
-            dim_sums[k] += float(dims.get(k, 0.0) or 0.0)
-
-    top_dims_10 = {
-        k: round(dim_sums[k] / total_n, 1)
-        for k in dim_sums
-    }
-
-    sum_scores = sum(float(t.get("score_10", 0.0)) for t in turns_summary)
-    
-    # Prompt 8E/H: Provider failures must NOT be counted as 0 in headline.
-    # Compute headline over scorable + unanswered labeled 'Provisional'.
+    # Prompt 8E/H & 12C: Provider failures must NOT be counted as 0 in headline or dimension cards.
+    # Compute headline and dimension cards over scorable + unanswered questions (headline_n).
     provider_failure_turns = [
         t for t in turns_summary
         if str(t.get("status", "")).lower() in ("scoring_unavailable", "answer recorded - scoring unavailable")
     ]
     headline_n = max(1, total_n - len(provider_failure_turns))
     is_provisional = len(provider_failure_turns) > 0
+
+    # Top dimension averages = mean of that dimension across scorable + unanswered questions (unanswered count as 0.0)
+    dim_sums = {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
+    for t in turns_summary:
+        if str(t.get("status", "")).lower() not in ("scoring_unavailable", "answer recorded - scoring unavailable"):
+            dims = t.get("dimensions") or {}
+            for k in dim_sums:
+                dim_sums[k] += float(dims.get(k, 0.0) or 0.0)
+
+    top_dims_10 = {
+        k: round(dim_sums[k] / headline_n, 1)
+        for k in dim_sums
+    }
+
+    sum_scores = sum(
+        float(t.get("score_10", 0.0))
+        for t in turns_summary
+        if str(t.get("status", "")).lower() not in ("scoring_unavailable", "answer recorded - scoring unavailable")
+    )
 
     if preserve_given_overall and report.scores.overall is not None and report.scores.overall > 0 and not is_provisional:
         overall = float(report.scores.overall)
@@ -729,7 +734,7 @@ def _finalize_evaluation_report(
 
     report.calculation_explanation = (
         f"Question score = mean(4 dimensions). "
-        f"Top dimension cards = mean of that dimension across all {total_n} questions (unanswered = 0.0). "
+        f"Top dimension cards = mean of that dimension across all {headline_n} scorable questions (unanswered = 0.0). "
         f"Overall / 100{label_suffix} = ({sum_scores:.1f}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100 (based on {ans_count} of {total_n} answered)"
         + (f" ({len(provider_failure_turns)} answer recorded - scoring unavailable)" if provider_failure_turns else "")
     )

@@ -238,8 +238,15 @@ class GroqSTTAdapter:
             else:
                 slot, api_key = self.groq_pool.next_available_key()
                 if not slot:
-                    logger.warning("Groq STT: All keys currently cooling down.")
-                    break
+                    # Key pool slots may be cooling from chat LLM token limits (TPD).
+                    # Since Whisper STT has a separate quota bucket, attempt with loaded slot.
+                    if self.groq_pool.slots:
+                        target = self.groq_pool.slots[attempt % len(self.groq_pool.slots)]
+                        slot = target.slot_id
+                        api_key = target.api_key
+                    else:
+                        logger.warning("Groq STT: All keys currently cooling down.")
+                        break
 
             if attempt > 0 and slot not in attempted_slots:
                 rotations_count += 1

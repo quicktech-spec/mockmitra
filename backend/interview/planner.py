@@ -341,7 +341,6 @@ class InterviewPlanner:
                             break
                         except Exception as gem_e:
                             logger.warning("Gemini planner fallback failed: %s", gem_e)
-                    time.sleep(3.5)
                     if attempt == 3:
                         raise e
                 else:

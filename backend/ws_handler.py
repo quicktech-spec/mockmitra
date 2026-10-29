@@ -318,7 +318,7 @@ class InterviewWebSocketHandler:
 
         # Kick off warm-up question
         self.turn_id = 1
-        self.question_no = 1
+        self.question_no = 0
         self.current_question_id = "q_0"
         warmup_q = self.engine.start_interview()
 
@@ -328,7 +328,7 @@ class InterviewWebSocketHandler:
             "type": "question_meta",
             "turn_id": self.turn_id,
             "question_id": self.current_question_id,
-            "question_no": 1,
+            "question_no": 0,
             "total_questions": total_planned,
             "is_followup": False,
             "difficulty": self.engine.current_difficulty,
@@ -659,6 +659,9 @@ class InterviewWebSocketHandler:
                     if msg_type == "start_session":
                         await self.handle_start_session(payload)
                     elif msg_type == "audio_chunk":
+                        # Only accept candidate audio chunks when state is strictly LISTENING and not processing
+                        if self.current_state != "listening" or self.is_processing_turn:
+                            continue
                         # Base64 audio chunk
                         b64_data = payload.get("data", "")
                         try:
@@ -672,6 +675,8 @@ class InterviewWebSocketHandler:
                     elif msg_type == "interrupt":
                         await self.handle_interrupt()
                     elif msg_type == "end_answer":
+                        if self.current_state != "listening" or self.is_processing_turn:
+                            continue
                         # Candidate tapped "Done": process accumulated audio (or empty if silent)
                         audio_to_transcribe = self.vad_detector.get_audio_bytes()
                         asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe or b"", mode="done_button", vad_wait_s=0.0))

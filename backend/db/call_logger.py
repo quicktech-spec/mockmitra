@@ -110,9 +110,9 @@ def log_call(
     reasoning_tokens = int(reasoning_tokens) if isinstance(reasoning_tokens, (int, float)) else 0
 
     if total_tokens is None or not isinstance(total_tokens, (int, float)):
-        total_tokens = input_tokens + output_tokens + reasoning_tokens
+        total_tokens = input_tokens + output_tokens
     else:
-        total_tokens = max(int(total_tokens), input_tokens + output_tokens + reasoning_tokens)
+        total_tokens = int(total_tokens)
     if estimated_cost_usd is None:
         estimated_cost_usd = calculate_estimated_cost(
             call_type=call_type,

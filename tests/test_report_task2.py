@@ -511,7 +511,7 @@ def test_item_h_provisional_report_text_4_planned_3_answered_2_scored_1_unscorab
     assert "**Provisional**" in md_text
     assert "| Q1 | How do you triage critical customer bugs? | Scored | 8.0/10 |" in md_text
     assert "| Q2 | How do you communicate during an outage? | Scored | 7.0/10 |" in md_text
-    assert "| Q3 | Describe a difficult conflict with engineering. | Answer recorded - scoring unavailable | 0.0/10 |" in md_text
+    assert "| Q3 | Describe a difficult conflict with engineering. | Answer recorded - scoring unavailable | - |" in md_text
     assert "| Q4 | What steps do you take when SLA is breached? | Not answered | 0.0/10 |" in md_text
 
 
