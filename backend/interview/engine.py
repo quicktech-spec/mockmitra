@@ -13,7 +13,7 @@ from backend.interview.prompts import (
     INTERVIEWER_PERSONA_HI
 )
 from backend.interview.planner import InterviewPlanner, InterviewPlan, PlannedQuestion
-from backend.interview.evaluator import PerAnswerEvaluator, PerAnswerEvaluation, classify_turn
+from backend.interview.evaluator import PerAnswerEvaluator, PerAnswerEvaluation, classify_turn, truncate_quote
 from backend.interview.decision_engine import DecisionEngine, DecisionOutput
 
 logger = logging.getLogger("ai_interviewer.engine")
@@ -291,6 +291,13 @@ class InterviewEngine:
             q_text = asked.get("text", "")
             raw_q = asked.get("raw_question", "")
             display_question_text = raw_q if (self._is_system_utterance(q_text) and raw_q and not self._is_system_utterance(raw_q)) else (q_text or raw_q)
+            planned_q = self.main_questions[q_idx] if q_idx < len(self.main_questions) else ""
+            if self._is_system_utterance(display_question_text) or not display_question_text:
+                display_question_text = planned_q or raw_q or q_text
+            elif self._is_system_utterance(q_text) and planned_q:
+                display_question_text = planned_q
+            if planned_q:
+                asked_texts.add(planned_q)
             asked_texts.add(raw_q)
             asked_texts.add(q_text)
             asked_texts.add(display_question_text)
@@ -313,7 +320,7 @@ class InterviewEngine:
                     "score_10": sc,
                     "status": "scored",
                     "main_answer": recorded.get("main_answer", ""),
-                    "evidence_quote": recorded.get("main_answer", "")[:140],
+                    "evidence_quote": truncate_quote(recorded.get("main_answer", ""), 150),
                     "dimensions": dims,
                     "ideal_points_covered": recorded.get("ideal_points_covered", []),
                     "ideal_points_missed": recorded.get("ideal_points_missed", []),
@@ -338,7 +345,7 @@ class InterviewEngine:
                             "score_10": sc,
                             "status": "scored",
                             "main_answer": self.last_main_answer,
-                            "evidence_quote": self.last_main_answer[:140],
+                            "evidence_quote": truncate_quote(self.last_main_answer, 150),
                             "dimensions": dim_map,
                             "ideal_points_covered": eval_m.ideal_points_covered,
                             "ideal_points_missed": eval_m.ideal_points_missed,
@@ -351,7 +358,7 @@ class InterviewEngine:
             # Report-time retry for answered questions marked unscorable
             main_ans = str(asked.get("main_answer") or (recorded.get("main_answer") if recorded else "") or (self.last_main_answer if q_idx == self.current_question_idx else "") or "").strip()
             from backend.interview.evaluator import is_valid_candidate_answer
-            is_answered = is_valid_candidate_answer(main_ans, str(res.get("status", "")) if isinstance(res, dict) else "") or bool(main_ans)
+            is_answered = is_valid_candidate_answer(main_ans, str(res.get("status", "")) if isinstance(res, dict) else "")
 
             if is_answered and (res is None or str(res.get("status", "")).lower() != "scored"):
                 logger.warning("Answered question Q%d is unscorable at report time. Retrying scoring (pinned, then fallback)...", idx)
@@ -390,7 +397,7 @@ class InterviewEngine:
                             "dimensions": {"relevance": d_rel, "depth_and_evidence": d_dep, "structure_and_clarity": d_st, "professionalism": d_pr},
                             "status": "scored",
                             "main_answer": main_ans,
-                            "evidence_quote": main_ans[:140],
+                            "evidence_quote": truncate_quote(main_ans, 150),
                             "ideal_points_covered": fb_eval.ideal_points_covered,
                             "ideal_points_missed": fb_eval.ideal_points_missed,
                             "model_used": fb_eval.model_used or fb_model,
@@ -425,7 +432,7 @@ class InterviewEngine:
                     "question": display_question_text,
                     "question_text": display_question_text,
                     "answer": res.get("main_answer", ""),
-                    "evidence_quote": res.get("evidence_quote", res.get("main_answer", "")[:140]),
+                    "evidence_quote": res.get("evidence_quote") or truncate_quote(res.get("main_answer", ""), 150),
                     "score": mean_q_score,
                     "score_10": mean_q_score,
                     "dimensions": {

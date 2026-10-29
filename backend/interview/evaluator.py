@@ -241,7 +241,9 @@ def classify_turn(text: str) -> str:
 def is_valid_candidate_answer(answer_str: Any, status: str = "") -> bool:
     """Checks whether candidate actually provided non-empty spoken words for an answer."""
     st = str(status).lower().strip()
-    if st == "scored":
+    if st in ("not answered", "not asked", "silent", "skipped"):
+        return False
+    if answer_str is None and st == "scored":
         return True
     if not answer_str:
         return False
@@ -249,8 +251,6 @@ def is_valid_candidate_answer(answer_str: Any, status: str = "") -> bool:
     if not ans or ans.lower() in (
         "[no speech detected]", "no speech detected", ".", "...", "[silent]", "[skipped]", "[not answered]", "[not asked]"
     ):
-        return False
-    if st in ("not answered", "not asked", "silent", "skipped"):
         return False
     return True
 
@@ -428,6 +428,84 @@ def normalize_for_matching(text: str) -> str:
     t = re.sub(r"[^\w\s\u0900-\u097F]", " ", t)
     return " ".join(t.split())
 
+def truncate_quote(text: str, max_chars: int = 150) -> str:
+    """
+    Truncates an evidence quote up to max_chars, ensuring it ends on a word
+    or sentence boundary (never mid-word), appending '...' if cut.
+    """
+    if not text:
+        return ""
+    clean = str(text).strip()
+    if len(clean) <= max_chars:
+        return clean
+    truncated = clean[:max_chars]
+    if len(clean) > max_chars and clean[max_chars].isspace():
+        return truncated.rstrip() + "..."
+    last_space = max(truncated.rfind(" "), truncated.rfind("\n"), truncated.rfind("\t"))
+    if last_space > 0:
+        return truncated[:last_space].rstrip(",;:-. ") + "..."
+    return truncated.rstrip() + "..."
+
+def generate_deterministic_coaching(candidate_corpus: str) -> List[str]:
+    """
+    Generates deterministic language and communication coaching from the candidate transcripts
+    analyzing fillers, repetition, and pacing. Never returns empty.
+    """
+    coaching = []
+    text = (candidate_corpus or "").strip()
+    if not text:
+        return [
+            "Delivery pacing (deterministic analysis based on candidate transcripts): Practice maintaining consistent rhythm and structuring thoughts before answering."
+        ]
+
+    words = re.findall(r"\b[a-zA-Z']+\b", text.lower())
+
+    # 1. Filler analysis
+    fillers = {"um", "uh", "like", "actually", "basically", "literally", "you know"}
+    found_fillers = [w for w in words if w in fillers]
+    if len(found_fillers) >= 2:
+        top_fillers = sorted(set(found_fillers), key=lambda x: found_fillers.count(x), reverse=True)[:3]
+        coaching.append(
+            f"Filler word analysis (deterministic analysis based on candidate transcripts): Detected {len(found_fillers)} filler occurrences "
+            f"({', '.join(top_fillers)}). Practice brief silent pauses instead of verbal placeholders."
+        )
+
+    # 2. Word repetition analysis
+    content_words = [w for w in words if len(w) > 3 and w not in fillers and w not in ("that", "with", "this", "have", "from", "they", "will", "would", "about")]
+    counts = {}
+    for w in content_words:
+        counts[w] = counts.get(w, 0) + 1
+    repeated = [(w, c) for w, c in counts.items() if c >= 3]
+    if repeated:
+        repeated.sort(key=lambda x: x[1], reverse=True)
+        top_repeat = repeated[0]
+        coaching.append(
+            f"Word repetition analysis (deterministic analysis based on candidate transcripts): Frequent repetition of '{top_repeat[0]}' "
+            f"({top_repeat[1]} occurrences). Broaden impact by incorporating domain synonyms."
+        )
+
+    # 3. Sentence pacing and length analysis
+    sentences = [s.strip() for s in re.split(r"[.!?]+", text) if s.strip()]
+    if sentences:
+        avg_sentence_len = sum(len(s.split()) for s in sentences) / len(sentences)
+        if avg_sentence_len > 25:
+            coaching.append(
+                f"Sentence structure analysis (deterministic analysis based on candidate transcripts): Answers averaged {avg_sentence_len:.1f} words per sentence. "
+                "Break long, complex sentences into concise statements to maximize listener retention."
+            )
+        elif avg_sentence_len < 10 and len(words) < 30:
+            coaching.append(
+                f"Response volume analysis (deterministic analysis based on candidate transcripts): Short responses detected (averaging {avg_sentence_len:.1f} words per thought). "
+                "Expand responses with structured Situation-Task-Action-Result (STAR) context."
+            )
+
+    if not coaching:
+        coaching.append(
+            "Speech flow analysis (deterministic analysis based on candidate transcripts): Delivery is clear; ensure core technical actions are explicitly highlighted before summarizing results."
+        )
+
+    return coaching
+
 def verify_evidence_snippet(candidate_corpus: str, snippet: str) -> bool:
     """
     Checks if an alleged quote exists in the candidate's actual answers.
@@ -462,18 +540,22 @@ def verify_report_evidence(
         if not verify_evidence_snippet(candidate_corpus, report.candidate_original_answer):
             report.candidate_original_answer = f"[evidence unverified] {report.candidate_original_answer}"
     
-    # 2. Verify direct quotes in strengths and improvements
+    # 2. Verify direct quotes in strengths and improvements - remove absent quotes
     for i, st in enumerate(report.strengths):
         quotes = re.findall(r'["\'](.*?)["\']', st)
         for q in quotes:
             if len(q.split()) >= 2 and not verify_evidence_snippet(candidate_corpus, q):
-                report.strengths[i] = st.replace(f'"{q}"', f'"{q}" [evidence unverified]').replace(f"'{q}'", f"'{q}' [evidence unverified]")
+                st = st.replace(f'"{q}"', '[evidence unverified]').replace(f"'{q}'", '[evidence unverified]').strip()
+                st = re.sub(r'\s{2,}', ' ', st).strip()
+        report.strengths[i] = st
                 
     for i, imp in enumerate(report.improvements):
         quotes = re.findall(r'["\'](.*?)["\']', imp)
         for q in quotes:
             if len(q.split()) >= 2 and not verify_evidence_snippet(candidate_corpus, q):
-                report.improvements[i] = imp.replace(f'"{q}"', f'"{q}" [evidence unverified]').replace(f"'{q}'", f"'{q}' [evidence unverified]")
+                imp = imp.replace(f'"{q}"', '[evidence unverified]').replace(f"'{q}'", '[evidence unverified]').strip()
+                imp = re.sub(r'\s{2,}', ' ', imp).strip()
+        report.improvements[i] = imp
 
     # 3. Grounding: Prevent topic leakage from unanswered or unasked questions
     if unanswered_or_unasked_questions:
@@ -527,9 +609,7 @@ def verify_report_evidence(
                 if cs not in report.strengths:
                     report.strengths.append(cs)
         if not report.language_coaching:
-            report.language_coaching = [
-                "Maintain consistent answer pacing and highlight key technical actions before concluding."
-            ]
+            report.language_coaching = generate_deterministic_coaching(candidate_corpus)
                 
     return report
 
@@ -555,7 +635,7 @@ def _finalize_evaluation_report(
     effective_scored_count = len(scored_turns)
     candidate_answer_turns = [
         t for t in turns_summary
-        if is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
+        if is_valid_candidate_answer(t.get("answer"), t.get("status", ""))
     ]
     ans_count = len(candidate_answer_turns)
     total_candidate_answers = ans_count
@@ -669,16 +749,31 @@ def _finalize_evaluation_report(
         for k in dim_sums
     }
 
-    sum_scores = sum(
-        float(t.get("score_10", 0.0))
-        for t in turns_summary
-        if str(t.get("status", "")).lower() not in ("scoring_unavailable", "answer recorded - scoring unavailable")
-    )
+    unrounded_sum = 0.0
+    for t in turns_summary:
+        if t.get("evidence_quote") and t.get("evidence_quote") not in ("[Not answered]", "[Not asked]", "Answer recorded - scoring unavailable"):
+            t["evidence_quote"] = truncate_quote(t["evidence_quote"], 150)
+
+        st_norm = str(t.get("status", "")).lower()
+        if st_norm == "scored":
+            dims = t.get("dimensions") or {}
+            if dims and any(float(dims.get(k, 0.0) or 0.0) > 0 for k in ("relevance", "depth_and_evidence", "structure_and_clarity", "professionalism")):
+                q_unrounded = (
+                    float(dims.get("relevance", 0.0) or 0.0) +
+                    float(dims.get("depth_and_evidence", 0.0) or 0.0) +
+                    float(dims.get("structure_and_clarity", 0.0) or 0.0) +
+                    float(dims.get("professionalism", 0.0) or 0.0)
+                ) / 4.0
+            else:
+                q_unrounded = float(t.get("score_10", 0.0))
+            unrounded_sum += q_unrounded
+        elif st_norm not in ("scoring_unavailable", "answer recorded - scoring unavailable"):
+            unrounded_sum += float(t.get("score_10", 0.0))
 
     if preserve_given_overall and report.scores.overall is not None and report.scores.overall > 0 and not is_provisional:
         overall = float(report.scores.overall)
     else:
-        overall = round((sum_scores / (headline_n * 10.0)) * 100.0, 1)
+        overall = round((unrounded_sum / (headline_n * 10.0)) * 100.0, 1)
     report.scores.overall = overall
 
     scored_turns = [t for t in turns_summary if str(t.get("status", "")).lower() == "scored"]
@@ -687,7 +782,7 @@ def _finalize_evaluation_report(
     # Candidate answer turns: turns where candidate actually spoke an answer (empty STT transcript is NOT an answer)
     candidate_answer_turns = [
         t for t in turns_summary
-        if is_valid_candidate_answer(t.get("answer", ""), t.get("status", ""))
+        if is_valid_candidate_answer(t.get("answer"), t.get("status", ""))
     ]
     ans_count = len(candidate_answer_turns)
 
@@ -732,10 +827,13 @@ def _finalize_evaluation_report(
         status_label = ""
     label_suffix = f" ({status_label})" if status_label else ""
 
+    sum_str = f"{unrounded_sum:.1f}" if unrounded_sum == round(unrounded_sum, 1) else f"{unrounded_sum:.4f}"
     report.calculation_explanation = (
         f"Question score = mean(4 dimensions). "
         f"Top dimension cards = mean of that dimension across all {headline_n} scorable questions (unanswered = 0.0). "
-        f"Overall / 100{label_suffix} = ({sum_scores:.1f}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100 (based on {ans_count} of {total_n} answered)"
+        f"Overall / 100{label_suffix} = ({sum_str}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100 (based on {ans_count} of {total_n} answered). "
+        f"Headline arithmetic rule: uses unrounded question scores and rounds once at the end. "
+        f"Note: Live difficulty band is driven by the light per-answer score on the main answer alone, whereas the report table displays the composite exchange evaluation."
         + (f" ({len(provider_failure_turns)} answer recorded - scoring unavailable)" if provider_failure_turns else "")
     )
 

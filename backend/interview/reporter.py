@@ -29,6 +29,10 @@ def format_session_markdown(
     total_q = getattr(report, "total_planned_questions", 0) or 0
     summary_rows = getattr(report, "turns_summary", []) or turns_summary or []
 
+    is_early_exit = any(str(r.get("status", "")).lower() == "not asked" for r in summary_rows)
+    asked_count = len([r for r in summary_rows if str(r.get("status", "")).lower() != "not asked"])
+    early_exit_md = f"\n**Notice:** Interview ended early after question {asked_count}  " if is_early_exit else ""
+
     is_prov = any("scoring unavailable" in str(r.get("status", "")).lower() for r in summary_rows)
     status_label = "Provisional" if is_prov else report.status.capitalize()
 
@@ -39,7 +43,7 @@ def format_session_markdown(
 **Language:** {language}  
 **Generated At:** {now_str}  
 **Coverage:** {report.coverage_summary}  
-**Status:** {status_label.upper()}  
+**Status:** {status_label.upper()}  {early_exit_md}
 
 ---
 
@@ -87,6 +91,8 @@ def format_session_markdown(
 
     if summary_rows:
         md += "\n---\n\n## 6. Per-Question Detailed Breakdown (All Planned Questions)\n\n"
+        if is_early_exit:
+            md += f"*Interview ended early after question {asked_count}*\n\n"
         md += "| Question # | Question Text | Status | Score (0-10) |\n"
         md += "|:----------:|:--------------|:------:|:------------:|\n"
         fallback_notes = []

@@ -57,6 +57,7 @@ class InterviewWebSocketHandler:
         self._current_turn_t_done: Optional[float] = None
         self._current_turn_mode: str = "done_button"
         self._current_turn_vad_wait_s: float = 0.0
+        self.last_vad_state: Optional[str] = None
         self._last_tts_chunk0_ready: Optional[float] = None
         self._last_tts_chunk0_sent: Optional[float] = None
 
@@ -176,6 +177,8 @@ class InterviewWebSocketHandler:
         self._current_turn_t_done = time.perf_counter()
         self._current_turn_mode = mode
         self._current_turn_vad_wait_s = vad_wait_s
+        self.last_vad_state = None
+        self.vad_detector.reset()
         self.is_processing_turn = True
         self.turn_id += 1
         await self.set_state("thinking")
@@ -638,9 +641,23 @@ class InterviewWebSocketHandler:
                     chunk = message["bytes"]
                     if self.current_state in ("listening", "idle"):
                         res = self.vad_detector.process_chunk(chunk)
-                        if res.end_detected and res.state in ("completed", "max_duration"):
+                        if res.state != self.last_vad_state:
+                            self.last_vad_state = res.state
+                            if res.state == "pause":
+                                await self.send_json({
+                                    "type": "vad_pause",
+                                    "turn_id": self.turn_id,
+                                    "hint": "Still listening... press Done to continue now"
+                                })
+                            elif res.state == "speech_active":
+                                await self.send_json({
+                                    "type": "vad_resume",
+                                    "turn_id": self.turn_id
+                                })
+                        if res.end_detected and res.state in ("completed", "max_duration", "no_speech_timeout"):
                             audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                            asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=1.5))
+                            vad_wait = self.vad_detector.silence_after_speech_s if res.state == "completed" else 0.0
+                            asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=vad_wait))
 
                 elif "text" in message and message["text"]:
                     raw_text = message["text"]
@@ -667,9 +684,23 @@ class InterviewWebSocketHandler:
                         try:
                             chunk = base64.b64decode(b64_data)
                             res = self.vad_detector.process_chunk(chunk)
-                            if res.end_detected and res.state in ("completed", "max_duration"):
+                            if res.state != self.last_vad_state:
+                                self.last_vad_state = res.state
+                                if res.state == "pause":
+                                    await self.send_json({
+                                        "type": "vad_pause",
+                                        "turn_id": self.turn_id,
+                                        "hint": "Still listening... press Done to continue now"
+                                    })
+                                elif res.state == "speech_active":
+                                    await self.send_json({
+                                        "type": "vad_resume",
+                                        "turn_id": self.turn_id
+                                    })
+                            if res.end_detected and res.state in ("completed", "max_duration", "no_speech_timeout"):
                                 audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                                asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=1.5))
+                                vad_wait = self.vad_detector.silence_after_speech_s if res.state == "completed" else 0.0
+                                asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=vad_wait))
                         except Exception as e:
                             await self.send_json({"type": "error", "code": "INVALID_AUDIO", "message": str(e)})
                     elif msg_type == "interrupt":

@@ -1,10 +1,11 @@
 import os
 import yaml
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from dotenv import dotenv_values, load_dotenv
 
 class Settings(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
     groq_api_key: str = Field(..., description="Groq Cloud API Key")
     groq_api_key_2: str = Field(default="", description="Secondary Groq API Key")
     groq_api_key_3: str = Field(default="", description="Tertiary Groq API Key")
@@ -32,9 +33,13 @@ class Settings(BaseModel):
         description="Per-model calibrated decision thresholds"
     )
     vad_backend: str = Field(default="silero_onnx", description="VAD engine: silero_onnx or webrtcvad")
-    vad_silence_after_speech_s: float = Field(default=1.5, description="Silence after speech to trigger end-of-speech")
+    end_of_speech_silence_s: float = Field(default=4.0, ge=1.0, le=8.0, description="Silence after speech to trigger end-of-speech")
+    vad_silence_after_speech_s: float = Field(default=4.0, ge=1.0, le=8.0, description="Alias for end_of_speech_silence_s")
+    no_speech_timeout_s: float = Field(default=10.0, ge=3.0, le=30.0, description="Timeout before repeat prompt if no speech detected")
+    vad_no_speech_timeout_s: float = Field(default=10.0, ge=3.0, le=30.0, description="Alias for no_speech_timeout_s")
+    max_answer_s: float = Field(default=180.0, ge=30.0, le=600.0, description="Maximum recording duration before hard stop")
+    vad_max_answer_duration_s: float = Field(default=180.0, ge=30.0, le=600.0, description="Alias for max_answer_s")
     vad_min_speech_duration_s: float = Field(default=0.3, description="Minimum speech duration to count as an utterance")
-    vad_max_answer_duration_s: float = Field(default=120.0, description="Maximum recording duration before hard stop")
     vad_speech_threshold: float = Field(default=0.5, description="Silero speech probability threshold")
     max_role_length: int = Field(default=100, description="Max allowed characters for target role")
     max_jd_length: int = Field(default=5000, description="Max allowed characters for job description")
@@ -167,9 +172,13 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         t_high=t_high,
         evaluator_thresholds=yaml_data.get("evaluator_thresholds", {}),
         vad_backend=str(vad_cfg.get("backend", "silero_onnx")),
-        vad_silence_after_speech_s=float(vad_cfg.get("silence_after_speech_s", 1.5)),
+        end_of_speech_silence_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 4.0))),
+        vad_silence_after_speech_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 4.0))),
+        no_speech_timeout_s=float(vad_cfg.get("no_speech_timeout_s", 10.0)),
+        vad_no_speech_timeout_s=float(vad_cfg.get("no_speech_timeout_s", 10.0)),
+        max_answer_s=float(vad_cfg.get("max_answer_s", vad_cfg.get("max_answer_duration_s", 180.0))),
+        vad_max_answer_duration_s=float(vad_cfg.get("max_answer_s", vad_cfg.get("max_answer_duration_s", 180.0))),
         vad_min_speech_duration_s=float(vad_cfg.get("min_speech_duration_s", 0.3)),
-        vad_max_answer_duration_s=float(vad_cfg.get("max_answer_duration_s", 120.0)),
         vad_speech_threshold=float(vad_cfg.get("speech_threshold", 0.5)),
         max_role_length=int(limits_cfg.get("max_role_length", 100)),
         max_jd_length=int(limits_cfg.get("max_jd_length", 5000)),

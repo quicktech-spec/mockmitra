@@ -8,6 +8,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+from backend.config import load_settings
 from backend.audio.vad import (
     SileroONNXVAD,
     WebRTCVADAdapter,
@@ -43,13 +44,17 @@ def test_webrtc_vad_initialization_and_inference():
 
 @pytest.mark.parametrize("backend", ["silero_onnx", "webrtcvad"])
 def test_short_answer_completion(backend):
-    """Short answer followed by silence triggers completed."""
+    """Short answer followed by configured silence triggers completed."""
+    settings = load_settings()
+    cfg_silence = settings.end_of_speech_silence_s
     detector = StreamingVADDetector(
-        silence_after_speech_s=1.5,
+        settings=settings,
         min_speech_duration_s=0.3,
         vad_backend=backend
     )
-    audio, sr = load_fixture("short_answer.wav")
+    raw_audio, sr = load_fixture("short_answer.wav")
+    # Pad trailing silence to allow detector to observe full configured silence (default 4.0s)
+    audio = np.concatenate([raw_audio, np.zeros(int(sr * 2.0), dtype=raw_audio.dtype)])
     chunk_size = 480 # 30ms
 
     ended = False
@@ -64,25 +69,26 @@ def test_short_answer_completion(backend):
             break
 
     assert ended, f"Expected end of speech to be detected for {backend}"
-    assert 1.4 <= delay <= 1.8, f"Expected delay near 1.5s, got {delay}"
+    assert cfg_silence - 0.1 <= delay <= cfg_silence + 0.35, f"Expected delay near {cfg_silence}s, got {delay}"
     assert detector.state == "completed"
 
 @pytest.mark.parametrize("backend", ["silero_onnx", "webrtcvad"])
 def test_thinking_pause_does_not_cut(backend):
     """
     A 1.2s pause in the middle of speech must NOT finalize the answer!
-    Candidate resumes speaking, and finally stops with >= 1.5s silence.
+    Candidate resumes speaking, and finally stops with >= configured silence.
     """
+    settings = load_settings()
+    cfg_silence = settings.end_of_speech_silence_s
     detector = StreamingVADDetector(
-        silence_after_speech_s=1.5,
+        settings=settings,
         min_speech_duration_s=0.3,
         vad_backend=backend
     )
-    audio, sr = load_fixture("pause_1_2s.wav")
+    raw_audio, sr = load_fixture("pause_1_2s.wav")
+    audio = np.concatenate([raw_audio, np.zeros(int(sr * 2.0), dtype=raw_audio.dtype)])
     chunk_size = 480
 
-    # We track whether it prematurely ended during the first 6 seconds
-    # (Speech 1 is ~2.5s, pause is 1.2s, total ~3.7s, Speech 2 starts ~3.8s)
     premature_end = False
     final_end = False
     final_delay = 0.0
@@ -101,39 +107,60 @@ def test_thinking_pause_does_not_cut(backend):
 
     assert not premature_end, f"Thinking pause (1.2s) prematurely cut answer on {backend}!"
     assert final_end, f"Failed to detect final end of speech on {backend}!"
-    assert 1.4 <= final_delay <= 1.8
+    assert cfg_silence - 0.1 <= final_delay <= cfg_silence + 0.35
 
 @pytest.mark.parametrize("backend", ["silero_onnx", "webrtcvad"])
 def test_pause_2_5s_must_end(backend):
-    """Answer with a 2.5s pause at the end must finalize within 1.5s - 1.8s."""
-    detector = StreamingVADDetector(
-        silence_after_speech_s=1.5,
+    """
+    Answer with a 2.5s pause at the end.
+    Under configured 2.0s silence, it must finalize within 1.9s - 2.3s.
+    Under default 4.0s silence from config, 2.5s pause does NOT prematurely end.
+    """
+    # 1. With configured 2.0s silence:
+    detector_2s = StreamingVADDetector(
+        silence_after_speech_s=2.0,
         min_speech_duration_s=0.3,
         vad_backend=backend
     )
     audio, sr = load_fixture("pause_2_5s.wav")
     chunk_size = 480
 
-    ended = False
-    delay = 0.0
+    ended_2s = False
+    delay_2s = 0.0
 
     for i in range(0, len(audio), chunk_size):
         chunk = audio[i : i + chunk_size]
-        res = detector.process_chunk(chunk)
+        res = detector_2s.process_chunk(chunk)
         if res.end_detected:
-            ended = True
-            delay = res.detection_delay_s
+            ended_2s = True
+            delay_2s = res.detection_delay_s
             break
 
-    assert ended, f"Expected 2.5s pause to trigger end of speech on {backend}"
-    assert 1.4 <= delay <= 1.8, f"Expected delay near 1.5s, got {delay}"
-    assert detector.state == "completed"
+    assert ended_2s, f"Expected 2.0s configured silence to trigger on {backend}"
+    assert 1.9 <= delay_2s <= 2.3, f"Expected delay near 2.0s, got {delay_2s}"
+    assert detector_2s.state == "completed"
+
+    # 2. With default config (4.0s silence), 2.5s pause must NOT finalize:
+    settings = load_settings()
+    detector_cfg = StreamingVADDetector(
+        settings=settings,
+        min_speech_duration_s=0.3,
+        vad_backend=backend
+    )
+    ended_cfg = False
+    for i in range(0, len(audio), chunk_size):
+        res = detector_cfg.process_chunk(audio[i : i + chunk_size])
+        if res.end_detected:
+            ended_cfg = True
+            break
+    assert not ended_cfg, f"Default config ({settings.end_of_speech_silence_s}s) prematurely cut on 2.5s pause!"
 
 @pytest.mark.parametrize("backend", ["silero_onnx", "webrtcvad"])
 def test_room_noise_only(backend):
     """Room noise alone (no speech) must never enter speech_active or completed."""
+    settings = load_settings()
     detector = StreamingVADDetector(
-        silence_after_speech_s=1.5,
+        settings=settings,
         min_speech_duration_s=0.3,
         vad_backend=backend
     )
@@ -149,8 +176,9 @@ def test_room_noise_only(backend):
 @pytest.mark.parametrize("backend", ["silero_onnx", "webrtcvad"])
 def test_silence_only(backend):
     """Pure silence must never enter speech_active or completed."""
+    settings = load_settings()
     detector = StreamingVADDetector(
-        silence_after_speech_s=1.5,
+        settings=settings,
         min_speech_duration_s=0.3,
         vad_backend=backend
     )
@@ -166,10 +194,10 @@ def test_silence_only(backend):
 
 def test_long_answer_continuous():
     """Long answer (~28s) processes continuously without premature cut."""
+    settings = load_settings()
     detector = StreamingVADDetector(
-        silence_after_speech_s=1.5,
+        settings=settings,
         min_speech_duration_s=0.3,
-        max_answer_duration_s=120.0,
         vad_backend="silero_onnx"
     )
     audio, sr = load_fixture("long_answer.wav")

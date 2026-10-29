@@ -45,6 +45,8 @@ export class InterviewWsClient {
     this.onError = options.onError || (() => {});
     this.onWaitNotice = options.onWaitNotice || (() => {});
     this.onConnectionChange = options.onConnectionChange || (() => {});
+    this.onVadPause = options.onVadPause || (() => {});
+    this.onVadResume = options.onVadResume || (() => {});
   }
 
   connect(sessionId, customWsUrl = null) {
@@ -280,6 +282,19 @@ export class InterviewWsClient {
       }
       case 'data_deleted': {
         this.onDataDeleted(payload.details || {});
+        break;
+      }
+      case 'vad_pause': {
+        this.onVadPause({
+          turnId: payload.turn_id,
+          hint: payload.hint || 'Still listening... press Done to continue now'
+        });
+        break;
+      }
+      case 'vad_resume': {
+        this.onVadResume({
+          turnId: payload.turn_id
+        });
         break;
       }
       case 'wait_notice':

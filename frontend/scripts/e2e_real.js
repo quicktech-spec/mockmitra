@@ -167,19 +167,19 @@ async function main() {
           }
         }, b64Chunks);
 
-        // In VAD mode (no Done clicked), stream silence frames so VAD detects 1.5s silence
+        // In VAD mode (no Done clicked), stream silence frames so VAD detects 4.0s silence
         if (!useDoneButton) {
-          console.log(`[E2E] [VAD Mode] Candidate stopped speaking. Streaming silence frames to trigger VAD silence detection...`);
+          console.log(`[E2E] [VAD Mode] Candidate stopped speaking. Streaming silence frames to trigger VAD silence detection (>= 4.0s)...`);
           const silenceB64 = Buffer.alloc(4096, 0).toString('base64');
           await page.evaluate(async (sChunk) => {
-            for (let s = 0; s < 15; s++) {
+            for (let s = 0; s < 48; s++) {
               const banner = document.querySelector('.state-label-banner');
               const curState = banner ? banner.textContent.trim().toUpperCase() : '';
               if (curState && curState !== 'LISTENING') {
                 break;
               }
               window.__interviewWsClient?.sendAudioChunk(sChunk);
-              await new Promise(r => setTimeout(r, 80));
+              await new Promise(r => setTimeout(r, 90));
             }
           }, silenceB64);
         }
@@ -204,7 +204,7 @@ async function main() {
           console.log(`[E2E] Turn already transitioning (${curState}), skipping Done click.`);
         }
       } else {
-        console.log(`[E2E] [VAD Mode] No Done button clicked for ${label}. Waiting for Silero VAD silence end (1.5s silence wait)...`);
+        console.log(`[E2E] [VAD Mode] No Done button clicked for ${label}. Waiting for Silero VAD silence end (4.0s silence wait)...`);
       }
 
       // Wait for state transition away from initial question state
@@ -610,8 +610,8 @@ async function main() {
 
     browserLatencies.forEach((lat, i) => {
       const mode = lat.mode || (lat.vadWaitMs > 0 ? 'vad_end' : 'done_button');
-      const vadWaitSec = mode === 'vad_end' ? 1.500 : 0.000;
-      const vadWait = mode === 'vad_end' ? '1.500 s' : '0.000 s';
+      const vadWaitSec = mode === 'vad_end' ? 4.000 : 0.000;
+      const vadWait = mode === 'vad_end' ? '4.000 s' : '0.000 s';
       // Prioritize Web Audio API AudioContext physical scheduling timestamp
       const rawAck = (lat.ackPhysicalLatency != null && lat.ackPhysicalLatency > 0)
         ? lat.ackPhysicalLatency

@@ -117,8 +117,9 @@ class StreamingVADDetector:
       - 'idle': Waiting for candidate to speak.
       - 'speech_active': Candidate is actively speaking.
       - 'pause': Candidate paused speaking (thinking pause up to silence_after_speech_s).
-      - 'completed': Candidate finished answer (silence persisted >= silence_after_speech_s).
-      - 'max_duration': Candidate reached max answer duration limit (default 120s).
+      - 'completed': Candidate finished answer (silence persisted >= silence_after_speech_s, default 4.0s).
+      - 'no_speech_timeout': No speech detected within no_speech_timeout_s (default 10.0s).
+      - 'max_duration': Candidate reached max answer duration limit (default 180s).
     """
     def __init__(
         self,
@@ -126,6 +127,7 @@ class StreamingVADDetector:
         silence_after_speech_s: Optional[float] = None,
         min_speech_duration_s: Optional[float] = None,
         max_answer_duration_s: Optional[float] = None,
+        no_speech_timeout_s: Optional[float] = None,
         sample_rate: int = 16000,
         vad_backend: Optional[str] = None
     ):
@@ -134,7 +136,7 @@ class StreamingVADDetector:
         self.silence_after_speech_s = (
             silence_after_speech_s
             if silence_after_speech_s is not None
-            else getattr(self.settings, "vad_silence_after_speech_s", 1.5)
+            else getattr(self.settings, "end_of_speech_silence_s", getattr(self.settings, "vad_silence_after_speech_s", 4.0))
         )
         self.min_speech_duration_s = (
             min_speech_duration_s
@@ -144,7 +146,13 @@ class StreamingVADDetector:
         self.max_answer_duration_s = (
             max_answer_duration_s
             if max_answer_duration_s is not None
-            else getattr(self.settings, "vad_max_answer_duration_s", 120.0)
+            else getattr(self.settings, "max_answer_s", getattr(self.settings, "vad_max_answer_s", getattr(self.settings, "vad_max_answer_duration_s", 180.0)))
+        )
+        self.max_answer_s = self.max_answer_duration_s
+        self.no_speech_timeout_s = (
+            no_speech_timeout_s
+            if no_speech_timeout_s is not None
+            else getattr(self.settings, "no_speech_timeout_s", getattr(self.settings, "vad_no_speech_timeout_s", 10.0))
         )
 
         backend_name = (
@@ -200,7 +208,7 @@ class StreamingVADDetector:
                 speech_duration_s=self.speech_chunks_count * self.chunk_duration_s,
                 silence_duration_s=self.consecutive_silence_chunks * self.chunk_duration_s,
                 total_duration_s=self.total_chunks_count * self.chunk_duration_s,
-                end_detected=(self.state in ("completed", "max_duration")),
+                end_detected=(self.state in ("completed", "max_duration", "no_speech_timeout")),
                 detection_delay_s=0.0
             )
 
@@ -242,12 +250,17 @@ class StreamingVADDetector:
         end_detected = False
         detection_delay = 0.0
 
-        # Check for Max Answer Duration Limit (120s)
-        if total_time_s >= self.max_answer_duration_s:
+        # Check for Max Answer Duration Limit (default 180s)
+        if total_time_s >= self.max_answer_s:
             self.state = "max_duration"
             end_detected = True
             detection_delay = silence_duration
-        # Check for End of Speech (silence >= silence_after_speech_s after valid speech)
+        # Check for Silence before speech has started (no_speech_timeout_s default 10.0s)
+        elif self.first_speech_time_s is None and total_time_s >= self.no_speech_timeout_s:
+            self.state = "no_speech_timeout"
+            end_detected = True
+            detection_delay = 0.0
+        # Check for End of Speech (continuous silence >= silence_after_speech_s after valid speech)
         elif self.state == "pause" and silence_duration >= self.silence_after_speech_s:
             self.state = "completed"
             end_detected = True

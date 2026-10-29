@@ -1024,24 +1024,74 @@ html, body {
 
 /* Print Styles */
 @media print {
-  body {
+  @page {
+    size: auto;
+    margin: 12mm 15mm 12mm 15mm;
+  }
+  html, body {
     background-color: #FFF !important;
     color: #000 !important;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
   }
-  .app-header, .results-action-row, .demo-panel, .tip-banner {
+  .app-header, .results-action-row, .demo-panel, .tip-banner, button {
     display: none !important;
   }
-  .app-container {
+  .app-container, .end-card, .results-dashboard, .per-answer-section, .end-transcript-list {
     max-width: 100% !important;
+    width: 100% !important;
     padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: transparent !important;
   }
-  .results-header-card, .dimension-card, .per-answer-section, .feedback-card {
+  .results-header-card, .dimension-card, .per-answer-section, .feedback-card, .calculation-panel {
     background-color: #FFF !important;
-    border: 1px solid #CCC !important;
+    border: 1px solid #DDD !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    margin-bottom: 14px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .overall-score-num, .dimension-name, .speaker-tag, .end-title, .end-subtitle, h1, h2, h3, p, span, td, th {
     color: #000 !important;
   }
-  .overall-score-num, .dimension-name, .speaker-tag {
+  .per-answer-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+  .per-answer-table tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .per-answer-table th, .per-answer-table td {
+    border: 1px solid #DDD !important;
     color: #000 !important;
+    padding: 8px 10px !important;
+  }
+  .dimensions-grid, .feedback-grid {
+    display: grid !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .fairness-disclaimer {
+    display: block !important;
+    background-color: #F9FAFB !important;
+    border: 1px solid #CCC !important;
+    color: #222 !important;
+    padding: 10px 14px !important;
+    margin-top: 16px !important;
+    font-size: 0.82rem !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 }
 

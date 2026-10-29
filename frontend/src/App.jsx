@@ -94,6 +94,7 @@ export default function App() {
     'Ready for your answer. Tap the microphone when you are ready to speak.'
   );
   const [candidateTranscript, setCandidateTranscript] = useState('');
+  const [stillListeningHint, setStillListeningHint] = useState(false);
   const [recordedTurns, setRecordedTurns] = useState([]);
 
   // Microphone pre-check
@@ -478,6 +479,12 @@ export default function App() {
             activeTurnIdRef.current = meta.turnId;
             audioPlayerRef.current?.setActiveTurn(meta.turnId);
           }
+          if (newState !== INTERVIEW_STATES.LISTENING) {
+            setStillListeningHint(false);
+          }
+          if (newState === INTERVIEW_STATES.SPEAKING) {
+            setCandidateTranscript('');
+          }
           setInterviewState(newState);
         },
         onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff, isFollowup: isFu }) => {
@@ -489,6 +496,8 @@ export default function App() {
           setIsFollowup(Boolean(isFu));
           if (totalQ) setServerTotalQuestions(totalQ);
           if (diff) setDifficulty(diff);
+          setCandidateTranscript('');
+          setStillListeningHint(false);
           setIsFlashingQuestion(true);
           setTimeout(() => setIsFlashingQuestion(false), 1200);
         },
@@ -503,9 +512,17 @@ export default function App() {
           }
           setInterviewerStatus(`Asking: "${text}"`);
           setActiveQuestionCaption(text);
+          setCandidateTranscript('');
+          setStillListeningHint(false);
         },
         onCandidateCaption: ({ text }) => {
           setCandidateTranscript(text);
+        },
+        onVadPause: () => {
+          setStillListeningHint(true);
+        },
+        onVadResume: () => {
+          setStillListeningHint(false);
         },
         onTTSAudioChunk: (chunk) => {
           if (!audioPlayerRef.current) {
@@ -603,6 +620,9 @@ export default function App() {
         }
         const avg = sum / dataArray.length;
         const normalized = Math.min(1, avg / 75);
+        if (normalized > 0.15) {
+          setStillListeningHint(false);
+        }
         setAudioLevel(normalized);
         meterAnimRef.current = requestAnimationFrame(loopLoudness);
       };
@@ -714,6 +734,7 @@ export default function App() {
       handleInterrupt();
     } else if (interviewState === INTERVIEW_STATES.LISTENING) {
       // User tapped Done -> immediately show THINKING, flush audio, and notify backend
+      setStillListeningHint(false);
       setInterviewState(INTERVIEW_STATES.THINKING);
       setInterviewerStatus('Analyzing response... please hold on.');
       if (wsClientRef.current) {
@@ -832,6 +853,9 @@ export default function App() {
         }
         const avg = sum / dataArray.length;
         const normalized = Math.min(1, avg / 75);
+        if (normalized > 0.15) {
+          setStillListeningHint(false);
+        }
         setAudioLevel(normalized);
         meterAnimRef.current = requestAnimationFrame(loopAudioLoudness);
       };
@@ -1156,6 +1180,29 @@ export default function App() {
               </button>
             )}
 
+            {interviewState === INTERVIEW_STATES.LISTENING && stillListeningHint && (
+              <div
+                className="still-listening-hint"
+                data-testid="still-listening-hint"
+                style={{
+                  margin: '10px auto',
+                  padding: '6px 14px',
+                  borderRadius: '20px',
+                  backgroundColor: 'rgba(251, 146, 60, 0.15)',
+                  border: '1px solid rgba(251, 146, 60, 0.35)',
+                  color: '#FB923C',
+                  fontSize: '0.86rem',
+                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <span>👂</span> Still listening... press Done to continue now
+              </div>
+            )}
+
             {/* Bottom Controls */}
             <div className="controls-bar">
               <button
@@ -1231,6 +1278,11 @@ export default function App() {
                   <div className="coverage-note">
                     {evaluationReport?.coverage_summary || (hasAnswers ? `Score based on ${scoredCount} of ${answeredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
                   </div>
+                  {turnsSummary.some(t => String(t.status || '').toLowerCase() === 'not asked') && (
+                    <div className="early-exit-note" data-testid="early-exit-note" style={{ marginTop: '6px', fontSize: '0.88rem', color: '#F87171', fontWeight: 500 }}>
+                      Interview ended early after question {turnsSummary.filter(t => String(t.status || '').toLowerCase() !== 'not asked').length}
+                    </div>
+                  )}
                   {hasAnswers && (
                     <div className="answered-only-note" style={{ marginTop: '8px', fontSize: '0.92rem', color: 'var(--accent-teal)', fontWeight: 500 }}>
                       Average on answered questions only: {Number(answeredAvg10).toFixed(1)}/10 ({answeredCount} of {totalPlannedQuestions} answered)
@@ -1322,7 +1374,32 @@ export default function App() {
                   <tbody>
                     {turnsSummary && turnsSummary.length > 0 ? (
                       turnsSummary.map((t, idx) => {
-                        const isAnswered = t.status === 'Scored' || t.status === 'scored';
+                        const statusRaw = String(t.status || '');
+                        const isScored = statusRaw.toLowerCase() === 'scored';
+                        const isUnasked = statusRaw.toLowerCase() === 'not asked';
+                        const isUnavailable = statusRaw.toLowerCase().includes('scoring unavailable');
+                        let statusText = 'Not answered';
+                        let pillClass = 'unanswered';
+                        let pillBg = 'rgba(239, 68, 68, 0.15)';
+                        let pillColor = '#F87171';
+
+                        if (isScored) {
+                          statusText = t.had_fallback ? `Scored (${t.model_used || 'fallback'})` : 'Scored';
+                          pillClass = 'scored';
+                          pillBg = 'rgba(45, 212, 191, 0.15)';
+                          pillColor = '#2DD4BF';
+                        } else if (isUnasked) {
+                          statusText = 'Not asked';
+                          pillClass = 'unasked';
+                          pillBg = 'rgba(156, 163, 175, 0.15)';
+                          pillColor = '#9CA3AF';
+                        } else if (isUnavailable) {
+                          statusText = 'Answer recorded - scoring unavailable';
+                          pillClass = 'provisional';
+                          pillBg = 'rgba(251, 146, 60, 0.15)';
+                          pillColor = '#FB923C';
+                        }
+
                         const scoreVal = t.score_10 != null ? Number(t.score_10).toFixed(1) : (t.score != null ? Number(t.score).toFixed(1) : '0.0');
                         return (
                           <tr key={idx}>
@@ -1331,20 +1408,20 @@ export default function App() {
                               {t.question_text || t.question || `Question ${idx + 1}`}
                             </td>
                             <td>
-                              <span className={`status-pill ${isAnswered ? 'scored' : 'unanswered'}`} style={{
+                              <span className={`status-pill ${pillClass}`} style={{
                                 display: 'inline-block',
                                 padding: '2px 8px',
                                 borderRadius: '4px',
                                 fontSize: '0.78rem',
                                 fontWeight: 600,
-                                background: isAnswered ? 'rgba(45, 212, 191, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                                color: isAnswered ? '#2DD4BF' : '#F87171'
+                                background: pillBg,
+                                color: pillColor
                               }}>
-                                {isAnswered ? 'Scored' : 'Not answered'}
+                                {statusText}
                               </span>
                             </td>
                             <td style={{ maxWidth: '320px' }}>
-                              {isAnswered ? (
+                              {isScored ? (
                                 <>
                                   <div style={{ fontStyle: 'italic', marginBottom: '6px', color: 'var(--text-secondary)' }}>
                                     "{t.evidence_quote || t.candidate_answer || t.answer || 'Candidate response evaluated.'}"
@@ -1360,13 +1437,17 @@ export default function App() {
                                     </div>
                                   )}
                                 </>
+                              ) : isUnasked ? (
+                                <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                  Question was not reached (interview ended early).
+                                </span>
                               ) : (
                                 <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                                  No answer recorded for this question.
+                                  {t.evidence_quote || 'No usable answer recorded for this question.'}
                                 </span>
                               )}
                             </td>
-                            <td style={{ fontWeight: 700, color: isAnswered ? 'var(--accent-teal)' : 'var(--text-muted)' }}>
+                            <td style={{ fontWeight: 700, color: isScored ? 'var(--accent-teal)' : 'var(--text-muted)' }}>
                               <div className="question-score-cell-val">{scoreVal} / 10</div>
                               {t.dimensions && (
                                 <div className="question-dim-subscores" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: '3px' }}>
