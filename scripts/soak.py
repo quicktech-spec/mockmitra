@@ -155,7 +155,7 @@ def _fake_evaluate(self, role, level, question, answer, **kwargs):
         "had_429_retry": False
     })()
 
-def _fake_report_evaluate(self, session_id, role, level, language, history, db_session, turns_summary, planned_questions):
+def _fake_report_evaluate(self, session_id, role, level, language, history, db_session, turns_summary, planned_questions, *args, **kwargs):
     time.sleep(random.uniform(0.005, 0.012))
     return EvaluationReport(
         session_id=session_id,

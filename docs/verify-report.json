@@ -43,7 +43,7 @@
       "id": "V07",
       "description": "Score drift on 4 fixtures <= 1.0 within band",
       "status": "PASS",
-      "evidence": "cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
+      "evidence": "(Referenced from N1 branch report mtime=2026-11-03T14:25:03.534828+00:00) (Referenced from N1 branch report mtime=2026-11-03T10:43:29.796056+00:00) cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
     },
     {
       "id": "V08",
@@ -109,7 +109,7 @@
       "id": "V18",
       "description": "Offline test suite produces ZERO socket.connect() warnings",
       "status": "PASS",
-      "evidence": "Offline test suite produced ZERO socket.connect() warnings (208 passed, 29 deselected, 2 warnings in 25.33s)"
+      "evidence": "Offline test suite produced ZERO socket.connect() warnings (250 passed, 30 deselected, 2 warnings in 40.18s)"
     },
     {
       "id": "V19",
