@@ -8,9 +8,9 @@ from backend.interview.evaluator import _finalize_evaluation_report, EvaluationR
 def test_roles_registry_and_aliases():
     """Verifies that all roles in /roles exist and aliases resolve correctly."""
     roles = get_supported_roles()
-    assert len(roles) == 6
+    assert len(roles) == 7
     role_ids = {r["id"] for r in roles}
-    assert role_ids == {"software_developer", "sales_executive", "customer_support", "bank_po", "staff_nurse", "teacher"}
+    assert role_ids == {"software_developer", "sales_executive", "customer_support", "bank_po", "staff_nurse", "teacher", "hr"}
 
     # Alias "Sales" maps to sales_executive.yaml
     resolved_sales = resolve_role("Sales")
@@ -23,11 +23,17 @@ def test_roles_registry_and_aliases():
     assert resolved_support is not None
     assert resolved_support.bank_file == "customer_support.yaml"
 
+    # HR role maps to hr.yaml
+    resolved_hr = resolve_role("HR")
+    assert resolved_hr is not None
+    assert resolved_hr.bank_file == "hr.yaml"
+    assert resolved_hr.is_draft is True
+
     # Unknown role is rejected
-    assert resolve_role("HR") is None
+    assert resolve_role("Astronaut") is None
     assert resolve_role("Delivery Manager") is None
-    with pytest.raises(ValueError, match="Unknown role 'HR'"):
-        get_role_or_raise("HR")
+    with pytest.raises(ValueError, match="Unknown role 'Delivery Manager'"):
+        get_role_or_raise("Delivery Manager")
 
 def test_plan_interview_honors_n_for_all_roles():
     """For every role in /roles, N = 3, 4, 5: exactly N main questions, all from bank, no duplicates."""
@@ -66,8 +72,8 @@ def test_unknown_role_rejected_in_plan_interview():
     """Unknown role is rejected with a clear error; never silently uses generic template."""
     settings = load_settings()
     planner = InterviewPlanner(settings=settings)
-    with pytest.raises(ValueError, match="Unknown role 'HR'"):
-        planner.plan_interview(role="HR", level="1-3 years")
+    with pytest.raises(ValueError, match="Unknown role 'Astronaut'"):
+        planner.plan_interview(role="Astronaut", level="1-3 years")
 
     with pytest.raises(ValueError, match="Unknown role 'Product Manager'"):
         planner.plan_interview(role="Product Manager", level="1-3 years")

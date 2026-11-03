@@ -40,6 +40,9 @@ CANONICAL_ALIASES: Dict[str, List[str]] = {
     ],
     "teacher": [
         "teacher", "educator", "school teacher", "instructor", "faculty"
+    ],
+    "hr": [
+        "hr", "human resources", "hr executive", "hr manager", "hr generalist", "hr associate", "talent acquisition"
     ]
 }
 

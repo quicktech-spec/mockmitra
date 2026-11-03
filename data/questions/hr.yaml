@@ -1,0 +1,37 @@
+role: "HR"
+status: draft
+description: "Interview question bank for Human Resources (HR) roles across multiple seniority levels in Indian organizations."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your Human Resources interview. Please introduce yourself and tell me what motivated you to build a career in HR."
+    main_questions:
+      - "How do you source and screen candidate resumes on job portals like Naukri or LinkedIn to match job descriptions?"
+      - "What are the essential steps you follow during an employee's first week to ensure smooth onboarding and induction?"
+      - "Can you explain the basic components of an Indian salary structure, including Basic, HRA, Provident Fund (PF), and ESI deductions?"
+      - "What is your understanding of the POSH Act, and why is creating a safe, respectful workplace essential for organizations?"
+      - "How would you handle a situation where two team members have a disagreement over leaves or desk allocation?"
+      - "How do you track employee attendance, leave balances, and documentation to ensure compliance with company leave policies?"
+    closing: "Thank you for explaining these foundational human resources practices. That completes our interview session today. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations."
+    main_questions:
+      - "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?"
+      - "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?"
+      - "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?"
+      - "What statutory compliance checks do you perform each month regarding Provident Fund returns, ESI contributions, and Professional Tax?"
+      - "How do you conduct constructive exit interviews, analyze attrition trends, and propose actionable retention interventions to department heads?"
+      - "Describe a situation where you mediated a sensitive grievance between an employee and their manager. What was the outcome?"
+    closing: "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your strategic HR leadership experience, talent strategy, and compliance oversight across organizational business units."
+    main_questions:
+      - "How do you design a comprehensive workforce planning strategy to hire critical leadership talent while optimizing cost-per-hire and agency dependency?"
+      - "What strategy do you use to ensure strict compliance with Indian labour codes, Industrial Disputes Act, and state Shops and Establishments regulations?"
+      - "Tell me about a time you diagnosed high voluntary attrition in a critical business unit. What systemic retention initiatives did you implement?"
+      - "How do you navigate a high-stakes sexual harassment or ethical misconduct investigation involving a senior executive while ensuring confidentiality, fairness, and legal adherence?"
+      - "How do you design and facilitate annual performance calibration and 360-degree appraisal cycles to prevent managerial bias and drive organizational meritocracy?"
+      - "How do you manage organizational restructuring or downsizing with empathy, transparent communication, and full statutory compliance under Indian employment law?"
+    closing: "Thank you for sharing your strategic human resources leadership and governance insights. That concludes our interview session. Best of luck!"

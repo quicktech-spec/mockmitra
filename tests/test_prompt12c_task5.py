@@ -29,26 +29,30 @@ def test_no_greeting_or_intro_in_bank_main_questions():
     assert not violations, f"Greeting/intro violations found in main questions:\n" + "\n".join(violations)
 
 
-def test_role_picker_uses_canonical_roles_and_excludes_hr():
-    """Verifies that /roles only exposes canonical roles with banks, excluding HR."""
+def test_role_picker_uses_canonical_roles_and_excludes_unknown_roles():
+    """Verifies that /roles only exposes canonical roles with banks, including HR with draft flag."""
     roles = get_supported_roles()
     role_ids = [r["id"] for r in roles]
     role_names = [r["display_name"].lower() for r in roles]
 
-    # HR must NOT be offered while it has no bank
-    assert "hr" not in role_ids
-    assert "human_resources" not in role_ids
-    assert "hr" not in role_names
-    assert "human resources" not in role_names
+    # HR is offered now that it has a bank (draft status)
+    assert "hr" in role_ids
+    assert "hr" in role_names
+    hr_entry = next(r for r in roles if r["id"] == "hr")
+    assert hr_entry["is_draft"] is True
+    assert hr_entry["status"] == "draft"
 
-    # All 6 canonical roles must be present
+    # All 7 canonical roles must be present
     assert "bank_po" in role_ids
     assert "customer_support" in role_ids
     assert "sales_executive" in role_ids
     assert "software_developer" in role_ids
     assert "staff_nurse" in role_ids
     assert "teacher" in role_ids
+    assert "hr" in role_ids
 
-    # Unknown role HR is rejected
-    assert resolve_role("HR") is None
-    assert resolve_role("Human Resources") is None
+    # Unknown roles without banks must NOT be offered
+    assert "astronaut" not in role_ids
+    assert "delivery_manager" not in role_ids
+    assert resolve_role("Astronaut") is None
+    assert resolve_role("Delivery Manager") is None
