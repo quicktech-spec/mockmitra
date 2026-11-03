@@ -1,0 +1,92 @@
+environment:
+  files:
+    - backend/config.py
+    - requirements.txt
+    - .env
+  log_source: system
+
+regression:
+  files:
+    - tests/
+  log_source: pytest
+
+vad:
+  files:
+    - backend/audio/vad.py
+  log_source: ai_interviewer.vad
+
+stt:
+  files:
+    - backend/audio/stt.py
+  log_source: "call_logs:stt"
+
+tts:
+  files:
+    - backend/audio/tts.py
+  log_source: "call_logs:tts"
+
+llm:
+  files:
+    - backend/llm/client.py
+    - backend/interview/engine.py
+  log_source: "call_logs:llm"
+
+evaluator:
+  files:
+    - backend/evaluation/evaluator.py
+    - backend/evaluation/models.py
+  log_source: "call_logs:evaluator"
+
+key_pool:
+  files:
+    - backend/llm/client.py
+  log_source: ai_interviewer.llm
+
+scoring:
+  files:
+    - backend/evaluation/evaluator.py
+    - backend/report/generator.py
+  log_source: ai_interviewer.scoring
+
+planner:
+  files:
+    - backend/interview/planner.py
+    - backend/interview/roles.py
+  log_source: ai_interviewer.planner
+
+db:
+  files:
+    - backend/db/database.py
+    - backend/db/models.py
+    - backend/db/call_logger.py
+  log_source: ai_interviewer.db
+
+pipeline:
+  files:
+    - backend/server.py
+    - backend/interview/engine.py
+    - backend/audio/vad.py
+    - backend/audio/stt.py
+    - backend/audio/tts.py
+  log_source: ai_interviewer.server
+
+browser_e2e:
+  files:
+    - frontend/src/
+    - backend/server.py
+  log_source: playwright_console
+
+non_functional:
+  files:
+    - scripts/soak.py
+    - scripts/audit/scan_secrets.py
+    - backend/redaction.py
+    - run.bat
+    - run.sh
+  log_source: system
+
+quota_accounting:
+  files:
+    - backend/db/database.py
+    - backend/db/call_logger.py
+  log_source: call_logs

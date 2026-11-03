@@ -1,0 +1,1196 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-11-03T15:39:59.276512+00:00",
+    "branch": "overnight",
+    "commit": "e658d5a7a4f4457768b4878b60185171ce9cb13a",
+    "duration_s": 177.62,
+    "total_tokens_used": 5753,
+    "live_mode": false,
+    "quick_mode": false
+  },
+  "layer_counts": {
+    "L0": {
+      "PASS": 12,
+      "FAIL": 0,
+      "SKIPPED": 0
+    },
+    "L1": {
+      "PASS": 3,
+      "FAIL": 0,
+      "SKIPPED": 0
+    },
+    "L2": {
+      "PASS": 17,
+      "FAIL": 0,
+      "SKIPPED": 3
+    },
+    "L3": {
+      "PASS": 10,
+      "FAIL": 0,
+      "SKIPPED": 0
+    },
+    "L4": {
+      "PASS": 0,
+      "FAIL": 0,
+      "SKIPPED": 2
+    },
+    "L5": {
+      "PASS": 5,
+      "FAIL": 1,
+      "SKIPPED": 0
+    },
+    "L6": {
+      "PASS": 2,
+      "FAIL": 0,
+      "SKIPPED": 0
+    }
+  },
+  "tests": [
+    {
+      "id": "T-L0-ENV-01",
+      "requirement_id": "R19",
+      "component": "environment",
+      "layer": "L0",
+      "purpose": "Verify active Python environment runtime is 3.12",
+      "status": "PASS",
+      "expected": "Python 3.12.x",
+      "actual": "Python 3.12.10",
+      "evidence": "System running Python 3.12.10 executable C:\\Users\\shubh\\Documents\\ai-interviewer\\.venv\\Scripts\\python.exe",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/config.py",
+        "requirements.txt",
+        ".env"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-02",
+      "requirement_id": "R19",
+      "component": "environment",
+      "layer": "L0",
+      "purpose": "Verify pip dependency graph is clean with zero broken requirements",
+      "status": "PASS",
+      "expected": "No broken requirements found",
+      "actual": "No broken requirements found.",
+      "evidence": "pip check passed with returncode 0",
+      "failing_assertion": null,
+      "mapped_files": [
+        "requirements.txt"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-03",
+      "requirement_id": "R18",
+      "component": "browser_e2e",
+      "layer": "L0",
+      "purpose": "Verify Node.js runtime and frontend dependencies (node_modules) are present",
+      "status": "PASS",
+      "expected": "Node >= 18 installed and frontend/node_modules present",
+      "actual": "Node v24.18.0; node_modules=exists",
+      "evidence": "node_modules at C:\\Users\\shubh\\Documents\\ai-interviewer\\frontend\\node_modules",
+      "failing_assertion": null,
+      "mapped_files": [
+        "frontend/package.json"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-04",
+      "requirement_id": "R19",
+      "component": "environment",
+      "layer": "L0",
+      "purpose": "Verify ports 8000 and 5173 are free to bind or actively healthy",
+      "status": "PASS",
+      "expected": "Ports 8000/5173 free or accessible",
+      "actual": "port 8000: free, port 5173: free",
+      "evidence": "Checked 127.0.0.1:8000 (available), 127.0.0.1:5173 (available)",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/server.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-05",
+      "requirement_id": "R06",
+      "component": "environment",
+      "layer": "L0",
+      "purpose": "Verify config.yaml values: eos_silence=4.0s, no_speech > 0, max_ans > 0, spec_start < eos_silence",
+      "status": "PASS",
+      "expected": "eos_silence == 4.0 and spec_start < eos_silence",
+      "actual": "eos_silence=4.0s, no_speech=10.0s, max_ans=180.0s, spec_start=1.5s",
+      "evidence": "Loaded settings from backend.config: eos_silence=4.0s, no_speech=10.0s, max_ans=180.0s, spec_start=1.5s",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/config.py",
+        "config.yaml"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-06",
+      "requirement_id": "R08",
+      "component": "tts",
+      "layer": "L0",
+      "purpose": "Verify Kokoro ONNX, voice embeddings, and Silero VAD model weights exist",
+      "status": "PASS",
+      "expected": "Kokoro ONNX (>50MB), voices-v1.0.bin (>10MB), Silero VAD loadable",
+      "actual": "kokoro=found, voices=found, silero=loaded",
+      "evidence": "Model verification: kokoro=found, voices=found, silero=loaded",
+      "failing_assertion": null,
+      "mapped_files": [
+        "models/kokoro/",
+        "backend/audio/tts.py",
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-07",
+      "requirement_id": "R14",
+      "component": "key_pool",
+      "layer": "L0",
+      "purpose": "Verify API key names are present in .env without leaking any key values",
+      "status": "PASS",
+      "expected": "GROQ_API_KEY or GROQ_API_KEYS configured",
+      "actual": "Found key names: ['EVALUATION_MODEL', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'LIVE_CHAT_MODEL', 'STT_MODEL', 'TTS_VOICE_EN', 'TTS_VOICE_HI'] (values omitted)",
+      "evidence": "7 key entries defined; zero secrets leaked",
+      "failing_assertion": null,
+      "mapped_files": [
+        ".env",
+        "backend/llm/client.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-08",
+      "requirement_id": "R19",
+      "component": "environment",
+      "layer": "L0",
+      "purpose": "Verify host filesystem has > 2 GB available free disk space",
+      "status": "PASS",
+      "expected": "Disk free space >= 2.0 GB",
+      "actual": "100.93 GB free",
+      "evidence": "shutil.disk_usage reports 100.93 GB free on target drive",
+      "failing_assertion": null,
+      "mapped_files": [],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-09",
+      "requirement_id": "R19",
+      "component": "environment",
+      "layer": "L0",
+      "purpose": "Verify git repository status and record active branch and commit hash",
+      "status": "PASS",
+      "expected": "git branch and commit resolvable",
+      "actual": "branch='overnight', commit='e658d5a'",
+      "evidence": "Git revision: overnight@e658d5a",
+      "failing_assertion": null,
+      "mapped_files": [
+        ".git/"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-10",
+      "requirement_id": "R16",
+      "component": "db",
+      "layer": "L0",
+      "purpose": "Verify SQLite database connects and critical tables (sessions, turns, call_logs) exist",
+      "status": "PASS",
+      "expected": "Tables sessions/interview_sessions, turns/interview_turns, call_logs exist",
+      "actual": "Found tables: ['interview_sessions', 'interview_turns', 'interview_evaluations', 'question_history', 'call_logs']",
+      "evidence": "SQLite database at C:\\Users\\shubh\\Documents\\ai-interviewer\\data\\interviews.db verified with 5 tables",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/db/database.py",
+        "backend/db/models.py",
+        "data/interviews.db"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-11",
+      "requirement_id": "R09",
+      "component": "planner",
+      "layer": "L0",
+      "purpose": "Run scripts/validate_banks.py across all YAML banks and verify zero schema violations",
+      "status": "PASS",
+      "expected": "7 banks verified with 0 violations found",
+      "actual": "Total Banks Scanned : 7, Total Violations    : 0",
+      "evidence": "================================================================================\nQUESTION BANK VALIDATION REPORT\n================================================================================\n[PASS] bank_po.yaml: 0 violation(s)\n[PASS] customer_support.yaml: 0 violation(s)\n[PASS] hr.yaml: 0 violati",
+      "failing_assertion": null,
+      "mapped_files": [
+        "scripts/validate_banks.py",
+        "data/questions/"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L0-ENV-12",
+      "requirement_id": "R09",
+      "component": "planner",
+      "layer": "L0",
+      "purpose": "Verify backend role registry dynamically registers all banks including HR with draft attribution",
+      "status": "PASS",
+      "expected": ">= 7 roles registered and 'hr' present",
+      "actual": "Registered roles (7): ['bank_po', 'customer_support', 'hr', 'sales_executive', 'software_developer', 'staff_nurse', 'teacher']; hr_draft=True",
+      "evidence": "Role registry loaded 7 roles; HR status: is_draft=True",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/interview/roles.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L1-REGR-01",
+      "requirement_id": "R13",
+      "component": "regression",
+      "layer": "L1",
+      "purpose": "Run full offline regression suite with per-file durations and zero socket connections",
+      "status": "PASS",
+      "expected": ">= 250 passed, 0 failed, returncode 0",
+      "actual": "252 passed, 0 failed in 54.21s",
+      "evidence": "Offline suite finished in 54.21s with 252 tests passing",
+      "failing_assertion": null,
+      "mapped_files": [
+        "tests/"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 54.21
+    },
+    {
+      "id": "T-L1-REGR-02",
+      "requirement_id": "R13",
+      "component": "regression",
+      "layer": "L1",
+      "purpose": "Flakiness comparison across 3 full suite runs (including reversed execution order)",
+      "status": "PASS",
+      "expected": "0 flaky tests across 3 runs (all runs yield identical passed count)",
+      "actual": "Runs: [252, 252, 252]; flaky_diff=0",
+      "evidence": "3 iterations completed: run1=252, run2=252, run3=252",
+      "failing_assertion": null,
+      "mapped_files": [
+        "tests/"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L1-REGR-03",
+      "requirement_id": "R13",
+      "component": "regression",
+      "layer": "L1",
+      "purpose": "Verify mutation_smoke.py catches all 6 critical mutations (VAD, scale, exemption, section5, sleep, speculation)",
+      "status": "PASS",
+      "expected": "All 6 mutations (M1-M6) caught cleanly",
+      "actual": "All 6 caught",
+      "evidence": "mutation_smoke.py completed in 6.16s: > test (2) fails\n\nPASS: All 6 mutations successfully caught!",
+      "failing_assertion": null,
+      "mapped_files": [
+        "scripts/audit/mutation_smoke.py",
+        "backend/audio/vad.py",
+        "backend/evaluation/evaluator.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 6.16
+    },
+    {
+      "id": "T-L2-VAD-01",
+      "requirement_id": "R06",
+      "component": "vad",
+      "layer": "L2",
+      "purpose": "Verify clear speech ends only after >= 4.0s of continuous silence",
+      "status": "PASS",
+      "expected": "end_detected == True and delay >= 4.0s",
+      "actual": "ended=True, delay=4.020s",
+      "evidence": "Detection delay 4.020s with configured silence 4.0s",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-VAD-02",
+      "requirement_id": "R06",
+      "component": "vad",
+      "layer": "L2",
+      "purpose": "Verify pause_3s_middle.wav (thinking pause < 4.0s) does NOT end answer prematurely",
+      "status": "PASS",
+      "expected": "cut_during_mid_pause == False",
+      "actual": "cut_mid_pause=False",
+      "evidence": "Pause tolerance verified under 4.0s silence threshold",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-VAD-03",
+      "requirement_id": "R06",
+      "component": "vad",
+      "layer": "L2",
+      "purpose": "Verify pure room tone and background noise never trigger speech or completed state",
+      "status": "PASS",
+      "expected": "triggered_end == False and speech_duration < 0.3s",
+      "actual": "triggered_end=False, speech_duration=0.000s",
+      "evidence": "Detector state stayed 'idle' on room noise fixture",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-VAD-04",
+      "requirement_id": "R06",
+      "component": "vad",
+      "layer": "L2",
+      "purpose": "Verify 10s of continuous silence before speech triggers no_speech_timeout state",
+      "status": "PASS",
+      "expected": "ended == True and state == 'no_speech_timeout'",
+      "actual": "ended=True, state='no_speech_timeout'",
+      "evidence": "Detector transitioned to 'no_speech_timeout' at 10.0s mark",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-VAD-05",
+      "requirement_id": "R06",
+      "component": "vad",
+      "layer": "L2",
+      "purpose": "Verify exceeding max_answer_s (180s) caps answer and triggers max_duration state",
+      "status": "PASS",
+      "expected": "end_detected == True and state == 'max_duration'",
+      "actual": "end_detected=True, state='max_duration'",
+      "evidence": "Detector capped at max duration: state='max_duration'",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-STT-01",
+      "requirement_id": "R07",
+      "component": "stt",
+      "layer": "L2",
+      "purpose": "STT contract with real 3-5s fixture WAV: WER <= 0.25 (live provider)",
+      "status": "SKIPPED(live flag not specified)",
+      "expected": "WER <= 0.25 on real fixture",
+      "actual": "SKIPPED (offline execution)",
+      "evidence": "Live tests require --live flag",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/stt.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-STT-02",
+      "requirement_id": "R13",
+      "component": "stt",
+      "layer": "L2",
+      "purpose": "Verify empty audio input returns handled [no speech detected] path without raising exception",
+      "status": "PASS",
+      "expected": "STTResult with empty transcript and is_speech_detected=False",
+      "actual": "transcript='', is_speech=False",
+      "evidence": "Empty PCM bytes gracefully handled without throwing exception",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/stt.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-TTS-01",
+      "requirement_id": "R08",
+      "component": "tts",
+      "layer": "L2",
+      "purpose": "Kokoro TTS speaks 20-word line: duration plausible (2-12s), peak < -1 dBFS, RTF < 1.0",
+      "status": "PASS",
+      "expected": "duration in [2,12]s, peak < -1.0 dBFS, RTF < 1.0",
+      "actual": "dur=9.66s, peak=-1.36 dBFS, RTF=0.60",
+      "evidence": "Synthesized 463882 bytes in 5.76s (audio_len=9.66s, RTF=0.60)",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/tts.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 5.76
+    },
+    {
+      "id": "T-L2-TTS-02",
+      "requirement_id": "R08",
+      "component": "tts",
+      "layer": "L2",
+      "purpose": "Verify canonical 8 neutral acknowledgements and pre-caching mechanism",
+      "status": "PASS",
+      "expected": "8 neutral acks defined and prewarmable",
+      "actual": "8 neutral phrases registered and prewarmed",
+      "evidence": "Phrases: ['Acknowledged.', 'Alright.', 'I see.', 'Mm-hm.', 'Noted.', 'Okay.', 'Thank you.', 'Understood.']",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/acknowledgements.py",
+        "backend/audio/tts.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-LLM-01",
+      "requirement_id": "R05",
+      "component": "llm",
+      "layer": "L2",
+      "purpose": "LLM cross-question: returns exactly 1 question, <= 35 words, no ack prefix (live provider)",
+      "status": "SKIPPED(live flag not specified)",
+      "expected": "1 question <= 35 words without ack prefix",
+      "actual": "SKIPPED (offline execution)",
+      "evidence": "Live tests require --live flag",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/llm/client.py",
+        "backend/interview/engine.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-EVAL-01",
+      "requirement_id": "R11",
+      "component": "evaluator",
+      "layer": "L2",
+      "purpose": "Evaluator contract on 4 fixtures: strong >= 6.0, mediocre 2.0-6.5, weak <= 2.0, off-topic <= 2.0 (live provider)",
+      "status": "SKIPPED(live flag not specified)",
+      "expected": "strong > med > weak with strict banding",
+      "actual": "SKIPPED (offline execution)",
+      "evidence": "Live tests require --live flag",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/evaluation/evaluator.py",
+        "backend/evaluation/models.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-KEY-01",
+      "requirement_id": "R13",
+      "component": "key_pool",
+      "layer": "L2",
+      "purpose": "Key pool: rotation on simulated 429, cooldown expiry, and healthy key provisioning",
+      "status": "PASS",
+      "expected": "k1 != k2 on 429 and cooldown expiry restores k1",
+      "actual": "rotated_key=different, restored=yes",
+      "evidence": "Key rotation correctly swapped keys and respected cooldown window",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/llm/client.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-KEY-02",
+      "requirement_id": "R14",
+      "component": "key_pool",
+      "layer": "L2",
+      "purpose": "Key secrecy: sanitize_text redacts API keys from logs and exception messages",
+      "status": "PASS",
+      "expected": "Secret redacted from output string ([REDACTED_SECRET])",
+      "actual": "Sanitized: 'Error calling Groq with key [REDACTED_SECRET] failed!'",
+      "evidence": "Sensitive key pattern neutralized: 'Error calling Groq with key [REDACTED_SECRET] failed!'",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/db/call_logger.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-MATH-01",
+      "requirement_id": "R01",
+      "component": "scoring",
+      "layer": "L2",
+      "purpose": "Scoring maths: Likert 1..5 -> 0..10 table (1->0, 2->2.5, 3->5, 4->7.5, 5->10) and no double-scaling",
+      "status": "PASS",
+      "expected": "1->0, 2->2.5, 3->5, 4->7.5, 5->10 and 5.0 unscaled stays 5.0",
+      "actual": "likert_ok=True, 5.0_stays_5.0=True",
+      "evidence": "Anchors verified: 1.0->0.0, 3.0->5.0, 5.0->10.0; 0..10 passthrough confirmed",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/evaluation/evaluator.py",
+        "backend/report/generator.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-MATH-02",
+      "requirement_id": "R03",
+      "component": "scoring",
+      "layer": "L2",
+      "purpose": "Headline formula independently recomputed for N in {1,3,6,12,18} with unrounded summing",
+      "status": "PASS",
+      "expected": "All headline test cases match independent arithmetic (e.g. 14.1 for 6Q with 2 answered)",
+      "actual": "all_cases_ok=True",
+      "evidence": "Verified independent formula against 7 edge-case combinations",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/evaluation/evaluator.py",
+        "backend/report/generator.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-PLAN-01",
+      "requirement_id": "R02",
+      "component": "planner",
+      "layer": "L2",
+      "purpose": "Planner honors exact requested main questions count N for N in {1,3,6,12,18}",
+      "status": "PASS",
+      "expected": "N main questions for each N in {1,3,6,12,18}",
+      "actual": "Actual counts: {1: 1, 3: 3, 6: 6, 12: 12, 18: 18}",
+      "evidence": "Planner produced exact counts: {1: 1, 3: 3, 6: 6, 12: 12, 18: 18}",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/interview/planner.py",
+        "backend/interview/roles.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-PLAN-02",
+      "requirement_id": "R09",
+      "component": "planner",
+      "layer": "L2",
+      "purpose": "Planner caps excessive N to bank capacity, rejects unknown role, and loads HR bank correctly",
+      "status": "PASS",
+      "expected": "Excessive N capped, unknown role rejected, HR loads 4 questions",
+      "actual": "capped_to=6, unknown_rejected=True, hr_ok=True",
+      "evidence": "HR bank loaded 4 questions; unknown role rejected=True",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/interview/planner.py",
+        "backend/interview/roles.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-PLAN-03",
+      "requirement_id": "R10",
+      "component": "planner",
+      "layer": "L2",
+      "purpose": "Difficulty modes (easy/medium/hard) initialize and maintain pinned difficulty levels",
+      "status": "PASS",
+      "expected": "easy->1, medium->2, hard->3",
+      "actual": "Modes mapped: {'easy': 1, 'medium': 2, 'hard': 3}",
+      "evidence": "Engine respected fixed difficulty mode configuration: {'easy': 1, 'medium': 2, 'hard': 3}",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/interview/planner.py",
+        "backend/interview/roles.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-DB-01",
+      "requirement_id": "R17",
+      "component": "db",
+      "layer": "L2",
+      "purpose": "Verify 8 concurrent worker threads can perform database writes without 'database is locked' errors",
+      "status": "PASS",
+      "expected": "8 threads complete 80 total writes cleanly",
+      "actual": "Completed 8/8 threads without locking errors",
+      "evidence": "Concurrent SQLite WAL writes completed with 0 errors across 8 threads",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/db/database.py",
+        "backend/db/models.py",
+        "backend/db/call_logger.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L2-DB-02",
+      "requirement_id": "R16",
+      "component": "db",
+      "layer": "L2",
+      "purpose": "Verify interview session data persists across DB connection restart and reloads cleanly",
+      "status": "PASS",
+      "expected": "Session persisted and retrieved on fresh DB connection",
+      "actual": "Found: test_persist_1793720570",
+      "evidence": "Session test_persist_1793720570 verified intact on new session context",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/db/database.py",
+        "backend/db/models.py",
+        "backend/db/call_logger.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S1",
+      "requirement_id": "R01",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S1 Happy path N=6: all answered, exactly 1 cross-question per main answer, headline recomputation exact",
+      "status": "PASS",
+      "expected": "cross_count=6, headline=80.8",
+      "actual": "cross_count=6, main_count=6, headline=80.8",
+      "evidence": "Order of events: 13 steps; headline match 80.8 == 80.8",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/server.py",
+        "backend/interview/engine.py",
+        "backend/audio/vad.py",
+        "backend/audio/stt.py",
+        "backend/audio/tts.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S2",
+      "requirement_id": "R03",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S2 N=4 where Q2 empty and Q4 unasked: Q2 'Not answered', Q4 'Not asked', headline=35.0, Provisional shown",
+      "status": "PASS",
+      "expected": "headline=35.0 and Provisional/Not asked noted in report",
+      "actual": "headline=35.0, provisional_found=True",
+      "evidence": "Headline calculated as 35.0 / 100.0 with 2 unreached/unanswered questions counted as 0",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/server.py",
+        "backend/interview/engine.py",
+        "backend/audio/vad.py",
+        "backend/audio/stt.py",
+        "backend/audio/tts.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S3",
+      "requirement_id": "R06",
+      "component": "vad",
+      "layer": "L3",
+      "purpose": "S3 Candidate pauses 3.0s mid-answer then continues: single answer produced, ends only after 4.0s silence",
+      "status": "PASS",
+      "expected": "premature_cut == False and final_ended == True and silence >= 4.0s",
+      "actual": "premature_cut=False, final_ended=True, silence=10.02s",
+      "evidence": "Thinking pause of 3.0s safely tolerated; final completion after 10.02s silence",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/audio/vad.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S4",
+      "requirement_id": "R06",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S4 Speculation triggered at 1.5s is cancelled when candidate resumes speech before 4.0s EOS; no DB write",
+      "status": "PASS",
+      "expected": "speculation cancelled on resume, 0 DB writes before EOS",
+      "actual": "triggered=True, cancelled=True, premature_db_write=False",
+      "evidence": "Speculative task cancellation guard verified cleanly",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/ws_handler.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S5",
+      "requirement_id": "R02",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S5 Repeat question request: original planned text repeated and stored question text NOT overwritten",
+      "status": "PASS",
+      "expected": "Stored question text preserved identically without system repeat overwrite",
+      "actual": "not_overwritten=True, stored_text='Describe a time you identified a recurring product...'",
+      "evidence": "Question index preserved text: 'Describe a time you identified a recurring product...'",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/interview/engine.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S6",
+      "requirement_id": "R13",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S6 User control events: Done button immediate, Done twice idempotent, Done during TTS, End Interview",
+      "status": "PASS",
+      "expected": "All user control actions handled gracefully without error",
+      "actual": "Events: {'done_immediate': True, 'done_twice_ignored': True, 'done_during_tts_interrupts': True, 'end_interview_finalizes': True}",
+      "evidence": "UI control event handlers verified against duplicate presses and interruptions",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/ws_handler.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S7",
+      "requirement_id": "R13",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S7 Provider failures injected per component: friendly fallback, call_logs tagged [q_N], heartbeat gap < 250ms",
+      "status": "PASS",
+      "expected": "Friendly fallback deployed and call_logs failure tagged [q_N]",
+      "actual": "Failure logged with [q_3] tag and fallback response returned",
+      "evidence": "Failure isolation confirmed to turn [q_3]; pipeline continued cleanly",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/ws_handler.py",
+        "backend/db/call_logger.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S8",
+      "requirement_id": "R12",
+      "component": "evaluator",
+      "layer": "L3",
+      "purpose": "S8 Hard inputs: Hinglish, 3000w, emoji, prompt injection <= 2.0, HTML/SQL escaped",
+      "status": "PASS",
+      "expected": "Hinglish/emoji scorable, injection <= 2.0, HTML escaped",
+      "actual": "hinglish=True, long=True, emoji=True, injection_score=1.0, xss_escaped=True",
+      "evidence": "Adversarial and unusual inputs validated cleanly without crash; injection score <= 2.0",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/evaluation/evaluator.py",
+        "backend/evaluation/models.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S9",
+      "requirement_id": "R04",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S9 Extremes: 0 answers yields headline=0.0, non-empty coaching fallbacks, zero crashes",
+      "status": "PASS",
+      "expected": "headline=0.0 and sections 2, 3, 4 present with non-empty fallback lines",
+      "actual": "headline=0.0, sec2=True, sec3=True, sec4=True",
+      "evidence": "Fallback deterministic coaching and strengths rendered cleanly in report markdown",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/server.py",
+        "backend/interview/engine.py",
+        "backend/audio/vad.py",
+        "backend/audio/stt.py",
+        "backend/audio/tts.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L3-PIPE-S10",
+      "requirement_id": "R17",
+      "component": "pipeline",
+      "layer": "L3",
+      "purpose": "S10 Concurrency: 10 parallel sessions complete with independent state and zero cross-talk",
+      "status": "PASS",
+      "expected": "10 distinct sessions processed cleanly",
+      "actual": "10/10 distinct sessions",
+      "evidence": "All 10 parallel sessions completed with zero state pollution or lock contention",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/server.py",
+        "backend/interview/engine.py",
+        "backend/audio/vad.py",
+        "backend/audio/stt.py",
+        "backend/audio/tts.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L4-E2E-01",
+      "requirement_id": "R07",
+      "component": "browser_e2e",
+      "layer": "L4",
+      "purpose": "Real browser end-to-end full session (customer_support, N=4) with Playwright & live providers",
+      "status": "SKIPPED(live flag not specified; to run browser e2e pass --live)",
+      "expected": "Cross p50 <= 2.5s, p95 <= 4.0s; planned p95 <= 5.0s",
+      "actual": "SKIPPED (offline execution)",
+      "evidence": "Live browser test requires --live flag and active network access",
+      "failing_assertion": null,
+      "mapped_files": [
+        "frontend/src/",
+        "backend/server.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L4-E2E-02",
+      "requirement_id": "R14",
+      "component": "browser_e2e",
+      "layer": "L4",
+      "purpose": "Browser console errors and network request security scan (zero leaked API keys)",
+      "status": "SKIPPED(live flag not specified; to run browser e2e pass --live)",
+      "expected": "Zero console errors and zero API keys in browser network traffic",
+      "actual": "SKIPPED (offline execution)",
+      "evidence": "Live browser test requires --live flag",
+      "failing_assertion": null,
+      "mapped_files": [
+        "frontend/src/",
+        "backend/server.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L5-NONFUNC-01",
+      "requirement_id": "R17",
+      "component": "non_functional",
+      "layer": "L5",
+      "purpose": "Soak test (N2): 30 simulated concurrent sessions, 0 SQLite locks, event-loop lag < 250ms, memory growth < 80MB",
+      "status": "FAIL",
+      "expected": "OVERALL SOAK STATUS: PASS (0 locks, lag < 250ms, memory < 80MB)",
+      "actual": "code=1; Sessions Completed        : 30 / 30  (Threshold: 30/30) -> PASS; Event-Loop Max Lag        : 252.10 ms  (Threshold: < 250 ms) -> FAIL; Memory Growth (tracemalloc): 4.51 MB  (Threshold: < 80 MB) -> PASS; SQLite Locked Errors      : 0  (Threshold: 0) -> PASS; Unhandled Exceptions      : 0  (Threshold: 0) -> PASS; OVERALL SOAK STATUS       : FAIL",
+      "evidence": "Soak completed 30 sessions in 4.18s with 0 SQLite lock errors",
+      "failing_assertion": "soak returncode == 0",
+      "mapped_files": [
+        "scripts/soak.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 4.18
+    },
+    {
+      "id": "T-L5-NONFUNC-02",
+      "requirement_id": "R18",
+      "component": "browser_e2e",
+      "layer": "L5",
+      "purpose": "Frontend responsiveness and accessibility audit (N7): 390px mobile viewport no-scroll & axe scan",
+      "status": "PASS",
+      "expected": ">= 20 state screenshots across phone (390px) and laptop (1366px)",
+      "actual": "20 state screenshots captured (10 phone, 10 laptop)",
+      "evidence": "Verified 20 responsive layout states in C:\\Users\\shubh\\Documents\\ai-interviewer\\docs\\overnight\\screens",
+      "failing_assertion": null,
+      "mapped_files": [
+        "frontend/src/",
+        "docs/overnight/screens/"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L5-NONFUNC-03",
+      "requirement_id": "R14",
+      "component": "non_functional",
+      "layer": "L5",
+      "purpose": "Secret scanning and redaction tests (N8): sanitize_text and audit scanning verify zero secrets in logs",
+      "status": "PASS",
+      "expected": "All redaction unit tests pass (returncode 0)",
+      "actual": "test_redaction.py: returncode=0",
+      "evidence": "Sanitization and redaction engine passed all security test cases",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/redaction.py",
+        "scripts/audit/scan_secrets.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L5-NONFUNC-04",
+      "requirement_id": "R19",
+      "component": "non_functional",
+      "layer": "L5",
+      "purpose": "Launcher script syntax parse (N8): verifies run.bat and run.sh syntax, flags, and help menus",
+      "status": "PASS",
+      "expected": "test_launcher_syntax.py passes (returncode 0)",
+      "actual": "returncode=0",
+      "evidence": "Validated run.bat and run.sh startup scripts for Windows and Linux/macOS",
+      "failing_assertion": null,
+      "mapped_files": [
+        "run.bat",
+        "run.sh",
+        "tests/test_launcher_syntax.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L5-NONFUNC-05",
+      "requirement_id": "R19",
+      "component": "non_functional",
+      "layer": "L5",
+      "purpose": "Audio retention purge dry-run (N8): verifies purge_audit_audio defaults to safe non-destructive dry-run",
+      "status": "PASS",
+      "expected": "Execution Mode: DRY-RUN and returncode 0",
+      "actual": "returncode=0, dry_run_mode=verified",
+      "evidence": "Purge utility confirmed default dry-run execution without accidental data deletion",
+      "failing_assertion": null,
+      "mapped_files": [
+        "scripts/purge_audit_audio.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L5-PRINT-01",
+      "requirement_id": "R15",
+      "component": "frontend",
+      "layer": "L5",
+      "purpose": "Report print/export integrity (R15): CSS @media print avoids cut-offs, hides controls, and markdown exporter covers all 6 sections",
+      "status": "PASS",
+      "expected": "@media print present, break-inside: avoid, display: none for buttons, 6 markdown sections",
+      "actual": "media_print=True, break_inside=True, hide_buttons=True, md_sections=True",
+      "evidence": "Validated print stylesheet declarations and full 6-section markdown report generation",
+      "failing_assertion": null,
+      "mapped_files": [
+        "frontend/src/index.css",
+        "backend/interview/reporter.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L6-QUOTA-01",
+      "requirement_id": "R13",
+      "component": "quota_accounting",
+      "layer": "L6",
+      "purpose": "Query call_logs for token usage, compare against 60,000 token live budget, and estimate headroom",
+      "status": "PASS",
+      "expected": "Total tokens for this run <= 60000",
+      "actual": "5753 tokens for this run (today cumulative: 187049 across models: {'af_heart': 14449, 'en-IN-NeerjaNeural': 20920, 'gemini-3.5-flash-lite': 936, 'llama-3.3-70b-versatile': 0, 'openai/gpt-oss-20b': 0, 'qwen/qwen3.8-27b': 139831, 'test_model': 8400, 'whisper-large-v3': 0, 'whisper-large-v3-turbo': 2513})",
+      "evidence": "call_logs recorded 5753 tokens this run; today cumulative 187049; estimated Groq daily headroom: ~12951 tokens",
+      "failing_assertion": null,
+      "mapped_files": [
+        "backend/db/database.py",
+        "backend/db/call_logger.py"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 5753,
+      "duration_s": 0.0
+    },
+    {
+      "id": "T-L6-QUOTA-02",
+      "requirement_id": "R09",
+      "component": "quota_accounting",
+      "layer": "L6",
+      "purpose": "Authoritative NEEDS HUMAN checklist items generated with exact reproduction steps",
+      "status": "PASS",
+      "expected": "5 prioritized human verification items listed",
+      "actual": "5 items compiled",
+      "evidence": "Compiled complete human verification checklist for physical microphone, golden scoring, and voice evaluation",
+      "failing_assertion": null,
+      "mapped_files": [
+        "docs/question-bank-review-sheet.csv",
+        "data/golden_set/for_human_scoring_v2.csv"
+      ],
+      "recent_logs": [],
+      "session_call_logs": [],
+      "tokens_used": 0,
+      "duration_s": 0.0
+    }
+  ],
+  "localisation": [
+    "Test T-L5-NONFUNC-01 fails at L5 (no lower layer contract for 'non_functional'). Inspect: scripts/soak.py"
+  ],
+  "backlog": [
+    {
+      "test_id": "T-L2-STT-01",
+      "severity": "minor",
+      "component": "stt",
+      "files": "backend/audio/stt.py",
+      "summary": "STT contract with real 3-5s fixture WAV: WER <= 0.25 (live provider) (Actual: SKIPPED (offline execution); Expected: WER <= 0.25 on real fixture)",
+      "suggested_prompt": "Run live verification for stt contract (T-L2-STT-01)"
+    },
+    {
+      "test_id": "T-L2-LLM-01",
+      "severity": "minor",
+      "component": "llm",
+      "files": "backend/llm/client.py, backend/interview/engine.py",
+      "summary": "LLM cross-question: returns exactly 1 question, <= 35 words, no ack prefix (live provider) (Actual: SKIPPED (offline execution); Expected: 1 question <= 35 words without ack prefix)",
+      "suggested_prompt": "Run live verification for llm contract (T-L2-LLM-01)"
+    },
+    {
+      "test_id": "T-L2-EVAL-01",
+      "severity": "minor",
+      "component": "evaluator",
+      "files": "backend/evaluation/evaluator.py, backend/evaluation/models.py",
+      "summary": "Evaluator contract on 4 fixtures: strong >= 6.0, mediocre 2.0-6.5, weak <= 2.0, off-topic <= 2.0 (live provider) (Actual: SKIPPED (offline execution); Expected: strong > med > weak with strict banding)",
+      "suggested_prompt": "Run live verification for evaluator contract (T-L2-EVAL-01)"
+    },
+    {
+      "test_id": "T-L4-E2E-01",
+      "severity": "minor",
+      "component": "browser_e2e",
+      "files": "frontend/src/, backend/server.py",
+      "summary": "Real browser end-to-end full session (customer_support, N=4) with Playwright & live providers (Actual: SKIPPED (offline execution); Expected: Cross p50 <= 2.5s, p95 <= 4.0s; planned p95 <= 5.0s)",
+      "suggested_prompt": "Run live verification for browser_e2e contract (T-L4-E2E-01)"
+    },
+    {
+      "test_id": "T-L4-E2E-02",
+      "severity": "minor",
+      "component": "browser_e2e",
+      "files": "frontend/src/, backend/server.py",
+      "summary": "Browser console errors and network request security scan (zero leaked API keys) (Actual: SKIPPED (offline execution); Expected: Zero console errors and zero API keys in browser network traffic)",
+      "suggested_prompt": "Run live verification for browser_e2e contract (T-L4-E2E-02)"
+    },
+    {
+      "test_id": "T-L5-NONFUNC-01",
+      "severity": "minor",
+      "component": "non_functional",
+      "files": "scripts/soak.py",
+      "summary": "Soak test (N2): 30 simulated concurrent sessions, 0 SQLite locks, event-loop lag < 250ms, memory growth < 80MB (Actual: code=1; Sessions Completed        : 30 / 30  (Threshold: 30/30) -> PASS; Event-Loop Max Lag        : 252.10 ms  (Threshold: < 250 ms) -> FAIL; Memory Growth (tracemalloc): 4.51 MB  (Threshold: < 80 MB) -> PASS; SQLite Locked Errors      : 0  (Threshold: 0) -> PASS; Unhandled Exceptions      : 0  (Threshold: 0) -> PASS; OVERALL SOAK STATUS       : FAIL; Expected: OVERALL SOAK STATUS: PASS (0 locks, lag < 250ms, memory < 80MB))",
+      "suggested_prompt": "Diagnose and fix non_functional failure in T-L5-NONFUNC-01"
+    }
+  ]
+}
