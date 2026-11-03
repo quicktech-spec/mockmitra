@@ -69,9 +69,12 @@ class SessionTracer:
             **details
         }
         # Sanitize any accidental secrets
+        from backend.db.call_logger import sanitize_text
         for k in list(entry.keys()):
             if any(secret_term in k.lower() for secret_term in ["key", "token", "auth", "secret", "password"]):
                 entry[k] = "[REDACTED]"
+            elif isinstance(entry[k], str):
+                entry[k] = sanitize_text(entry[k])
 
         try:
             f = self._get_file()

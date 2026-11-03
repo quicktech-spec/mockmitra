@@ -53,6 +53,8 @@ duration_questions:
   15 minutes:
     min: 9
     max: 12
+retention:
+  audio_days: 7
 limits:
   max_role_length: 100
   max_jd_length: 5000

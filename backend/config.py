@@ -58,6 +58,7 @@ class Settings(BaseModel):
 
     groq_timeout_s: float = Field(default=12.0, description="Groq API timeout in seconds")
     edge_tts_timeout_s: float = Field(default=10.0, description="Edge-TTS timeout in seconds")
+    retention_audio_days: int = Field(default=7, ge=1, le=365, description="Audio retention duration in days")
     weights: Dict[str, float] = Field(
         default_factory=lambda: {
             "relevance": 0.30,
@@ -158,6 +159,8 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
     if not groq_key:
         raise ValueError("GROQ_API_KEY is missing or empty. Please set it in your .env file.")
 
+    retention_cfg = yaml_data.get("retention", {})
+    retention_audio_days = int(os.getenv("RETENTION_AUDIO_DAYS", str(retention_cfg.get("audio_days", 7))).strip())
     t_low = float(thresholds_cfg.get("t_low", 50.0))
     t_high = float(thresholds_cfg.get("t_high", 72.0))
 
@@ -205,4 +208,5 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         groq_timeout_s=float(limits_cfg.get("groq_timeout_s", 12.0)),
         edge_tts_timeout_s=float(limits_cfg.get("edge_tts_timeout_s", 10.0)),
         weights=weights_cfg,
+        retention_audio_days=retention_audio_days,
     )

@@ -14,25 +14,42 @@ Real-time, voice-first AI interview simulation and objective candidate evaluatio
 
 ---
 
-## 1. Quickstart Guide (Windows PowerShell)
+## 1. Quick Start & One-Click Launchers (Windows)
 
-Follow these exact Windows PowerShell commands to set up, configure, and launch the platform.
+The simplest way to run the platform on Windows:
 
-### Prerequisites
+### Option A: One-Click Launchers (Recommended)
+From the project root:
+- **Command Prompt or File Explorer**: Double-click `start.bat`
+- **PowerShell**:
+  ```powershell
+  .\start.ps1
+  ```
+The launcher automatically verifies `.venv`, provisions `.env` if missing, starts the FastAPI backend (`http://127.0.0.1:8000`), starts the Vite frontend (`http://127.0.0.1:5173`), waits for the backend `/health` endpoint, and opens your browser.
+
+To stop all services:
+```cmd
+stop.bat
+```
+
+---
+
+### Option B: Step-by-Step Manual Setup
+
+#### Prerequisites
 * Windows 10/11 with PowerShell 5.1 or PowerShell 7+
-* Python 3.11 or 3.12 installed and added to `PATH`
-* Node.js v18+ and npm installed and added to `PATH`
+* Python 3.11 or 3.12 installed and on `PATH`
+* Node.js v18+ and npm installed and on `PATH`
 * A valid Groq API key and optional Gemini API key
 
-### Step 1: Navigate to Repository & Create Virtual Environment
-Open PowerShell:
+#### Step 1: Navigate to Repository & Create Virtual Environment
 ```powershell
 Set-Location "C:\Users\shubh\Documents\ai-interviewer"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### Step 2: Install Python Dependencies
+#### Step 2: Install Python Dependencies
 ```powershell
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -48,8 +65,7 @@ pip install kokoro-onnx soundfile
 > python scripts/download_kokoro_models.py
 > ```
 
-
-### Step 3: Configure Environment Variables
+#### Step 3: Configure Environment Variables
 Copy `.env.example` to `.env` and configure your API keys:
 ```powershell
 Copy-Item .env.example .env
@@ -71,25 +87,25 @@ GEMINI_API_KEY_3=your_tertiary_gemini_key  # Optional extra key for 429 rotation
 > - **Capacity Clarification:** Key rotation across keys of the **same organization** provides resilience against per-minute RPM / concurrency bursts, but **does not raise daily capacity (TPD)**. When the daily limit is exhausted across all keys, the system falls back to secondary providers (e.g. Google Gemini).
 > - **Threshold Calibration Status:** Note that the pinned model (`qwen/qwen3.8-27b`) thresholds (`t_low: 22.0`, `t_high: 67.5`) are marked **provisional** in `config.yaml` pending unconstrained re-run, while Gemini thresholds (`29.4 / 65.2`) are calibrated.
 
-### Step 4: Run Database Migrations
+#### Step 4: Run Database Migrations
 Initialize the multi-tenant SQLite database and apply schema migrations:
 ```powershell
 python -m backend.db.migrate
 ```
 
-### Step 5: Start the Backend Server
+#### Step 5: Start the Backend Server
 Launch the FastAPI WebSocket and HTTP server on port 8000:
 ```powershell
 python -m uvicorn backend.server:app --host 127.0.0.1 --port 8000 --reload
 ```
 *Backend runs at `http://127.0.0.1:8000`. WebSocket endpoint is at `ws://127.0.0.1:8000/ws/interview/{session_id}`.*
 
-### Step 6: Start the Frontend Client
+#### Step 6: Start the Frontend Client
 In a second PowerShell window, install dependencies and start the Vite dev server:
 ```powershell
 Set-Location "C:\Users\shubh\Documents\ai-interviewer\frontend"
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev
 ```
 *Frontend opens at `http://localhost:5173/`.*
 
@@ -101,7 +117,7 @@ Per the project standing rules in [AGENTS.md](AGENTS.md), all capabilities must 
 
 > [!IMPORTANT]
 > **Test Suite Partition & Quota Management:**
-> - **Default Fast Regression (Offline)**: Run `pytest -m "not live"` for fast, deterministic test execution (~100s, 0 network calls, 0 token consumption).
+> - **Default Fast Regression (Offline)**: Run `pytest -m "not live and not e2e"` for fast, deterministic test execution (0 network calls, 0 token consumption).
 > - **Live Tests (`@pytest.mark.live`)**: A full live-suite run consumes approximately 25,000 to 35,000 LLM tokens across Groq and Gemini.
 > - **Mandatory Rule**: **Run live tests only on demand, never in the default regression**, to prevent exhausting provider daily quotas (e.g. Groq 200,000 TPD free-tier cap).
 
@@ -109,7 +125,7 @@ Per the project standing rules in [AGENTS.md](AGENTS.md), all capabilities must 
 ```powershell
 Set-Location "C:\Users\shubh\Documents\ai-interviewer"
 .\.venv\Scripts\Activate.ps1
-pytest -m "not live"
+pytest -m "not live and not e2e" --disable-socket --allow-hosts=127.0.0.1,localhost
 ```
 
 ### Run Live Provider Tests (On Demand Only)
@@ -117,33 +133,75 @@ pytest -m "not live"
 pytest -m "live"
 ```
 
+### Run Key Quota & Health Check
+```powershell
+python scripts/check_keys.py
+```
+
 ### Run Telemetry & Cost Usage Report
 View token consumption, call counts, latencies, and estimated USD cost across providers:
 ```powershell
 python scripts/usage_report.py
 ```
-To filter by specific organization:
-```powershell
-python scripts/usage_report.py --org default_org
-```
 
-### Run Golden Set Accuracy Harness
-Run benchmark evaluations against the 30 curated golden set answers:
+### Run Audio Retention Purge
 ```powershell
-python scripts/golden_set_harness.py --limit 5
-```
-
-### Run Calibration & Bias Benchmark
-Verify that scoring is strictly content-based and invariant across standard English, broken grammar, and Hinglish:
-```powershell
-python scripts/calibrate_evaluator.py
+# Dry run:
+python scripts/purge_audit_audio.py
+# Execute cleanup:
+python scripts/purge_audit_audio.py --apply
 ```
 
 ---
 
-## 3. Project Documentation Links
+## 3. Troubleshooting & Common Operational Fixes
+
+Commands verified on Windows 10/11:
+
+### 1. Port 8000 or 5173 Already in Use
+If starting fails because a previous instance is still running:
+```powershell
+# Automated stop:
+.\stop.bat
+
+# Or manual process termination:
+Get-NetTCPConnection -LocalPort 8000,5173 -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.OwningProcess -Force
+}
+```
+
+### 2. PowerShell Script Execution Disabled (`cannot be loaded because running scripts is disabled`)
+If executing `npm` or `start.ps1` gives an ExecutionPolicy restriction:
+- Run via batch wrapper: `.\start.bat`
+- Or use `npm.cmd` directly: `npm.cmd run dev`
+- Or bypass execution policy for the session:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\start.ps1
+  ```
+
+### 3. Provider 429 Rate Limits / Daily Quota Exhaustion
+Check current key pool status:
+```powershell
+python scripts/check_keys.py
+```
+If your Groq organization has reached its daily 200k limit, switch the evaluator provider in `config.yaml` to Gemini:
+```yaml
+models:
+  evaluator_provider: gemini
+```
+
+### 4. Audio Retention Disk Usage
+If `data/audit_runs/` accumulates old turn recordings:
+```powershell
+python scripts/purge_audit_audio.py --apply --days 7
+```
+
+---
+
+## 4. Project Documentation Links
 
 * [AGENTS.md](AGENTS.md) — Standing Project Rules & Quality Standards
+* [docs/runbook.md](docs/runbook.md) — Operational runbook: start/stop, log inspection, quota checking, and retention
 * [docs/architecture.md](docs/architecture.md) — High-level architecture, VAD, STT, LLM, and TTS design
 * [docs/interview-logic.md](docs/interview-logic.md) — Interview planning, adaptive branching, and fairness guards
 * [docs/protocol.md](docs/protocol.md) — Real-time WebSocket protocol and message specifications

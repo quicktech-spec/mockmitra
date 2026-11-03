@@ -8,11 +8,17 @@ from sqlalchemy import func
 logger = logging.getLogger(__name__)
 
 # Redaction patterns for API keys and secrets
+URL_KEY_PARAM_PATTERN = re.compile(
+    r"([?&](?:[a-zA-Z0-9_\-]*?(?:key|token|secret|auth|bearer|password|credential))=)[a-zA-Z0-9_\-\._~]{8,}",
+    re.IGNORECASE
+)
+
 SECRET_PATTERNS = [
     re.compile(r"gsk_[a-zA-Z0-9_\-]{16,}", re.IGNORECASE),
     re.compile(r"AIza[0-9A-Za-z_\-]{20,}", re.IGNORECASE),
-    re.compile(r"Bearer\s+[a-zA-Z0-9_\-\.]{16,}", re.IGNORECASE),
+    re.compile(r"Bearer\s+[a-zA-Z0-9_\-\._~]{16,}", re.IGNORECASE),
     re.compile(r"sk-[a-zA-Z0-9_\-]{16,}", re.IGNORECASE),
+    re.compile(r"(?i)(?:[a-zA-Z0-9_\-]*?(?:api_key|apikey|bearer|secret|token|auth|groq_key|gemini_key))\s*[:=]\s*['\"]?[a-zA-Z0-9_\-\._~]{8,}['\"]?"),
 ]
 
 def sanitize_text(text: Optional[str]) -> Optional[str]:
@@ -20,6 +26,7 @@ def sanitize_text(text: Optional[str]) -> Optional[str]:
     if not text:
         return text
     clean = str(text)
+    clean = URL_KEY_PARAM_PATTERN.sub(r"\g<1>[REDACTED_SECRET]", clean)
     for pattern in SECRET_PATTERNS:
         clean = pattern.sub("[REDACTED_SECRET]", clean)
     return clean
