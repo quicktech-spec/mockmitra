@@ -50,6 +50,7 @@ class InterviewWebSocketHandler:
         self.current_tts_task: Optional[asyncio.Task] = None
         self.tts_cancel_event: Optional[asyncio.Event] = None
         self.is_processing_turn: bool = False
+        self.difficulty_mode: str = "adaptive"
         self.role: str = "Customer Support"
         self.level: str = "1-3 years"
         self.language: str = "English"
@@ -234,6 +235,18 @@ class InterviewWebSocketHandler:
             return
 
         self.has_consent = True
+        raw_diff = payload.get("difficulty") or payload.get("difficulty_mode") or "adaptive"
+        clean_diff = str(raw_diff).strip().lower()
+        valid_difficulties = {"easy", "medium", "hard", "adaptive"}
+        if clean_diff not in valid_difficulties:
+            await self.send_json({
+                "type": "error",
+                "code": "INVALID_DIFFICULTY_MODE",
+                "message": f"Invalid difficulty mode '{raw_diff}'. Must be one of: easy, medium, hard, adaptive."
+            })
+            await self.set_state("error")
+            return
+        self.difficulty_mode = clean_diff
         self.role = payload.get("role", "Customer Support")
         self.level = payload.get("level", "1-3 years")
         self.language = payload.get("language", "English")
@@ -327,7 +340,8 @@ class InterviewWebSocketHandler:
                 debug=True,
                 settings=self.settings,
                 organization_id=self.organization_id,
-                user_id=self.user_id
+                user_id=self.user_id,
+                difficulty_mode=self.difficulty_mode
             )
         except ValueError as ve:
             logger.error("Session configuration error: %s", ve)
@@ -794,7 +808,8 @@ class InterviewWebSocketHandler:
                     history=self.engine.history if self.engine else [],
                     db_session=db,
                     turns_summary=turns_summary,
-                    planned_questions=planned_questions
+                    planned_questions=planned_questions,
+                    difficulty_mode=self.difficulty_mode
                 )
 
                 # Mark session COMPLETED in SQLite database
@@ -820,7 +835,8 @@ class InterviewWebSocketHandler:
             level=self.level,
             language=self.language,
             report=report,
-            turns_summary=getattr(report, "turns_summary", None) or turns_summary
+            turns_summary=getattr(report, "turns_summary", None) or turns_summary,
+            difficulty_mode=self.difficulty_mode
         )
 
         if self.tracer:

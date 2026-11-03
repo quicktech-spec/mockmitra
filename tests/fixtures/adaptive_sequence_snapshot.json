@@ -1,0 +1,32 @@
+[
+  {
+    "idx": 1,
+    "difficulty": 2,
+    "question": "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?"
+  },
+  {
+    "idx": 2,
+    "difficulty": 3,
+    "question": "How do you approach designing distributed systems for high availability, fault tolerance, and eventual consistency?"
+  },
+  {
+    "idx": 3,
+    "difficulty": 3,
+    "question": "Tell me about a major architectural migration you spearheaded. How did you minimize downtime and manage technical debt?"
+  },
+  {
+    "idx": 4,
+    "difficulty": 2,
+    "question": "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?"
+  },
+  {
+    "idx": 5,
+    "difficulty": 1,
+    "question": "Can you explain the core concepts of Object-Oriented Programming and how you've applied them in a recent project?"
+  },
+  {
+    "idx": 6,
+    "difficulty": 1,
+    "question": "What is the difference between a process and a thread, and when would you use multithreading?"
+  }
+]

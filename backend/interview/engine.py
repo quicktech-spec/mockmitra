@@ -40,7 +40,8 @@ class InterviewEngine:
         settings: Optional[Settings] = None,
         db_session = None,
         organization_id: str = "default_org",
-        user_id: str = "default_user"
+        user_id: str = "default_user",
+        difficulty_mode: Optional[str] = "adaptive"
     ):
         self.session_id = session_id
         self.organization_id = organization_id
@@ -53,6 +54,14 @@ class InterviewEngine:
         self.settings = settings or load_settings()
         self.db = db_session
         self.llm_client = MultiProviderLLMClient(settings=self.settings)
+
+        # Validate and set difficulty mode
+        diff_mode = str(difficulty_mode or "adaptive").strip().lower()
+        valid_difficulties = {"easy", "medium", "hard", "adaptive"}
+        if diff_mode not in valid_difficulties:
+            raise ValueError(f"Invalid difficulty mode '{difficulty_mode}'. Must be one of: easy, medium, hard, adaptive.")
+        self.difficulty_mode = diff_mode
+        self.fixed_difficulty = {"easy": 1, "medium": 2, "hard": 3}.get(self.difficulty_mode)
 
         # Components
         self.planner = InterviewPlanner(settings=self.settings)
@@ -85,7 +94,8 @@ class InterviewEngine:
                 language="Hinglish" if self.language == "hi" else "English",
                 length=self.length,
                 session_id=self.session_id,
-                n_main_questions=target_n
+                n_main_questions=target_n,
+                difficulty_mode=self.difficulty_mode
             )
             self.warm_up_text = self.plan.questions[0].text
             self.main_questions = [q.text for q in self.plan.questions[1:-1]]
@@ -99,7 +109,7 @@ class InterviewEngine:
         # State tracking
         self.state = "warm_up" # warm_up, main_question, follow_up, closing, completed
         self.current_question_idx = 0
-        self.current_difficulty = 2
+        self.current_difficulty = self.fixed_difficulty if self.fixed_difficulty is not None else 2
         self.current_followup_count = 0
         self.silence_count = 0
         self.turn_order = 0
@@ -579,12 +589,34 @@ class InterviewEngine:
             self.difficulty_pools[2] = list(levels_data.get("1-3 years", {}).get("main_questions", []))
             self.difficulty_pools[3] = list(levels_data.get("senior", {}).get("main_questions", []))
 
-            level_data = levels_data.get(self.level)
+            if self.difficulty_mode == "easy":
+                target_level_key = "fresher"
+            elif self.difficulty_mode == "medium":
+                target_level_key = "1-3 years"
+            elif self.difficulty_mode == "hard":
+                target_level_key = "senior"
+            else:
+                target_level_key = self.level
+
+            level_data = levels_data.get(target_level_key)
             if not level_data:
                 level_data = levels_data.get("1-3 years") or levels_data.get("fresher", {})
 
             self.warm_up_text = level_data.get("warm_up", f"Welcome. Please introduce yourself and your background relevant to {role_info.display_name}.")
-            bank_questions = level_data.get("main_questions", [])
+            bank_questions = list(level_data.get("main_questions", []))
+            if len(bank_questions) < total_main_questions:
+                logger.warning(
+                    "Difficulty mode '%s' (level '%s') has %d questions, fewer than requested %d; filling from nearest level.",
+                    self.difficulty_mode, target_level_key, len(bank_questions), total_main_questions
+                )
+                nearest_keys = (["1-3 years", "senior"] if target_level_key == "fresher"
+                                else (["fresher", "senior"] if target_level_key == "1-3 years"
+                                else ["1-3 years", "fresher"]))
+                for nk in nearest_keys:
+                    for q in levels_data.get(nk, {}).get("main_questions", []):
+                        if q not in bank_questions and len(bank_questions) < total_main_questions:
+                            bank_questions.append(q)
+
             self.main_questions = bank_questions[:total_main_questions]
             self.closing_text = level_data.get("closing", "Thank you for taking the time to interview today. Best of luck!")
         else:
@@ -655,6 +687,10 @@ class InterviewEngine:
                 return q_text
         
         fallback_order = [2, 1, 3] if target_diff == 2 else ([2, 3] if target_diff == 1 else [2, 1])
+        logger.warning(
+            "Difficulty level %d has too few questions or is exhausted; falling back to nearest level.",
+            target_diff
+        )
         for alt_diff in fallback_order:
             for q in self.difficulty_pools.get(alt_diff, []):
                 q_text = q.text if hasattr(q, "text") else str(q)
@@ -938,7 +974,7 @@ class InterviewEngine:
                 self._save_turn_to_db("interviewer", reply, self.state)
                 self.last_decision = DecisionOutput(
                     score_10=0.0, score_100=0.0, band="UNSCORED", action="retry_simpler",
-                    current_difficulty=max(1, self.current_difficulty - 1),
+                    current_difficulty=self.fixed_difficulty if self.fixed_difficulty is not None else max(1, self.current_difficulty - 1),
                     followup_count=self.current_followup_count, should_followup=True,
                     reason="Silence detected: asking once to repeat."
                 )
@@ -1051,7 +1087,10 @@ class InterviewEngine:
                     comp_score = self.decision_engine.compute_composite_score(dim_scores, is_likert=True)
                     dec = self.decision_engine.decide(comp_score, self.current_difficulty, followup_count=1, model_name=model_used)
                     self.last_decision = dec
-                    self.current_difficulty = dec.current_difficulty
+                    if self.fixed_difficulty is not None:
+                        self.current_difficulty = self.fixed_difficulty
+                    else:
+                        self.current_difficulty = dec.current_difficulty
                 except Exception as e:
                     logger.warning("Main eval resolution failed: %s", e)
             return self._advance_to_next_question()
@@ -1237,7 +1276,10 @@ class InterviewEngine:
                 current_followup_count=1,
                 model_name=model_used
             )
-            self.current_difficulty = decision.current_difficulty
+            if self.fixed_difficulty is not None:
+                self.current_difficulty = self.fixed_difficulty
+            else:
+                self.current_difficulty = decision.current_difficulty
             self.last_decision = decision
 
             # 2. Launch composite evaluation in background (awaited ONLY when building report)

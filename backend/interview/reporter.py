@@ -16,7 +16,8 @@ def format_session_markdown(
     level: str,
     language: str,
     report: EvaluationReport,
-    turns_summary: Optional[List[Dict[str, Any]]] = None
+    turns_summary: Optional[List[Dict[str, Any]]] = None,
+    difficulty_mode: Optional[str] = None
 ) -> str:
     """Formats an exhaustive, elegant Markdown session report."""
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -42,10 +43,19 @@ def format_session_markdown(
     else:
         status_display = f"{status_label.upper()} (**{status_label}**)"
 
+    diff_mode = getattr(report, "difficulty_mode", None) or difficulty_mode or "adaptive"
+    diff_mode_display = str(diff_mode).strip().capitalize()
+
+    if str(diff_mode).strip().lower() in ("easy", "medium", "hard"):
+        import re
+        explanation = re.sub(r"\s*Note:\s*Live difficulty band[^\n.]*\.?", "", explanation).strip()
+        explanation = re.sub(r"\s*Difficulty adaptation[^\n.]*\.?", "", explanation, flags=re.IGNORECASE).strip()
+
     md = f"""# Interview Assessment Report: {session_id}
 
 **Target Role:** {role}  
 **Seniority Level:** {level}  
+**Difficulty mode:** {diff_mode_display}  
 **Language:** {language}  
 **Generated At:** {now_str}  
 **Coverage:** {report.coverage_summary}  
@@ -155,12 +165,13 @@ def save_session_report(
     level: str,
     language: str,
     report: EvaluationReport,
-    turns_summary: Optional[List[Dict[str, Any]]] = None
+    turns_summary: Optional[List[Dict[str, Any]]] = None,
+    difficulty_mode: Optional[str] = None
 ) -> str:
     """Saves the session markdown file to reports/session_<id>.md."""
     rep_dir = get_reports_dir()
     filepath = os.path.join(rep_dir, f"session_{session_id}.md")
-    content = format_session_markdown(session_id, role, level, language, report, turns_summary)
+    content = format_session_markdown(session_id, role, level, language, report, turns_summary, difficulty_mode=difficulty_mode)
     with open(filepath, "w", encoding="utf-8") as f:
         f.write(content)
     return filepath

@@ -10,6 +10,29 @@ import { InterviewWsClient } from './services/interviewWsClient';
 import { AudioRecorder } from './services/audioRecorder';
 import { AudioPlayer } from './services/audioPlayer';
 
+const DIFFICULTY_MODES = [
+  {
+    id: 'adaptive',
+    label: 'Adaptive',
+    helperText: 'Dynamically adapts question difficulty based on candidate responses.'
+  },
+  {
+    id: 'easy',
+    label: 'Easy',
+    helperText: 'Pins all main questions to foundational / fresher level concepts.'
+  },
+  {
+    id: 'medium',
+    label: 'Medium',
+    helperText: 'Pins all main questions to intermediate (1-3 years) industry problems.'
+  },
+  {
+    id: 'hard',
+    label: 'Hard',
+    helperText: 'Pins all main questions to advanced / senior architectural scenarios.'
+  }
+];
+
 export default function App() {
   // Navigation / Screen state: 'START' | 'INTERVIEW' | 'END'
   const [screen, setScreen] = useState('START');
@@ -19,6 +42,7 @@ export default function App() {
   const [level, setLevel] = useState('1-3 years');
   const [language, setLanguage] = useState('English');
   const [duration, setDuration] = useState('10 minutes');
+  const [difficultyMode, setDifficultyMode] = useState('adaptive');
   const [hasConsented, setHasConsented] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
   const [supportedRoles, setSupportedRoles] = useState([
@@ -570,6 +594,7 @@ export default function App() {
       client.startSession({
         role,
         level,
+        difficulty: difficultyMode,
         language,
         length: duration,
         jd: jobDescription,
@@ -1008,6 +1033,28 @@ export default function App() {
                   <option value="15 minutes">15 minutes</option>
                 </select>
               </div>
+            </div>
+
+            {/* Difficulty Mode 4-Chip Selector */}
+            <div className="form-group" style={{ marginTop: '16px' }}>
+              <label className="form-label">Difficulty Mode</label>
+              <div className="difficulty-chips-container" role="radiogroup" aria-label="Difficulty Mode">
+                {DIFFICULTY_MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    data-testid={`chip-${mode.id}`}
+                    className={`difficulty-chip ${difficultyMode === mode.id ? 'selected' : ''}`}
+                    onClick={() => setDifficultyMode(mode.id)}
+                    aria-pressed={difficultyMode === mode.id}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+              <p className="difficulty-helper-text" data-testid="difficulty-helper-text">
+                {DIFFICULTY_MODES.find((m) => m.id === difficultyMode)?.helperText}
+              </p>
             </div>
 
             {/* Optional Job Description */}

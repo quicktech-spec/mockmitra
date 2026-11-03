@@ -182,7 +182,8 @@ class InterviewPlanner:
         cv: Optional[str] = "",
         session_id: Optional[str] = None,
         n_main_questions: Optional[int] = None,
-        allow_custom_role: bool = False
+        allow_custom_role: bool = False,
+        difficulty_mode: Optional[str] = "adaptive"
     ) -> InterviewPlan:
         """
         Generates a customized interview plan for any supported role using verified question banks,
@@ -220,21 +221,56 @@ class InterviewPlanner:
                         ydata = yaml.safe_load(f) or {}
                     _YAML_BANK_CACHE[yaml_path] = ydata
 
-                norm_level = level.lower().strip()
-                lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
+                diff_clean = str(difficulty_mode or "adaptive").strip().lower()
+                if diff_clean in ("easy", "medium", "hard"):
+                    if diff_clean == "easy":
+                        target_lvl_key = "fresher"
+                        target_diff_val = 1
+                    elif diff_clean == "medium":
+                        target_lvl_key = "1-3 years"
+                        target_diff_val = 2
+                    elif diff_clean == "hard":
+                        target_lvl_key = "senior"
+                        target_diff_val = 3
 
-                warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
-                closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
-                main_qs = list(lvl.get("main_questions", []))
+                    levels_dict = ydata.get("levels", {})
+                    lvl = levels_dict.get(target_lvl_key) or levels_dict.get("1-3 years") or levels_dict.get("fresher", {})
 
-                if len(main_qs) < target_n:
-                    logger.warning(
-                        "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
-                        role_info.bank_file, len(main_qs), target_n, len(main_qs)
-                    )
-                    target_n = len(main_qs)
+                    warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
+                    closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                    main_qs = list(lvl.get("main_questions", []))
 
-                chosen_main_qs = main_qs[:target_n]
+                    chosen_main_qs = list(main_qs[:target_n])
+                    if len(chosen_main_qs) < target_n:
+                        logger.warning(
+                            "Question bank %s has %d questions at level '%s', fewer than requested %d; filling from nearest level.",
+                            role_info.bank_file, len(chosen_main_qs), target_lvl_key, target_n
+                        )
+                        nearest_levels = (["1-3 years", "senior"] if target_lvl_key == "fresher"
+                                          else (["fresher", "senior"] if target_lvl_key == "1-3 years"
+                                          else ["1-3 years", "fresher"]))
+                        for nl in nearest_levels:
+                            nl_qs = levels_dict.get(nl, {}).get("main_questions", [])
+                            for q in nl_qs:
+                                if q not in chosen_main_qs and len(chosen_main_qs) < target_n:
+                                    chosen_main_qs.append(q)
+                else:
+                    norm_level = level.lower().strip()
+                    lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
+
+                    warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
+                    closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                    main_qs = list(lvl.get("main_questions", []))
+
+                    if len(main_qs) < target_n:
+                        logger.warning(
+                            "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
+                            role_info.bank_file, len(main_qs), target_n, len(main_qs)
+                        )
+                        target_n = len(main_qs)
+
+                    chosen_main_qs = main_qs[:target_n]
+                    target_diff_val = 2
 
                 questions = [
                     PlannedQuestion(
@@ -252,7 +288,7 @@ class InterviewPlanner:
                     questions.append(PlannedQuestion(
                         text=q_text,
                         category="role_domain" if idx % 2 == 1 else "behavioral_star",
-                        difficulty=2,
+                        difficulty=target_diff_val,
                         ideal_points=[
                             "Context framing and structured scenario explanation",
                             "Concrete methodologies, actions, and tooling employed",

@@ -167,6 +167,7 @@ class EvaluationReport(BaseModel):
     scored_turns_count: int = Field(default=0)
     had_fallback: bool = Field(default=False)
     turns_summary: List[Dict[str, Any]] = Field(default_factory=list)
+    difficulty_mode: str = Field(default="adaptive")
 
     @model_validator(mode="before")
     @classmethod
@@ -825,12 +826,17 @@ def _finalize_evaluation_report(
     label_suffix = f" ({status_label})" if status_label else ""
 
     sum_str = f"{unrounded_sum:.1f}" if unrounded_sum == round(unrounded_sum, 1) else f"{unrounded_sum:.4f}"
+    diff_mode = getattr(report, "difficulty_mode", "adaptive")
+    diff_note = (
+        " Note: Live difficulty band is driven by the light per-answer score on the main answer alone, whereas the report table displays the composite exchange evaluation."
+        if str(diff_mode).strip().lower() == "adaptive" else ""
+    )
     report.calculation_explanation = (
         f"Question score = mean(4 dimensions). "
         f"Top dimension cards = mean of that dimension across all {headline_n} scorable questions (unanswered = 0.0). "
         f"Overall / 100{label_suffix} = ({sum_str}) / ({headline_n} * 10) * 100 = {overall:.1f} / 100 (based on {ans_count} of {total_n} answered). "
-        f"Headline arithmetic rule: uses unrounded question scores and rounds once at the end. "
-        f"Note: Live difficulty band is driven by the light per-answer score on the main answer alone, whereas the report table displays the composite exchange evaluation."
+        f"Headline arithmetic rule: uses unrounded question scores and rounds once at the end."
+        f"{diff_note}"
         + (f" ({len(provider_failure_turns)} answer recorded - scoring unavailable)" if provider_failure_turns else "")
     )
 
@@ -1093,7 +1099,8 @@ class InterviewEvaluator:
         history: List[Dict[str, str]],
         db_session = None,
         planned_questions: Optional[List[str]] = None,
-        turns_summary: Optional[List[Dict[str, Any]]] = None
+        turns_summary: Optional[List[Dict[str, Any]]] = None,
+        difficulty_mode: Optional[str] = "adaptive"
     ) -> EvaluationReport:
         """
         Evaluates the interview transcript using EVALUATION_MODEL.

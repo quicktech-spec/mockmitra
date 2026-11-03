@@ -351,6 +351,7 @@ export class InterviewWsClient {
       type: 'start_session',
       role: options.role || 'Software Developer',
       level: options.level || '1-3 years',
+      difficulty: options.difficulty || 'adaptive',
       language: options.language || 'English',
       length: options.length || '5 minutes',
       jd: options.jd || '',

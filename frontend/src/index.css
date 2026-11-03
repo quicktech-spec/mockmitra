@@ -1156,3 +1156,37 @@ a:focus-visible {
     width: 100%;
   }
 }
+
+.difficulty-chips-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.difficulty-chip {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.difficulty-chip:hover {
+  border-color: var(--accent-teal);
+  color: var(--accent-teal);
+}
+.difficulty-chip.selected {
+  background-color: rgba(45, 212, 191, 0.15);
+  border-color: var(--accent-teal);
+  color: var(--accent-teal);
+  font-weight: 600;
+}
+.difficulty-helper-text {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}

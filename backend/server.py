@@ -69,6 +69,7 @@ class StartSessionRequest(BaseModel):
     consent: bool = Field(..., description="Explicit user consent flag")
     organization_id: str = Field(default="default_org", description="Tenant organization ID")
     user_id: str = Field(default="default_user", description="Tenant user ID")
+    difficulty: Optional[str] = Field(default="adaptive", description="Difficulty mode: easy, medium, hard, adaptive")
 
 @app.get("/health")
 def health_check():
@@ -101,6 +102,15 @@ def start_session_rest(req: StartSessionRequest):
             detail=f"Job description exceeds maximum allowed length of {settings.max_jd_length} characters."
         )
 
+    # Validate difficulty mode parameter
+    valid_difficulties = {"easy", "medium", "hard", "adaptive"}
+    clean_diff = str(req.difficulty or "adaptive").strip().lower()
+    if clean_diff not in valid_difficulties:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid difficulty mode '{req.difficulty}'. Must be one of: easy, medium, hard, adaptive."
+        )
+
     # Validate role against canonical roles registry
     from backend.interview.roles import resolve_role, get_role_or_raise
     try:
@@ -126,6 +136,7 @@ def start_session_rest(req: StartSessionRequest):
         "session_id": session_id,
         "role": req.role,
         "level": req.level,
+        "difficulty": clean_diff,
         "organization_id": req.organization_id,
         "user_id": req.user_id,
         "ws_url": f"/ws/interview/{session_id}"
