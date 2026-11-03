@@ -142,8 +142,18 @@ export default function App() {
   const speechSynthIntervalRef = useRef(null);
   const thinkTimeoutRef = useRef(null);
 
-  // Demo mode check (?demo=1)
+  // Demo & Mock UI state check (?demo=1, ?mock_state=...)
   const isDemo = new URLSearchParams(window.location.search).get('demo') === '1';
+  const mockStateParam = new URLSearchParams(window.location.search).get('mock_state') || '';
+  const [mockState, setMockState] = useState(mockStateParam);
+  const [isLoadingSession, setIsLoadingSession] = useState(mockStateParam === 'loading');
+  const [isMicDenied, setIsMicDenied] = useState(mockStateParam === 'mic_denied');
+  const [showEndConfirmation, setShowEndConfirmation] = useState(mockStateParam === 'end_confirmation');
+  const [providerNotice, setProviderNotice] = useState(
+    mockStateParam === 'provider_failure'
+      ? 'Our AI evaluation provider is experiencing high traffic. Your interview is continuing safely with offline fallback or will retry momentarily.'
+      : ''
+  );
   const [demoSliderLevel, setDemoSliderLevel] = useState(0.4);
   const [demoActive, setDemoActive] = useState(false);
   const [isDemoCollapsed, setIsDemoCollapsed] = useState(false);
@@ -153,6 +163,95 @@ export default function App() {
     activeQuestionCaption ||
     questionsList[questionIndex - 1] ||
     'Hello! Welcome to the interview. Could you briefly summarize your background and key projects?';
+
+  // Expose window.__setUIState for test harnesses
+  useEffect(() => {
+    window.__setUIState = (st) => {
+      setMockState(st);
+      if (st === 'loading') {
+        setIsLoadingSession(true);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setProviderNotice('');
+      } else if (st === 'mic_denied') {
+        setIsLoadingSession(false);
+        setIsMicDenied(true);
+        setShowEndConfirmation(false);
+        setProviderNotice('');
+      } else if (st === 'ws_disconnected') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setProviderNotice('');
+        setScreen('INTERVIEW');
+        setConnectionStatus('disconnected');
+      } else if (st === 'provider_failure') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setScreen('INTERVIEW');
+        setProviderNotice('Our AI evaluation provider is experiencing high traffic. Your interview is continuing safely with offline fallback or will retry momentarily.');
+      } else if (st === 'end_confirmation') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setScreen('INTERVIEW');
+        setShowEndConfirmation(true);
+        setProviderNotice('');
+      } else if (st === 'report_loading') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setScreen('END');
+        setReportLoading(true);
+      } else if (st === 'report_empty') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setScreen('END');
+        setReportLoading(false);
+        setEvaluationReport(null);
+      } else if (st === 'interview_listening') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setScreen('INTERVIEW');
+        setInterviewState(INTERVIEW_STATES.LISTENING);
+        setStillListeningHint(true);
+      } else if (st === 'start') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setProviderNotice('');
+        setScreen('START');
+      } else if (st === 'report_completed') {
+        setIsLoadingSession(false);
+        setIsMicDenied(false);
+        setShowEndConfirmation(false);
+        setScreen('END');
+        setReportLoading(false);
+        setEvaluationReport({
+          scores: { relevance: 4.2, depth_and_evidence: 4.0, structure_and_clarity: 4.1, professionalism: 4.5, overall: 84.5 },
+          scores_10: { relevance: 8.0, depth_and_evidence: 7.5, structure_and_clarity: 7.8, professionalism: 8.8 },
+          answered_count: 5,
+          total_planned_questions: 5,
+          answered_average_10: 8.0,
+          scored_turns_count: 5,
+          coverage_summary: 'Score based on 5 of 5 candidate responses',
+          turns_summary: [
+            { question: 'Could you introduce yourself and your background?', status: 'Scored', candidate_text: 'I have 2 years of experience...', score: 8.2 },
+            { question: 'How do you handle system outages and prioritize tasks?', status: 'Scored', candidate_text: 'I triage based on severity...', score: 7.8 },
+            { question: 'Tell me about a challenging bug you fixed.', status: 'Scored', candidate_text: 'I used tracing tools...', score: 8.5 },
+            { question: 'How do you manage client expectations?', status: 'Scored', candidate_text: 'I communicate early and often...', score: 8.0 },
+            { question: 'Where do you see yourself in three years?', status: 'Scored', candidate_text: 'Leading architectural design...', score: 8.8 }
+          ]
+        });
+      }
+    };
+
+    if (mockStateParam) {
+      window.__setUIState(mockStateParam);
+    }
+  }, [mockStateParam]);
 
   // ---------------------------------------------------------------------------
   // Web Audio Utilities & Resource Cleanup
@@ -431,6 +530,7 @@ export default function App() {
       console.error('Microphone check failed:', err);
       setMicError('Could not access microphone. Please check browser permissions.');
       setIsMicChecking(false);
+      setIsMicDenied(true);
     }
   };
 
@@ -797,6 +897,15 @@ export default function App() {
     }
   };
 
+  const handleRequestEndInterview = () => {
+    setShowEndConfirmation(true);
+  };
+
+  const handleConfirmEndInterview = () => {
+    setShowEndConfirmation(false);
+    handleEndInterview();
+  };
+
   const handleEndInterview = () => {
     stopAllAudioResources();
     if (wsClientRef.current) {
@@ -942,7 +1051,7 @@ export default function App() {
                 Difficulty {difficulty}
               </span>
             )}
-            <span className="timer-display" aria-label="Elapsed Time">
+            <span className="timer-display" role="timer" aria-label="Elapsed Time">
               {formatTimer(timerSeconds)}
             </span>
             <span className={`connection-pill ${connectionStatus}`}>
@@ -954,9 +1063,46 @@ export default function App() {
 
       {/* Main Content Areas */}
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+        {/* PROMPT N7: Top-level Loading State */}
+        {isLoadingSession && (
+          <div className="loading-state-container" role="status" aria-live="polite" data-testid="loading-state">
+            <div className="spinner-large" aria-hidden="true" />
+            <h2 className="loading-state-title">Preparing your interview session...</h2>
+            <p className="loading-state-subtitle">Connecting to AI interviewer and loading question bank</p>
+          </div>
+        )}
+
         {/* SCREEN 1: START */}
-        {screen === 'START' && (
+        {screen === 'START' && !isLoadingSession && (
           <div className="start-card">
+            {isMicDenied && (
+              <div className="mic-denied-card" role="alert" data-testid="mic-denied-state">
+                <div className="mic-denied-icon" aria-hidden="true">🎤</div>
+                <h2 className="mic-denied-title">Microphone Access Denied</h2>
+                <p className="mic-denied-desc">
+                  We need access to your microphone so you can speak your answers during the practice interview.
+                </p>
+                <div className="mic-denied-steps">
+                  <span className="mic-denied-steps-title">How to fix this:</span>
+                  <ol>
+                    <li>Click the lock or camera/microphone icon in your browser's address bar.</li>
+                    <li>Change <strong>Microphone</strong> from <em>Block</em> to <em>Allow</em>.</li>
+                    <li>Reload this page or click below to retry your connection.</li>
+                  </ol>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setIsMicDenied(false);
+                    startMicCheck();
+                  }}
+                  aria-label="Retry Microphone Access"
+                >
+                  Retry Microphone Access
+                </button>
+              </div>
+            )}
             <div>
               <h1 className="start-title">Mock Interview Setup</h1>
               <p className="start-subtitle">
@@ -975,7 +1121,7 @@ export default function App() {
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
                 />
-                <div className="role-chips-container" aria-label="Role suggestion chips">
+                <div className="role-chips-container" role="group" aria-label="Role suggestion chips">
                   {supportedRoles.map((chip) => {
                     const chipName = typeof chip === 'string' ? chip : chip.name;
                     const isDraft = typeof chip === 'object' && chip.isDraft;
@@ -1092,7 +1238,7 @@ export default function App() {
                   </button>
                 )}
               </div>
-              <div className="mic-meter-track" aria-label="Microphone volume level">
+              <div className="mic-meter-track" role="meter" aria-valuenow={Math.round(micCheckLevel * 100)} aria-valuemin="0" aria-valuemax="100" aria-label="Microphone volume level">
                 <div
                   className="mic-meter-fill"
                   style={{ width: `${Math.round(micCheckLevel * 100)}%` }}
@@ -1130,6 +1276,24 @@ export default function App() {
         {/* SCREEN 2: INTERVIEW */}
         {screen === 'INTERVIEW' && (
           <div className="interview-stage">
+            {(connectionStatus === 'reconnecting' || connectionStatus === 'disconnected') && (
+              <div className="connection-banner disconnected" role="alert" aria-live="assertive" data-testid="ws-disconnected-state">
+                <span className="reconnect-spinner" aria-hidden="true">⟳</span>
+                <div className="connection-banner-text">
+                  <strong>Connection Lost</strong>
+                  <p>Attempting to reconnect automatically to your live interview session... Please wait.</p>
+                </div>
+              </div>
+            )}
+            {providerNotice && (
+              <div className="provider-failure-banner" role="alert" data-testid="provider-failure-state">
+                <span className="notice-icon" aria-hidden="true">ℹ</span>
+                <div className="provider-notice-text">
+                  <strong>AI Service Notice</strong>
+                  <p>{providerNotice}</p>
+                </div>
+              </div>
+            )}
             {waitNotice && (
               <div className="wait-notice-banner" role="status" aria-live="polite">
                 <span className="wait-spinner" />
@@ -1194,6 +1358,7 @@ export default function App() {
                   <button
                     type="button"
                     className="caption-toggle-btn"
+                    aria-label="Hide question captions"
                     onClick={() => setShowCaptions(false)}
                   >
                     Hide
@@ -1230,6 +1395,7 @@ export default function App() {
               <button
                 type="button"
                 className="btn-secondary"
+                aria-label="Show Question and Captions"
                 onClick={() => setShowCaptions(true)}
               >
                 Show Question & Captions
@@ -1259,6 +1425,44 @@ export default function App() {
               </div>
             )}
 
+            {/* End Interview Confirmation Modal Dialog */}
+            {showEndConfirmation && (
+              <div
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="confirm-end-title"
+                data-testid="end-confirmation-state"
+              >
+                <div className="modal-card">
+                  <h2 id="confirm-end-title" className="modal-title">End Practice Interview?</h2>
+                  <p className="modal-description">
+                    Are you sure you want to conclude your interview? You still have questions remaining.
+                    Ending now will generate your performance report based on completed answers.
+                  </p>
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setShowEndConfirmation(false)}
+                      aria-label="Continue Interview"
+                      autoFocus
+                    >
+                      Continue Interview
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-end-confirm"
+                      onClick={handleConfirmEndInterview}
+                      aria-label="Confirm End Interview"
+                    >
+                      Yes, End Interview
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Bottom Controls */}
             <div className="controls-bar">
               <button
@@ -1284,7 +1488,8 @@ export default function App() {
               <button
                 type="button"
                 className="btn-end"
-                onClick={handleEndInterview}
+                onClick={handleRequestEndInterview}
+                aria-label="End Interview"
               >
                 End Interview
               </button>
@@ -1314,8 +1519,26 @@ export default function App() {
               )}
 
               {reportLoading && (
-                <div className="wait-notice-banner" style={{ marginBottom: '16px' }} role="status">
-                  ⏳ Loading session report from server...
+                <div className="report-skeleton-container" role="status" aria-live="polite" aria-busy="true" aria-label="Loading session report" data-testid="report-skeleton-state">
+                  <div className="skeleton-header">
+                    <div className="skeleton-bar title" />
+                    <div className="skeleton-bar subtitle" />
+                  </div>
+                  <div className="skeleton-dimensions-grid">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div key={i} className="skeleton-card">
+                        <div className="skeleton-bar label" />
+                        <div className="skeleton-bar score" />
+                        <div className="skeleton-bar track" />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="skeleton-table">
+                    <div className="skeleton-row header" />
+                    <div className="skeleton-row" />
+                    <div className="skeleton-row" />
+                    <div className="skeleton-row" />
+                  </div>
                 </div>
               )}
 
@@ -1354,14 +1577,32 @@ export default function App() {
                 </div>
               </div>
 
-              {!hasAnswers && (
-                <div className="no-score-container" style={{ padding: '24px 20px', textAlign: 'center', background: 'rgba(239, 68, 68, 0.08)', borderRadius: '12px', margin: '20px 0', border: '1px solid rgba(239, 68, 68, 0.25)' }}>
-                  <h2 style={{ fontSize: '1.15rem', fontWeight: 600, color: '#F87171', marginBottom: '6px' }}>
-                    No answers were captured; check your microphone
-                  </h2>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0 }}>
-                    The interview concluded without any candidate audio or answers recorded. Please check your microphone permissions and input device settings.
+              {!hasAnswers && !reportLoading && (
+                <div className="empty-report-card" data-testid="empty-report-state">
+                  <div className="empty-report-icon" aria-hidden="true">📋</div>
+                  <h2 className="empty-report-title">No Answers Recorded for This Session</h2>
+                  <p className="empty-report-desc">
+                    The interview concluded without any candidate audio or answers captured.
                   </p>
+                  <div className="empty-report-troubleshooting">
+                    <span className="troubleshooting-title">Troubleshooting suggestions:</span>
+                    <ul>
+                      <li>Ensure your microphone is connected and unmuted.</li>
+                      <li>Verify browser permissions allow microphone access for this site.</li>
+                      <li>Click the "Done" button after finishing each spoken response.</li>
+                    </ul>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      setScreen('START');
+                      setInterviewState(INTERVIEW_STATES.IDLE);
+                    }}
+                    aria-label="Start New Practice Session"
+                  >
+                    Start New Practice Session
+                  </button>
                 </div>
               )}
 
@@ -1417,6 +1658,7 @@ export default function App() {
                 <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                   Per-Question Detailed Breakdown ({totalPlannedQuestions} Planned Questions)
                 </h2>
+                <div className="table-responsive">
                 <table className="per-answer-table">
                   <thead>
                     <tr>
@@ -1523,6 +1765,7 @@ export default function App() {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
 
               {/* Strengths & Improvements */}
@@ -1650,7 +1893,8 @@ export default function App() {
             <button
               type="button"
               className="caption-toggle-btn"
-              style={{ color: '#38BDF8', cursor: 'pointer' }}
+              aria-label={isDemoCollapsed ? 'Expand Dev Demo Panel' : 'Minimize Dev Demo Panel'}
+              style={{ color: '#0369A1', cursor: 'pointer' }}
               onClick={(e) => {
                 e.stopPropagation();
                 setIsDemoCollapsed(!isDemoCollapsed);
@@ -1686,6 +1930,7 @@ export default function App() {
                   max="1"
                   step="0.02"
                   className="demo-slider"
+                  aria-label="Simulated Audio Loudness"
                   value={demoSliderLevel}
                   onChange={handleDemoSliderChange}
                 />

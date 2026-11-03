@@ -14,9 +14,9 @@ export const INTERVIEW_STATES = {
 export const STATE_METADATA = {
   [INTERVIEW_STATES.IDLE]: {
     label: 'Idle',
-    colorHex: '#5B6475',
-    colorRgb: [91, 100, 117],
-    glow: 'rgba(91, 100, 117, 0.25)',
+    colorHex: '#94A3B8',
+    colorRgb: [148, 163, 184],
+    glow: 'rgba(148, 163, 184, 0.25)',
     description: 'Waiting for interview to begin'
   },
   [INTERVIEW_STATES.LISTENING]: {

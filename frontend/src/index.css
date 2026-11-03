@@ -7,7 +7,7 @@
   --border-focus: #2DD4BF;
   --text-primary: #F3F4F6;
   --text-secondary: #9CA3AF;
-  --text-muted: #64748B;
+  --text-muted: #94A3B8;
   --accent-teal: #2DD4BF;
   --accent-violet: #A78BFA;
   --accent-orange: #FB923C;
@@ -1189,4 +1189,397 @@ a:focus-visible {
   font-size: 0.82rem;
   color: var(--text-secondary);
   line-height: 1.4;
+}
+
+
+/* ==========================================================================
+   Prompt N7: UI States, Accessibility & Responsive Layout Enhancements
+   ========================================================================== */
+
+/* 1. Loading State */
+.loading-state-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 24px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  text-align: center;
+  margin: auto 0;
+}
+.spinner-large {
+  width: 52px;
+  height: 52px;
+  border: 4px solid rgba(45, 212, 191, 0.2);
+  border-top-color: var(--accent-teal);
+  border-radius: 50%;
+  animation: spin 0.85s linear infinite;
+  margin-bottom: 20px;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.loading-state-title {
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.loading-state-subtitle {
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  max-width: 440px;
+}
+
+/* 2. Mic Permission Denied State */
+.mic-denied-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 36px 24px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  border-radius: 16px;
+  margin: 20px 0;
+}
+.mic-denied-icon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
+}
+.mic-denied-title {
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: #FCA5A5;
+  margin-bottom: 8px;
+}
+.mic-denied-desc {
+  font-size: 0.95rem;
+  color: #E2E8F0;
+  max-width: 500px;
+  margin-bottom: 20px;
+  line-height: 1.5;
+}
+.mic-denied-steps {
+  text-align: left;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  max-width: 480px;
+  width: 100%;
+}
+.mic-denied-steps-title {
+  display: block;
+  font-weight: 600;
+  color: #F8FAFC;
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+}
+.mic-denied-steps ol {
+  padding-left: 20px;
+  font-size: 0.88rem;
+  color: #E2E8F0;
+  line-height: 1.6;
+}
+.mic-denied-steps li {
+  margin-bottom: 6px;
+}
+
+/* 3. WebSocket Disconnected Banner */
+.connection-banner.disconnected {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid #EF4444;
+  color: #FCA5A5;
+  padding: 14px 18px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  font-size: 0.9rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.reconnect-spinner {
+  font-size: 1.25rem;
+  display: inline-block;
+  animation: spin 1.2s linear infinite;
+  color: #FCA5A5;
+}
+.connection-banner-text strong {
+  display: block;
+  color: #FEF2F2;
+  font-size: 0.95rem;
+  margin-bottom: 2px;
+}
+.connection-banner-text p {
+  margin: 0;
+  color: #E2E8F0;
+  font-size: 0.86rem;
+}
+
+/* 4. Provider Failure Notice (Friendly, No Stack Traces) */
+.provider-failure-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid #F97316;
+  padding: 14px 18px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  color: #FDBA74;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.provider-failure-banner .notice-icon {
+  font-size: 1.2rem;
+  color: #FDBA74;
+  line-height: 1;
+}
+.provider-notice-text strong {
+  display: block;
+  color: #FFF7ED;
+  font-size: 0.92rem;
+  margin-bottom: 2px;
+}
+.provider-notice-text p {
+  margin: 0;
+  color: #E2E8F0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+/* 5. End Interview Confirmation Dialog */
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 20px;
+}
+.modal-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 28px 24px;
+  max-width: 460px;
+  width: 100%;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+  animation: scale-up 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes scale-up {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+.modal-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+}
+.modal-description {
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin-bottom: 24px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.btn-end-confirm {
+  background-color: #B91C1C;
+  color: #FFFFFF;
+  border: 1px solid #991B1B;
+  font-weight: 600;
+  padding: 10px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.btn-end-confirm:hover {
+  background-color: #991B1B;
+}
+
+/* 6. Report Loading Skeleton with Shimmer */
+.report-skeleton-container {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 32px 24px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  margin: 20px 0;
+}
+.skeleton-bar, .skeleton-card, .skeleton-row {
+  background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.04) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite ease-in-out;
+  border-radius: 8px;
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.skeleton-bar.title {
+  width: 45%;
+  height: 28px;
+}
+.skeleton-bar.subtitle {
+  width: 25%;
+  height: 16px;
+}
+.skeleton-dimensions-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.skeleton-card {
+  height: 90px;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.skeleton-bar.label {
+  width: 60%;
+  height: 14px;
+}
+.skeleton-bar.score {
+  width: 40%;
+  height: 20px;
+}
+.skeleton-bar.track {
+  width: 100%;
+  height: 8px;
+}
+.skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.skeleton-row {
+  height: 38px;
+  width: 100%;
+}
+.skeleton-row.header {
+  height: 26px;
+  width: 70%;
+}
+
+/* 7. Empty Report Fallback Card */
+.empty-report-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 40px 24px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  margin: 20px 0;
+}
+.empty-report-icon {
+  font-size: 2.8rem;
+  margin-bottom: 12px;
+}
+.empty-report-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.empty-report-desc {
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  max-width: 480px;
+  margin-bottom: 20px;
+  line-height: 1.5;
+}
+.empty-report-troubleshooting {
+  text-align: left;
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  max-width: 480px;
+  width: 100%;
+}
+.troubleshooting-title {
+  display: block;
+  font-weight: 600;
+  color: var(--accent-teal);
+  margin-bottom: 8px;
+  font-size: 0.88rem;
+}
+.empty-report-troubleshooting ul {
+  padding-left: 18px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* 8. Table Responsive Wrapper & Wrapping */
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 12px;
+  border-radius: 8px;
+}
+.current-question-text {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.per-answer-table td,
+.per-answer-table th {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+/* Mobile Responsive Tap Targets & Layout */
+@media (max-width: 640px) {
+  button,
+  .btn-primary,
+  .btn-secondary,
+  .btn-end,
+  .btn-end-confirm,
+  .role-chip,
+  .difficulty-chip,
+  .caption-toggle-btn,
+  .mic-action-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .skeleton-dimensions-grid {
+    grid-template-columns: 1fr;
+  }
+  .modal-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .modal-actions button {
+    width: 100%;
+  }
 }
