@@ -30,7 +30,23 @@ class SessionTracer:
         self.level = level
         self.voice = voice
         self.log_file = os.path.join(LOGS_DIR, f"session_{session_id}.log")
+        self._file = None
         self._init_log()
+
+    def _get_file(self):
+        if self._file is None or self._file.closed:
+            self._file = open(self.log_file, "a", encoding="utf-8", buffering=1)
+        return self._file
+
+    def close(self):
+        if self._file and not self._file.closed:
+            try:
+                self._file.close()
+            except Exception:
+                pass
+
+    def __del__(self):
+        self.close()
 
     def _init_log(self):
         entry = {
@@ -58,8 +74,8 @@ class SessionTracer:
                 entry[k] = "[REDACTED]"
 
         try:
-            with open(self.log_file, "a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            f = self._get_file()
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except Exception as e:
             logger.warning("Failed to write to session trace log %s: %s", self.log_file, e)
 

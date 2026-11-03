@@ -24,15 +24,23 @@ from backend.session_logger import SessionTracer
 logger = logging.getLogger("ai_interviewer.ws")
 
 class InterviewWebSocketHandler:
-    def __init__(self, websocket: WebSocket, session_id: str, settings: Optional[Settings] = None):
+    def __init__(
+        self,
+        websocket: WebSocket,
+        session_id: str,
+        settings: Optional[Settings] = None,
+        stt_adapter: Optional[Any] = None,
+        tts_manager: Optional[Any] = None,
+    ):
         self.ws = websocket
         self.session_id = session_id
         self.settings = settings or load_settings()
         
         self.engine: Optional[InterviewEngine] = None
         self.vad_detector = StreamingVADDetector(settings=self.settings)
-        self.stt_adapter = GroqSTTAdapter(settings=self.settings)
-        self.tts_manager = StreamingTTSManager(settings=self.settings)
+        self.background_tasks: set = set()
+        self.stt_adapter = stt_adapter or GroqSTTAdapter(settings=self.settings)
+        self.tts_manager = tts_manager or StreamingTTSManager(settings=self.settings)
         self.ack_manager = AcknowledgementManager()
         
         self.has_consent: bool = False
@@ -65,6 +73,12 @@ class InterviewWebSocketHandler:
         self.has_speculated_this_turn: bool = False
         self.speculative_task: Optional[asyncio.Task] = None
         self.speculative_result: Optional[Dict[str, Any]] = None
+
+    def track_task(self, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        self.background_tasks.add(task)
+        task.add_done_callback(self.background_tasks.discard)
+        return task
 
     async def send_json(self, data: Dict[str, Any]):
         try:
@@ -176,7 +190,8 @@ class InterviewWebSocketHandler:
 
     async def handle_candidate_answer_done(self, audio_bytes: Optional[bytes] = None, mode: str = "done_button", vad_wait_s: float = 0.0):
         """Transitions state, dispatches early acknowledgement audio, and begins turn transcription."""
-        if not self.has_consent or self.is_processing_turn:
+        if not self.has_consent:
+            self.is_processing_turn = False
             return
 
         self._current_turn_t_done = time.perf_counter()
@@ -189,10 +204,10 @@ class InterviewWebSocketHandler:
         await self.set_state("thinking")
 
         # 1. Fire early conversational acknowledgement immediately off cache (< 150ms)
-        asyncio.create_task(self.send_early_ack())
+        self.track_task(self.send_early_ack())
 
         # 2. Process STT and LLM advance concurrently
-        asyncio.create_task(self.process_candidate_speech(audio_bytes or b""))
+        self.track_task(self.process_candidate_speech(audio_bytes or b""))
 
     async def handle_interrupt(self):
         """Immediately stops TTS streaming within <300ms."""
@@ -239,7 +254,6 @@ class InterviewWebSocketHandler:
                 self.session_voice = "hi-IN-SwaraNeural"
             else:
                 self.session_voice = "en-IN-NeerjaNeural"
-
         # Initialize session tracer
         self.tracer = SessionTracer(
             session_id=self.session_id,
@@ -268,7 +282,7 @@ class InterviewWebSocketHandler:
 
         # Daily Cost Cap Check
         from backend.db.call_logger import get_today_cost
-        today_spend = get_today_cost()
+        today_spend = await asyncio.to_thread(get_today_cost)
         if today_spend >= self.settings.daily_cost_cap_usd:
             await self.send_json({
                 "type": "error",
@@ -278,28 +292,32 @@ class InterviewWebSocketHandler:
             return
 
         # Persist session to SQLite DB
-        db = SessionLocal()
-        try:
-            sess_record = InterviewSession(
-                id=self.session_id,
-                organization_id=self.organization_id,
-                user_id=self.user_id,
-                role=self.role,
-                level=self.level,
-                language="hi" if "hi" in self.language.lower() else "en",
-                status="IN_PROGRESS"
-            )
-            db.merge(sess_record)
-            db.commit()
-        except Exception as e:
-            db.rollback()
-            logger.warning("Could not persist initial session to DB: %s", e)
-        finally:
-            db.close()
+        def _persist_init_session():
+            db = SessionLocal()
+            try:
+                sess_record = InterviewSession(
+                    id=self.session_id,
+                    organization_id=self.organization_id,
+                    user_id=self.user_id,
+                    role=self.role,
+                    level=self.level,
+                    language="hi" if "hi" in self.language.lower() else "en",
+                    status="IN_PROGRESS"
+                )
+                db.merge(sess_record)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.warning("Could not persist initial session to DB: %s", e)
+            finally:
+                db.close()
+
+        await asyncio.to_thread(_persist_init_session)
 
         total_main_questions = payload.get("total_main_questions")
         try:
-            self.engine = InterviewEngine(
+            self.engine = await asyncio.to_thread(
+                InterviewEngine,
                 session_id=self.session_id,
                 role=self.role,
                 level=self.level,
@@ -320,7 +338,6 @@ class InterviewWebSocketHandler:
             })
             await self.set_state("error")
             return
-
         # Prewarm in-memory acknowledgements in background for zero-latency acks
         asyncio.create_task(self.ack_manager.prewarm(self.tts_manager.adapter, self.session_voice))
 
@@ -328,7 +345,7 @@ class InterviewWebSocketHandler:
         self.turn_id = 1
         self.question_no = 0
         self.current_question_id = "q_0"
-        warmup_q = self.engine.start_interview()
+        warmup_q = await asyncio.to_thread(self.engine.start_interview)
 
         total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
         await self.set_state("speaking")
@@ -439,7 +456,7 @@ class InterviewWebSocketHandler:
         self.is_processing_turn = True
 
         try:
-            if audio_bytes and len(audio_bytes) > 0:
+            if audio_bytes and len(audio_bytes) > 0 and getattr(self.settings, "save_audit_audio", False):
                 try:
                     audit_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "audit_runs")
                     os.makedirs(audit_dir, exist_ok=True)
@@ -567,7 +584,35 @@ class InterviewWebSocketHandler:
                 # Standard critical path execution
                 t0_stt = time.perf_counter()
                 lang_code = "hi" if "hi" in self.language.lower() else "en"
-                stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, audio_bytes, language=lang_code)
+                try:
+                    stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, audio_bytes, language=lang_code)
+                except Exception as stt_err:
+                    logger.error("STT transcription raised exception: %s", stt_err)
+                    from backend.audio.stt import STTResult
+                    stt_res = STTResult(
+                        transcript="",
+                        language=lang_code,
+                        requested_language=lang_code,
+                        is_speech_detected=False,
+                        latency_ms=0.0,
+                        error=str(stt_err)
+                    )
+                    try:
+                        from backend.db.call_logger import log_call
+                        err_str = str(stt_err)
+                        is_429 = "429" in err_str or "rate_limit" in err_str.lower()
+                        log_call(
+                            call_type="stt",
+                            provider="groq",
+                            model="whisper-large-v3",
+                            status="rate_limited" if is_429 else "error",
+                            error_message=f"[{self.current_question_id}] {stt_err}",
+                            session_id=self.session_id,
+                            organization_id=self.organization_id,
+                            user_id=self.user_id
+                        )
+                    except Exception:
+                        pass
                 t_stt_done = time.perf_counter()
                 candidate_text = (stt_res.transcript or "").strip()
                 if len(candidate_text) > self.settings.max_candidate_answer_chars:
@@ -720,6 +765,10 @@ class InterviewWebSocketHandler:
 
     async def handle_end_interview(self):
         """Compiles final evaluation, updates database row, and saves markdown report."""
+        if self.tts_cancel_event:
+            self.tts_cancel_event.set()
+        if self.current_tts_task and not self.current_tts_task.done():
+            self.current_tts_task.cancel()
         await self.set_state("thinking")
 
         # Task 2: Ensure any in-flight turn finishes processing before evaluating
@@ -734,32 +783,38 @@ class InterviewWebSocketHandler:
         turns_summary = await asyncio.to_thread(self.engine.get_evaluated_turns_summary) if self.engine else []
         planned_questions = self.engine.main_questions if self.engine else []
 
-        db = SessionLocal()
-        try:
-            report = evaluator.evaluate(
-                session_id=self.session_id,
-                role=self.role,
-                level=self.level,
-                language="hi" if "hi" in self.language.lower() else "en",
-                history=self.engine.history if self.engine else [],
-                db_session=db,
-                turns_summary=turns_summary,
-                planned_questions=planned_questions
-            )
+        def _evaluate_and_persist():
+            db = SessionLocal()
+            try:
+                rep = evaluator.evaluate(
+                    session_id=self.session_id,
+                    role=self.role,
+                    level=self.level,
+                    language="hi" if "hi" in self.language.lower() else "en",
+                    history=self.engine.history if self.engine else [],
+                    db_session=db,
+                    turns_summary=turns_summary,
+                    planned_questions=planned_questions
+                )
 
-            # Mark session COMPLETED in SQLite database
-            sess = db.query(InterviewSession).filter(InterviewSession.id == self.session_id).first()
-            if sess:
-                sess.status = "COMPLETED"
-                sess.end_time = datetime.now(timezone.utc)
-                db.commit()
-        except Exception as e:
-            logger.error("Error saving evaluation to DB: %s", e)
-            db.rollback()
-        finally:
-            db.close()
+                # Mark session COMPLETED in SQLite database
+                sess = db.query(InterviewSession).filter(InterviewSession.id == self.session_id).first()
+                if sess:
+                    sess.status = "COMPLETED"
+                    sess.end_time = datetime.now(timezone.utc)
+                    db.commit()
+                return rep
+            except Exception as e:
+                logger.error("Error saving evaluation to DB: %s", e)
+                db.rollback()
+                return None
+            finally:
+                db.close()
 
-        report_path = save_session_report(
+        report = await asyncio.to_thread(_evaluate_and_persist)
+
+        report_path = await asyncio.to_thread(
+            save_session_report,
             session_id=self.session_id,
             role=self.role,
             level=self.level,
@@ -858,7 +913,7 @@ class InterviewWebSocketHandler:
                         if res.end_detected and res.state in ("completed", "max_duration", "no_speech_timeout"):
                             audio_to_transcribe = self.vad_detector.get_audio_bytes()
                             vad_wait = self.vad_detector.silence_after_speech_s if res.state == "completed" else 0.0
-                            asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=vad_wait))
+                            self.track_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=vad_wait))
 
                 elif "text" in message and message["text"]:
                     raw_text = message["text"]
@@ -915,7 +970,7 @@ class InterviewWebSocketHandler:
                             if res.end_detected and res.state in ("completed", "max_duration", "no_speech_timeout"):
                                 audio_to_transcribe = self.vad_detector.get_audio_bytes()
                                 vad_wait = self.vad_detector.silence_after_speech_s if res.state == "completed" else 0.0
-                                asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=vad_wait))
+                                self.track_task(self.handle_candidate_answer_done(audio_to_transcribe, mode="vad_end", vad_wait_s=vad_wait))
                         except Exception as e:
                             await self.send_json({"type": "error", "code": "INVALID_AUDIO", "message": str(e)})
                     elif msg_type == "interrupt":
@@ -923,13 +978,14 @@ class InterviewWebSocketHandler:
                     elif msg_type == "end_answer":
                         if self.current_state != "listening" or self.is_processing_turn:
                             continue
+                        self.is_processing_turn = True
                         # Candidate tapped "Done": cancel in-flight speculation and finalize
                         if self.speculative_task and not self.speculative_task.done():
                             self.speculative_task.cancel()
                         self.speculative_task = None
                         self.speculative_result = None
                         audio_to_transcribe = self.vad_detector.get_audio_bytes()
-                        asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe or b"", mode="done_button", vad_wait_s=0.0))
+                        self.track_task(self.handle_candidate_answer_done(audio_to_transcribe or b"", mode="done_button", vad_wait_s=0.0))
                     elif msg_type == "client_turn_metrics":
                         turn_id = payload.get("turn_id")
                         sched_time = payload.get("t_first_audio_scheduled")
@@ -959,3 +1015,10 @@ class InterviewWebSocketHandler:
                 self.tts_cancel_event.set()
             if self.current_tts_task and not self.current_tts_task.done():
                 self.current_tts_task.cancel()
+            if self.speculative_task and not self.speculative_task.done():
+                self.speculative_task.cancel()
+            for t in list(self.background_tasks):
+                if not t.done():
+                    t.cancel()
+            self.background_tasks.clear()
+

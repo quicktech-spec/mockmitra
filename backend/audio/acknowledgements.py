@@ -15,6 +15,8 @@ ACKNOWLEDGEMENT_PHRASES = [
     "Acknowledged."
 ]
 
+_SHARED_ACK_AUDIO_CACHE: Dict[tuple, bytes] = {}
+
 class AcknowledgementManager:
     """
     Manages varied, non-repeating conversational acknowledgements
@@ -24,7 +26,7 @@ class AcknowledgementManager:
         self.phrases = phrases or list(ACKNOWLEDGEMENT_PHRASES)
         self.last_phrase: Optional[str] = None
         self._index: int = 0
-        self._audio_cache: Dict[tuple, bytes] = {}
+        self._audio_cache: Dict[tuple, bytes] = _SHARED_ACK_AUDIO_CACHE
 
     def get_next(self) -> str:
         """

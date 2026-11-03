@@ -1,3 +1,4 @@
+import time
 import re
 import logging
 from datetime import datetime, timezone, timedelta
@@ -154,8 +155,16 @@ def log_call(
     finally:
         db.close()
 
+_TODAY_COST_CACHE: Dict[str, tuple] = {}
+
 def get_today_cost(organization_id: Optional[str] = None) -> float:
-    """Calculates total estimated cost for the current day (UTC)."""
+    """Calculates total estimated cost for the current day (UTC). Cached for 2.0s under concurrency."""
+    now_ts = time.time()
+    cache_key = organization_id or "__all__"
+    cached = _TODAY_COST_CACHE.get(cache_key)
+    if cached and (now_ts - cached[1]) < 2.0:
+        return cached[0]
+
     from backend.db.database import SessionLocal
     from backend.db.models import CallLog
 
@@ -166,7 +175,9 @@ def get_today_cost(organization_id: Optional[str] = None) -> float:
         if organization_id:
             query = query.filter(CallLog.organization_id == organization_id)
         result = query.scalar()
-        return float(result) if result else 0.0
+        cost_val = float(result) if result else 0.0
+        _TODAY_COST_CACHE[cache_key] = (cost_val, now_ts)
+        return cost_val
     finally:
         db.close()
 

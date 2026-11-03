@@ -31,10 +31,14 @@ class SileroONNXVAD(BaseVAD):
     Zero PyTorch dependency!
     Highly robust against non-speech background noise, clicks, and room reverberation.
     """
+    _shared_model = None
+
     def __init__(self, threshold: float = 0.40):
         self.threshold = threshold
-        from faster_whisper.vad import get_vad_model
-        self.model = get_vad_model()
+        if SileroONNXVAD._shared_model is None:
+            from faster_whisper.vad import get_vad_model
+            SileroONNXVAD._shared_model = get_vad_model()
+        self.model = SileroONNXVAD._shared_model
 
     def is_speech(self, chunk: Union[bytes, np.ndarray], sample_rate: int = 16000) -> Tuple[bool, float]:
         if isinstance(chunk, bytes):

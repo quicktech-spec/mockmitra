@@ -209,9 +209,16 @@ class InterviewPlanner:
             base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             yaml_path = os.path.join(base_dir, "data", "questions", role_info.bank_file)
             if os.path.exists(yaml_path):
-                import yaml
-                with open(yaml_path, "r", encoding="utf-8") as f:
-                    ydata = yaml.safe_load(f) or {}
+                global _YAML_BANK_CACHE
+                if "_YAML_BANK_CACHE" not in globals():
+                    _YAML_BANK_CACHE = {}
+                if yaml_path in _YAML_BANK_CACHE:
+                    ydata = _YAML_BANK_CACHE[yaml_path]
+                else:
+                    import yaml
+                    with open(yaml_path, "r", encoding="utf-8") as f:
+                        ydata = yaml.safe_load(f) or {}
+                    _YAML_BANK_CACHE[yaml_path] = ydata
 
                 norm_level = level.lower().strip()
                 lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})

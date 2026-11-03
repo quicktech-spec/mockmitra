@@ -107,9 +107,12 @@ class InterviewEngine:
         self.history: List[Dict[str, str]] = []
         self.decisions_history: List[Dict[str, Any]] = []
 
-        # Prompt 8: Speed architecture & background evaluation tracking
-        from concurrent.futures import ThreadPoolExecutor
-        self._executor = ThreadPoolExecutor(max_workers=4)
+        # Prompt 8: Speed architecture & background evaluation tracking (shared worker pool)
+        global _SHARED_ENGINE_EXECUTOR
+        if "_SHARED_ENGINE_EXECUTOR" not in globals() or _SHARED_ENGINE_EXECUTOR is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _SHARED_ENGINE_EXECUTOR = ThreadPoolExecutor(max_workers=32, thread_name_prefix="engine_worker")
+        self._executor = _SHARED_ENGINE_EXECUTOR
         self.last_llm_timings = None
         self._main_eval_future = None
         self._composite_futures: Dict[int, Any] = {}
@@ -210,7 +213,7 @@ class InterviewEngine:
                 "q_idx": len(self.asked_main_questions)
             })
 
-    def _eval_composite_exchange(self, main_q: str, main_a: str, cross_q: str, cross_a: str) -> Dict[str, Any]:
+    def _eval_composite_exchange(self, main_q: str, main_a: str, cross_q: str, cross_a: str, q_idx: Optional[int] = None) -> Dict[str, Any]:
         """Evaluates composite exchange of main + cross answer."""
         combined_answer = f"{main_a}\n\n[Clarification / Follow-up]: {cross_a}" if cross_a else main_a
         eval_model = getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite") if self.settings.gemini_api_key else getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")
@@ -255,12 +258,13 @@ class InterviewEngine:
                 from backend.db.call_logger import log_call
                 err_str = str(e)
                 is_429 = "429" in err_str or "rate_limit" in err_str.lower()
+                target_idx = q_idx if q_idx is not None else getattr(self, "current_question_idx", 0)
                 log_call(
                     call_type="evaluator",
                     provider="groq",
                     model=getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b"),
                     status="rate_limited" if is_429 else "error",
-                    error_message=f"[q_{q_idx + 1}] {err_str}",
+                    error_message=f"[q_{target_idx + 1}] {err_str}",
                     session_id=self.session_id,
                     organization_id=self.organization_id,
                     user_id=self.user_id
@@ -560,8 +564,15 @@ class InterviewEngine:
         self.bank_source = role_info.bank_file
 
         if os.path.exists(yaml_path):
-            with open(yaml_path, "r", encoding="utf-8") as f:
-                data = yaml.safe_load(f)
+            global _ENGINE_YAML_CACHE
+            if "_ENGINE_YAML_CACHE" not in globals():
+                _ENGINE_YAML_CACHE = {}
+            if yaml_path in _ENGINE_YAML_CACHE:
+                data = _ENGINE_YAML_CACHE[yaml_path]
+            else:
+                with open(yaml_path, "r", encoding="utf-8") as f:
+                    data = yaml.safe_load(f)
+                _ENGINE_YAML_CACHE[yaml_path] = data
 
             levels_data = data.get("levels", {})
             self.difficulty_pools[1] = list(levels_data.get("fresher", {}).get("main_questions", []))
@@ -781,10 +792,34 @@ class InterviewEngine:
             raw_content = "".join(token_chunks)
         except Exception as e:
             logger.warning("Streaming cross-question failed: %s, falling back to generate", e)
-            llm_resp = self.llm_client.generate(messages, temperature=0.3, max_tokens=45)
-            t_done = time.perf_counter()
-            self.last_llm_timings["t_llm_done"] = t_done
-            raw_content = llm_resp.content
+            try:
+                llm_resp = self.llm_client.generate(messages, temperature=0.3, max_tokens=45)
+                t_done = time.perf_counter()
+                self.last_llm_timings["t_llm_done"] = t_done
+                raw_content = llm_resp.content
+            except Exception as e2:
+                logger.error("LLM cross-question generation completely failed: %s", e2)
+                t_done = time.perf_counter()
+                self.last_llm_timings["t_llm_done"] = t_done
+                q_tag = f"[q_{self.current_question_idx + 1}]"
+                try:
+                    from backend.db.call_logger import log_call
+                    err_str = str(e2)
+                    is_429 = "429" in err_str or "rate_limit" in err_str.lower()
+                    log_call(
+                        call_type="llm",
+                        provider="groq",
+                        model=getattr(self.settings, "llm_model", "llama-3.3-70b-versatile"),
+                        status="rate_limited" if is_429 else "error",
+                        error_message=f"{q_tag} {err_str}",
+                        session_id=self.session_id,
+                        organization_id=self.organization_id,
+                        user_id=self.user_id
+                    )
+                except Exception:
+                    pass
+                candidate_snippet = safe_input[:60].strip() or "that situation"
+                raw_content = f"Could you walk me through the specific steps and measurable outcome of {candidate_snippet}?" 
 
         if self.last_llm_timings["t_llm_first_token"] is None:
             self.last_llm_timings["t_llm_first_token"] = t_done
@@ -800,6 +835,9 @@ class InterviewEngine:
             flags=re.IGNORECASE
         ).strip()
         if candidate_fu:
+            if len(candidate_fu) > 300:
+                sentences = re.split(r"(?<=[.?!])\s+", candidate_fu)
+                candidate_fu = sentences[0] if sentences and len(sentences[0]) <= 300 else candidate_fu[:300]
             candidate_fu = candidate_fu[0].upper() + candidate_fu[1:]
 
         # Task 4 Guard: Ensure similarity to main question is <= 0.60
