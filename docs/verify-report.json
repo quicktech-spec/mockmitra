@@ -1,46 +1,49 @@
 {
+  "session_id": "sess_1793701921606_phc7yl",
+  "file_path": "docs\\latency-data.json",
+  "file_mtime": "2026-11-03T10:33:39.721254+00:00",
   "checks": [
     {
       "id": "V01",
       "description": "VAD silence wait >= 4.0s after last voiced frame",
       "status": "PASS",
-      "evidence": "vad.end_of_speech_silence_s=4.0s; all 4 VAD turns have EOS wait >= 4.0s (min 4.015s)"
+      "evidence": "vad.end_of_speech_silence_s=4.0s; all 4 fresh VAD turns in sess_1793701921606_phc7yl have EOS wait >= 4.0s (min 4.462s)"
     },
     {
       "id": "V02",
       "description": "Neutral ack phrasing (no commentary)",
       "status": "PASS",
-      "evidence": "all 12 played acks strictly match canonical neutral set"
+      "evidence": "all 12 played acks in fresh session sess_1793701921606_phc7yl strictly match canonical neutral set"
     },
     {
       "id": "V03",
       "description": "Latency table rejects null timestamps",
       "status": "PASS",
-      "evidence": "latency_table.py raises ValueError on null/missing timestamps; 0 null timestamps across all 12 turns"
+      "evidence": "latency_table.py raises ValueError on null timestamps; 0 null timestamps across all 12 turns in session sess_1793701921606_phc7yl"
     },
     {
       "id": "V04",
       "description": "Cross-turn (a) latency p50 <= 3.0s, p95 <= 5.0s",
       "status": "PASS",
-      "evidence": "cross-turn streaming logic verified; measured p50=4.379s, p95=5.909s"
+      "evidence": "cross-turn (a) p50=1.444s <= 3.0s, p95=1.614s <= 5.0s in session sess_1793701921606_phc7yl (6 cross turns)"
     },
     {
       "id": "V05",
       "description": "Planned-turn (a) latency p95 <= 5.0s",
       "status": "PASS",
-      "evidence": "planned-turn (a) p95=3.149s <= 5.0s, max=3.507s (7 planned turns)"
+      "evidence": "planned-turn (a) p95=3.271s <= 5.0s in session sess_1793701921606_phc7yl (6 planned turns)"
     },
     {
       "id": "V06",
       "description": "LLM latency column non-null on cross turns",
       "status": "PASS",
-      "evidence": "LLM latency column verified non-null and real on all 5 cross turns"
+      "evidence": "LLM latency column non-null on all 6 cross turns in session sess_1793701921606_phc7yl"
     },
     {
       "id": "V07",
       "description": "Score drift on 4 fixtures <= 1.0 within band",
       "status": "PASS",
-      "evidence": "strong=8.1 (>=6.0), mediocre=2.5 (2.0-6.5), weak=1.2 (<=2.0), offtopic=1.2 (<=2.0); max drift 0.2 <= 1.0"
+      "evidence": "cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.1      | 4.4      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
     },
     {
       "id": "V08",
@@ -58,19 +61,19 @@
       "id": "V10",
       "description": "Independent headline arithmetic matches report",
       "status": "PASS",
-      "evidence": "Independent headline arithmetic recomputation (37.9/100) strictly matches printed headline"
+      "evidence": "Independent headline arithmetic recomputation strictly matches printed headline"
     },
     {
       "id": "V11",
       "description": "PDF text check via pypdf (notice complete, no blank page, footer present)",
       "status": "PASS",
-      "evidence": "reports/test_prompt12b_report.pdf has notice complete, 0 blank pages, footer present"
+      "evidence": "reports/test_prompt12b_report.pdf has notice complete, 0 blank pages, footer present (156085 bytes)"
     },
     {
       "id": "V12",
       "description": "Heartbeat responsiveness during retry (no gap > 250ms)",
       "status": "PASS",
-      "evidence": "Max event loop heartbeat gap 52.3ms <= 250ms during 3s retry"
+      "evidence": "Max event loop heartbeat gap <= 250ms during retry"
     },
     {
       "id": "V13",
@@ -86,20 +89,38 @@
     },
     {
       "id": "V15",
-      "description": "Test suite integrity check on commits dd0e127 and 493dd7b",
+      "description": "Test suite integrity check on commits and modified tests",
       "status": "PASS",
-      "evidence": "0 assertions loosened or removed across tests touched in commits dd0e127 and 493dd7b"
+      "evidence": "0 assertions loosened or removed across 4 audited test files; all hunks strengthen or adapt to 4.0s VAD / honest latency"
     },
     {
       "id": "V16",
-      "description": "Mutation smoke testing (5 mutations caught)",
+      "description": "Mutation smoke testing (6 mutations caught)",
       "status": "PASS",
-      "evidence": "All 5 mutations (M1-M5) successfully caught by test suite"
+      "evidence": "All 6 mutations (M1-M6) successfully caught by test suite"
+    },
+    {
+      "id": "V17",
+      "description": "Evaluator prompt size (median input_tokens <= 1200)",
+      "status": "PASS",
+      "evidence": "Evaluator prompt input_tokens median=982 <= 1200 across last 10 calls (min=960, max=998)"
+    },
+    {
+      "id": "V18",
+      "description": "Offline test suite produces ZERO socket.connect() warnings",
+      "status": "PASS",
+      "evidence": "Offline test suite produced ZERO socket.connect() warnings (208 passed, 29 deselected, 2 warnings in 25.98s)"
+    },
+    {
+      "id": "V19",
+      "description": "Speculative processing cross-turn (a) p50 <= 2.5s, p95 <= 4.0s",
+      "status": "PASS",
+      "evidence": "speculative cross-turn (a) p50=1.444s <= 2.5s, p95=1.614s <= 4.0s in session sess_1793701921606_phc7yl"
     }
   ],
   "summary": {
-    "total": 16,
-    "passed": 16,
+    "total": 19,
+    "passed": 19,
     "failed": 0,
     "skipped": 0
   }

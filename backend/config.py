@@ -1,7 +1,7 @@
 import os
 import yaml
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from dotenv import dotenv_values, load_dotenv
 
 class Settings(BaseModel):
@@ -37,6 +37,7 @@ class Settings(BaseModel):
     vad_backend: str = Field(default="silero_onnx", description="VAD engine: silero_onnx or webrtcvad")
     end_of_speech_silence_s: float = Field(default=4.0, ge=1.0, le=8.0, description="Silence after speech to trigger end-of-speech")
     vad_silence_after_speech_s: float = Field(default=4.0, ge=1.0, le=8.0, description="Alias for end_of_speech_silence_s")
+    speculative_start_s: float = Field(default=1.5, ge=0.5, le=5.0, description="Silence duration to trigger speculative background processing")
     no_speech_timeout_s: float = Field(default=10.0, ge=3.0, le=30.0, description="Timeout before repeat prompt if no speech detected")
     vad_no_speech_timeout_s: float = Field(default=10.0, ge=3.0, le=30.0, description="Alias for no_speech_timeout_s")
     max_answer_s: float = Field(default=180.0, ge=30.0, le=600.0, description="Maximum recording duration before hard stop")
@@ -48,6 +49,13 @@ class Settings(BaseModel):
     max_candidate_answer_chars: int = Field(default=2500, description="Max allowed characters for candidate answer")
     max_audio_duration_seconds: float = Field(default=120.0, description="Max audio recording duration in seconds")
     daily_cost_cap_usd: float = Field(default=5.0, description="Max daily spend limit across all models in USD")
+
+    @model_validator(mode="after")
+    def validate_speculative_silence(self):
+        if self.speculative_start_s >= self.end_of_speech_silence_s:
+            raise ValueError(f"speculative_start_s ({self.speculative_start_s}s) must be less than end_of_speech_silence_s ({self.end_of_speech_silence_s}s)")
+        return self
+
     groq_timeout_s: float = Field(default=12.0, description="Groq API timeout in seconds")
     edge_tts_timeout_s: float = Field(default=10.0, description="Edge-TTS timeout in seconds")
     weights: Dict[str, float] = Field(
@@ -182,6 +190,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         vad_backend=str(vad_cfg.get("backend", "silero_onnx")),
         end_of_speech_silence_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 4.0))),
         vad_silence_after_speech_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 4.0))),
+        speculative_start_s=float(vad_cfg.get("speculative_start_s", 1.5)),
         no_speech_timeout_s=float(vad_cfg.get("no_speech_timeout_s", 10.0)),
         vad_no_speech_timeout_s=float(vad_cfg.get("no_speech_timeout_s", 10.0)),
         max_answer_s=float(vad_cfg.get("max_answer_s", vad_cfg.get("max_answer_duration_s", 180.0))),

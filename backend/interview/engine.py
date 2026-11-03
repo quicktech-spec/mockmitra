@@ -213,12 +213,15 @@ class InterviewEngine:
     def _eval_composite_exchange(self, main_q: str, main_a: str, cross_q: str, cross_a: str) -> Dict[str, Any]:
         """Evaluates composite exchange of main + cross answer."""
         combined_answer = f"{main_a}\n\n[Clarification / Follow-up]: {cross_a}" if cross_a else main_a
+        eval_model = getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite") if self.settings.gemini_api_key else getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")
         try:
             eval_res = self.evaluator.evaluate_answer(
                 role=self.role,
                 level=self.level,
                 question=main_q,
-                answer=combined_answer
+                answer=combined_answer,
+                override_model=eval_model,
+                allow_fallback=True
             )
             from backend.interview.evaluator import likert_1_5_to_0_10
             d_rel = likert_1_5_to_0_10(eval_res.scores.relevance) if eval_res.scores.relevance is not None else 5.0
@@ -812,6 +815,211 @@ class InterviewEngine:
 
         return candidate_fu
 
+    def generate_speculative_reply(self, candidate_input: str) -> Tuple[str, dict]:
+        """
+        Speculative reply generation WITHOUT mutating engine state, advancing question index,
+        or writing to the database.
+        Returns: (speculative_reply, metadata)
+        """
+        awkward = self._is_awkward_case(candidate_input)
+        if awkward == "silence":
+            reply = (
+                "Mujhe aawaaz nahi aayi, kya aap apna answer repeat kar sakte hain?"
+                if self.language == "hi" else
+                "I didn't catch that. Could you please repeat your answer?"
+            )
+            return reply, {"kind": "system", "is_done": False}
+        if awkward == "repeat":
+            reply = (
+                f"Zaroor. Question yeh hai: {self.last_interviewer_question}"
+                if self.language == "hi" else
+                f"Sure. The question is: {self.last_interviewer_question}"
+            )
+            return reply, {"kind": "system", "is_done": False}
+        if awkward == "skip":
+            skip_ack = "Theek hai, aage badhte hain." if self.language == "hi" else "Understood, moving to the next question."
+            next_idx = self.current_question_idx + 1
+            if next_idx >= len(self.main_questions):
+                closing = "Thank you for completing the interview. Your evaluation report is now being generated."
+                return f"{skip_ack} {closing}", {"kind": "closing", "is_done": True}
+            next_q = self.main_questions[next_idx]["question"]
+            return f"{skip_ack} {next_q}", {"kind": "main", "is_done": False}
+
+        if self.state == "warm_up":
+            next_q = self.main_questions[0]["question"] if self.main_questions else "Tell me about your background."
+            return next_q, {"kind": "main", "is_done": False}
+
+        if self.state == "main_question":
+            turn_type = classify_turn(candidate_input)
+            if turn_type != "scorable":
+                next_idx = self.current_question_idx + 1
+                if next_idx >= len(self.main_questions):
+                    return "Thank you for completing the interview.", {"kind": "closing", "is_done": True}
+                return self.main_questions[next_idx]["question"], {"kind": "main", "is_done": False}
+
+            # Generate cross-question via fast streaming client
+            if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
+                reply = self._generate_adaptive_followup(candidate_input, DecisionOutput(
+                    score_10=5.0, score_100=50.0, band="MID", action="push_deeper",
+                    current_difficulty=self.current_difficulty, followup_count=1, should_followup=True,
+                    reason="Speculative cross-question."
+                ))
+            else:
+                reply = self._generate_llm_response(candidate_input, "Ask ONE sharp follow-up question referencing what they said.")
+            return reply, {"kind": "cross", "is_done": False}
+
+        if self.state == "follow_up":
+            next_idx = self.current_question_idx + 1
+            if next_idx >= len(self.main_questions):
+                closing = "Thank you. That completes all our questions for today. I'm preparing your feedback report now."
+                return closing, {"kind": "closing", "is_done": True}
+            next_q = self.main_questions[next_idx]["question"]
+            return next_q, {"kind": "main", "is_done": False}
+
+        return "Could you elaborate on that?", {"kind": "unknown", "is_done": False}
+
+    def confirm_candidate_turn(
+        self,
+        candidate_input: str,
+        speculative_reply: str,
+        timings: dict = None
+    ) -> Tuple[str, bool]:
+        """
+        Confirms a speculative turn upon EOS event.
+        Persists database records, advances interview state, and returns final reply.
+        """
+        t_engine_start = time.perf_counter()
+        timings = timings or {}
+        awkward = self._is_awkward_case(candidate_input)
+
+        if awkward == "silence":
+            if self.silence_count == 0:
+                self.silence_count += 1
+                reply = speculative_reply
+                self._save_turn_to_db("candidate", "[No Speech Detected]", self.state, timings)
+                self._save_turn_to_db("interviewer", reply, self.state)
+                self.last_decision = DecisionOutput(
+                    score_10=0.0, score_100=0.0, band="UNSCORED", action="retry_simpler",
+                    current_difficulty=max(1, self.current_difficulty - 1),
+                    followup_count=self.current_followup_count, should_followup=True,
+                    reason="Silence detected: asking once to repeat."
+                )
+                self.last_overhead_ms = (time.perf_counter() - t_engine_start) * 1000.0
+                return reply, False
+            else:
+                self.silence_count = 0
+                return self._advance_to_next_question("No response detected, moving on.")
+
+        if awkward == "repeat":
+            self.silence_count = 0
+            reply = speculative_reply
+            self._save_turn_to_db("candidate", candidate_input, self.state, timings)
+            self._save_turn_to_db("interviewer", reply, self.state)
+            self.last_decision = DecisionOutput(
+                score_10=0.0, score_100=0.0, band="UNSCORED", action="stay_difficulty",
+                current_difficulty=self.current_difficulty, followup_count=self.current_followup_count,
+                should_followup=False, reason="Repeat requested: question re-stated."
+            )
+            self.last_overhead_ms = (time.perf_counter() - t_engine_start) * 1000.0
+            return reply, False
+
+        if awkward == "skip":
+            self.silence_count = 0
+            self._save_turn_to_db("candidate", candidate_input, self.state, timings)
+            skip_ack = "Theek hai, aage badhte hain." if self.language == "hi" else "Understood, moving to the next question."
+            return self._advance_to_next_question(skip_ack)
+
+        # Normal candidate input
+        self.silence_count = 0
+        self._save_turn_to_db("candidate", candidate_input, self.state, timings)
+
+        if self.state == "warm_up":
+            self.state = "main_question"
+            self.current_question_idx = 0
+            self.current_followup_count = 0
+            reply = speculative_reply
+            self.last_interviewer_question = reply
+            self.last_main_question = reply
+            self._save_turn_to_db("interviewer", reply, self.state)
+            self.record_asked_question(
+                question_id="q_1",
+                turn_id=self.turn_order,
+                text=reply,
+                raw_question=reply
+            )
+            self.last_decision = DecisionOutput(
+                score_10=5.0, score_100=50.0, band="MID", action="advance_topic",
+                current_difficulty=self.current_difficulty, followup_count=0,
+                should_followup=False, reason="Warm-up complete: moving to Question 1."
+            )
+            self.last_overhead_ms = (time.perf_counter() - t_engine_start) * 1000.0
+            return reply, False
+
+        turn_type = classify_turn(candidate_input)
+
+        if self.state == "main_question":
+            if awkward in ("skip", "silence") or turn_type != "scorable":
+                self.question_exchanges.append({
+                    "idx": self.current_question_idx,
+                    "question": self.last_main_question or self.last_interviewer_question,
+                    "main_answer": candidate_input,
+                    "status": "Not answered",
+                    "score": 0.0
+                })
+                skip_ack = "Theek hai, aage badhte hain." if self.language == "hi" else "Understood, moving to the next question."
+                return self._advance_to_next_question(skip_ack)
+
+            self.last_main_answer = candidate_input
+            self.last_main_question = self.last_interviewer_question
+
+            # Launch background evaluator future for main answer
+            should_eval = (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", "")
+            if should_eval and os.environ.get("PYTEST_CURRENT_TEST") and not getattr(self, "_allow_live_eval", False):
+                from unittest.mock import Mock
+                if not isinstance(self.evaluator.evaluate_answer, Mock):
+                    should_eval = False
+            if should_eval:
+                eval_model = getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite") if self.settings.gemini_api_key else getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")
+                self._main_eval_future = self._executor.submit(
+                    self.evaluator.evaluate_answer,
+                    self.role, self.level, self.last_main_question, candidate_input,
+                    override_model=eval_model
+                )
+            else:
+                self._main_eval_future = None
+
+            self.state = "follow_up"
+            self.current_followup_count = 1
+            reply = speculative_reply
+            self.last_cross_question = reply
+            self.last_interviewer_question = reply
+            self._save_turn_to_db("interviewer", reply, self.state)
+            self.last_overhead_ms = (time.perf_counter() - t_engine_start) * 1000.0
+            return reply, False
+
+        if self.state == "follow_up":
+            self.last_cross_answer = candidate_input
+            # Background composite evaluation and difficulty adjustment
+            if self._main_eval_future is not None:
+                try:
+                    eval_res = self._main_eval_future.result(timeout=5.0 if not self._main_eval_future.done() else 0.0)
+                    dim_scores = {
+                        "relevance": eval_res.scores.relevance,
+                        "depth_and_evidence": eval_res.scores.depth_and_evidence,
+                        "structure_and_clarity": eval_res.scores.structure_and_clarity,
+                        "professionalism": eval_res.scores.professionalism
+                    }
+                    model_used = getattr(eval_res, "model_used", "qwen/qwen3.8-27b")
+                    comp_score = self.decision_engine.compute_composite_score(dim_scores, is_likert=True)
+                    dec = self.decision_engine.decide(comp_score, self.current_difficulty, followup_count=1, model_name=model_used)
+                    self.last_decision = dec
+                    self.current_difficulty = dec.current_difficulty
+                except Exception as e:
+                    logger.warning("Main eval resolution failed: %s", e)
+            return self._advance_to_next_question()
+
+        return self.process_candidate_turn(candidate_input, timings)
+
     def process_candidate_turn(
         self,
         candidate_input: str,
@@ -923,8 +1131,12 @@ class InterviewEngine:
             self.last_main_question = self.last_interviewer_question
 
             # 1. Start background evaluation of MAIN answer (off critical path)
-            # Route background evaluation to Gemini (or per_answer_model) to avoid Groq 6,000 TPM rate limiting
-            if (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", ""):
+            should_eval = (self.settings.groq_api_key or self.settings.gemini_api_key) and "mock" not in getattr(self.settings, "groq_api_key", "")
+            if should_eval and os.environ.get("PYTEST_CURRENT_TEST") and not getattr(self, "_allow_live_eval", False):
+                from unittest.mock import Mock
+                if not isinstance(self.evaluator.evaluate_answer, Mock):
+                    should_eval = False
+            if should_eval:
                 eval_model = getattr(self.settings, "gemini_fallback_model", "gemini-3.5-flash-lite") if self.settings.gemini_api_key else getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")
                 self._main_eval_future = self._executor.submit(
                     self.evaluator.evaluate_answer,

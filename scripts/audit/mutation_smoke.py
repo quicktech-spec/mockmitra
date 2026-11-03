@@ -137,13 +137,42 @@ def test_mutation_5():
         shutil.copyfile(bak_path, eval_path)
         os.remove(bak_path)
 
+def test_mutation_6():
+    """Mutation 6: remove the cancel-on-resume -> test (2) must fail"""
+    ws_path = os.path.join(REPO_ROOT, "backend", "ws_handler.py")
+    bak_path = ws_path + ".bak"
+    shutil.copyfile(ws_path, bak_path)
+    try:
+        with open(ws_path, "r", encoding="utf-8") as f:
+            code = f.read()
+        target = '''    def handle_vad_speech_active(self):
+        """Cancels speculative execution on candidate speech resume (Prompt 13-R Task 2)."""
+        if self.speculative_task and not self.speculative_task.done():
+            self.speculative_task.cancel()
+        self.speculative_task = None
+        self.speculative_result = None'''
+        mutated_target = '''    def handle_vad_speech_active(self):
+        pass  # MUTATION M6: remove cancel-on-resume'''
+        assert target in code, "target not found for mutation 6"
+        mutated = code.replace(target, mutated_target)
+        with open(ws_path, "w", encoding="utf-8") as f:
+            f.write(mutated)
+
+        # Run test (2) of speculative processing
+        passed = run_pytest("tests/test_speculative_processing.py::test_2_speech_resumes_at_2_5s_cancels_speculation")
+        return not passed  # Caught if test (2) fails
+    finally:
+        shutil.copyfile(bak_path, ws_path)
+        os.remove(bak_path)
+
 def main():
     mutations = [
         ("M1", "vad.end_of_speech_silence_s default 1.5 -> V01 test fails", test_mutation_1),
         ("M2", "likert conversion detects scale by value -> scale test fails", test_mutation_2),
         ("M3", "remove [q_N] condition from exemption -> V08 negative test fails", test_mutation_3),
         ("M4", "section 5 picks an unanswered question -> V09 fails", test_mutation_4),
-        ("M5", "put time.sleep(6) in live path -> V13 fails", test_mutation_5)
+        ("M5", "put time.sleep(6) in live path -> V13 fails", test_mutation_5),
+        ("M6", "remove cancel-on-resume -> test (2) fails", test_mutation_6)
     ]
 
     all_caught = True
@@ -156,7 +185,7 @@ def main():
         print(f"[{status}] {mid}: {desc}")
 
     if all_caught:
-        print("\nPASS: All 5 mutations successfully caught!")
+        print("\nPASS: All 6 mutations successfully caught!")
         sys.exit(0)
     else:
         print("\nFAIL: One or more mutations were NOT caught!", file=sys.stderr)

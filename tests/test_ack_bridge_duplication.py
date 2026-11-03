@@ -39,6 +39,21 @@ def test_engine_bridge_builder_has_no_ack_prefix():
     # Mock LLM generation for offline socket isolation
     engine.llm_client.generate_stream = lambda *a, **kw: iter(["How did you prioritize the incident with the team?"])
     engine.llm_client.generate = lambda *a, **kw: type("Resp", (), {"content": "How did you prioritize the incident with the team?"})()
+    
+    # Mock evaluator methods to prevent background thread network calls
+    mock_eval_res = type("EvalResult", (), {
+        "scores": type("S", (), {"relevance": 4.0, "depth_and_evidence": 4.0, "structure_and_clarity": 4.0, "professionalism": 4.0})(),
+        "evidence": {},
+        "ideal_points_covered": [],
+        "ideal_points_missed": [],
+        "latency_s": 0.1,
+        "model_used": "mock",
+        "had_fallback": False,
+        "had_429_retry": False
+    })()
+    engine.evaluator.evaluate_answer = lambda *a, **kw: mock_eval_res
+    engine.evaluator.evaluate_turn = lambda *a, **kw: mock_eval_res
+
     # 1. Warm-up
     wu = engine.start_interview()
     assert not ACK_PREFIX_PATTERN.match(wu), f"Warm-up starts with ack: '{wu}'"

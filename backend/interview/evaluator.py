@@ -1459,7 +1459,8 @@ class PerAnswerEvaluator:
         override_model: Optional[str] = None,
         allow_fallback: bool = True,
         allow_long_backoff: bool = False,
-        max_backoff_s: float = 1.0
+        max_backoff_s: float = 1.0,
+        skip_log: bool = False
     ) -> PerAnswerEvaluation:
         """
         Lightweight evaluation of a single turn.
@@ -1605,18 +1606,19 @@ class PerAnswerEvaluator:
                     c_tok = int(c_tok) if isinstance(c_tok, (int, float)) else 0
                     r_tok = int(r_tok) if isinstance(r_tok, (int, float)) else 0
                     tot_tok = int(tot_tok) if isinstance(tot_tok, (int, float)) else (p_tok + c_tok + r_tok)
-                    log_call(
-                        call_type="evaluator",
-                        provider="groq",
-                        model=eval_model,
-                        input_tokens=p_tok,
-                        output_tokens=c_tok,
-                        total_tokens=tot_tok,
-                        reasoning_tokens=r_tok,
-                        latency_ms=latency_ms,
-                        status="success",
-                        key_slot=slot
-                    )
+                    if not skip_log:
+                        log_call(
+                            call_type="evaluator",
+                            provider="groq",
+                            model=eval_model,
+                            input_tokens=p_tok,
+                            output_tokens=c_tok,
+                            total_tokens=tot_tok,
+                            reasoning_tokens=r_tok,
+                            latency_ms=latency_ms,
+                            status="success",
+                            key_slot=slot
+                        )
                     raw = resp.choices[0].message.content or "{}"
                     from backend.llm.reasoning import strip_reasoning
                     clean_raw = strip_reasoning(raw).strip()
@@ -1678,6 +1680,28 @@ class PerAnswerEvaluator:
                                 break
                     else:
                         logger.warning("Per-answer call attempt %d failed: %s", attempt + 1, e)
+                        if allow_fallback and self.gemini_pool.next_available_key()[0]:
+                            logger.warning("Groq evaluation failed (%s) for %s. Falling back to Gemini...", e, eval_model)
+                            try:
+                                gem_slot, gem_key = self.gemini_pool.next_available_key()
+                                client_gem = self._get_gemini_client(gem_slot, gem_key)
+                                combined_prompt = f"{sys_prompt}\n\n{user_msg}"
+                                resp = client_gem.models.generate_content(
+                                    model="gemini-3.5-flash-lite",
+                                    contents=combined_prompt,
+                                    config={"response_mime_type": "application/json", "temperature": 0.0}
+                                )
+                                raw = resp.text or "{}"
+                                clean_raw = re.sub(r"^```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
+                                clean_raw = re.sub(r"\s*```$", "", clean_raw)
+                                m = re.search(r"(\{.*\})", clean_raw, re.DOTALL)
+                                data = json.loads(m.group(1)) if m else json.loads(clean_raw)
+                                had_fallback = True
+                                actual_model_used = "gemini-3.5-flash-lite"
+                                break
+                            except Exception as gem_e:
+                                logger.warning("Gemini fallback also failed: %s", gem_e)
+
                         if allow_long_backoff:
                             time.sleep(1.0)
                         else:

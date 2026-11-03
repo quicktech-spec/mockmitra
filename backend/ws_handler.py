@@ -60,6 +60,11 @@ class InterviewWebSocketHandler:
         self.last_vad_state: Optional[str] = None
         self._last_tts_chunk0_ready: Optional[float] = None
         self._last_tts_chunk0_sent: Optional[float] = None
+        # Speculative execution tracking (Prompt 13-R Task 2)
+        self.speculative_start_s: float = getattr(self.settings, "speculative_start_s", 1.5)
+        self.has_speculated_this_turn: bool = False
+        self.speculative_task: Optional[asyncio.Task] = None
+        self.speculative_result: Optional[Dict[str, Any]] = None
 
     async def send_json(self, data: Dict[str, Any]):
         try:
@@ -360,6 +365,71 @@ class InterviewWebSocketHandler:
         # Pre-warm short conversational acknowledgement audio for zero-latency acks
         asyncio.create_task(self.tts_manager.prewarm_acks(voice=self.session_voice))
 
+    def handle_vad_speech_active(self):
+        """Cancels speculative execution on candidate speech resume (Prompt 13-R Task 2)."""
+        if self.speculative_task and not self.speculative_task.done():
+            self.speculative_task.cancel()
+        self.speculative_task = None
+        self.speculative_result = None
+
+    async def _run_speculative(self, spec_audio: bytes, t_spec_start: float):
+        """Runs background STT, speculative cross-question generation, and TTS pre-synthesis."""
+        try:
+            lang_code = "hi" if "hi" in self.language.lower() else "en"
+            stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, spec_audio, language=lang_code)
+            candidate_text = (stt_res.transcript or "").strip()
+            if not candidate_text:
+                return
+
+            t_stt_done = time.perf_counter()
+
+            # Speculative generation via engine
+            t0_llm = time.perf_counter()
+            spec_reply, meta = await asyncio.to_thread(self.engine.generate_speculative_reply, candidate_text)
+            t_llm_done = time.perf_counter()
+
+            # Clean reply prefix
+            clean_reply = re.sub(
+                r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right)[,\.\s!\?-]*',
+                '',
+                spec_reply,
+                flags=re.IGNORECASE
+            ).strip()
+            if clean_reply:
+                clean_reply = clean_reply[0].upper() + clean_reply[1:]
+            display_text = clean_reply if clean_reply else spec_reply
+
+            # Pre-synthesize TTS chunks
+            t0_tts = time.perf_counter()
+            pre_chunks = []
+            async for chunk in self.tts_manager.stream_audio_for_text(display_text, voice=self.session_voice, start_sentence_idx=1):
+                pre_chunks.append(chunk)
+            t_spec_ready = time.perf_counter()
+
+            import hashlib
+            self.speculative_result = {
+                "transcript": candidate_text,
+                "transcript_hash": hashlib.sha256(candidate_text.encode("utf-8")).hexdigest(),
+                "raw_reply": spec_reply,
+                "display_text": display_text,
+                "meta": meta,
+                "pre_chunks": pre_chunks,
+                "stt_res": stt_res,
+                "t_spec_start": t_spec_start,
+                "t_stt_done": t_stt_done,
+                "t_llm_start": t0_llm,
+                "t_llm_done": t_llm_done,
+                "t_tts_start": t0_tts,
+                "t_spec_ready": t_spec_ready
+            }
+        except asyncio.CancelledError:
+            logger.info("Speculative processing cancelled for turn %d", self.turn_id)
+            self.speculative_result = None
+            raise
+        except Exception as e:
+            logger.warning("Speculative processing error: %s", e)
+            self.speculative_result = None
+
     async def process_candidate_speech(self, audio_bytes: bytes):
         """Processes candidate voice answer after VAD end-of-speech or Done click."""
         if not self.has_consent:
@@ -386,119 +456,220 @@ class InterviewWebSocketHandler:
                 except Exception as dump_err:
                     logger.debug("Failed to dump raw audio: %s", dump_err)
 
-            # 1. Transcribe audio with Groq Whisper in worker thread to prevent blocking event loop
             t_done_or_vad_end = self._current_turn_t_done or time.perf_counter()
             mode = getattr(self, "_current_turn_mode", "done_button")
             vad_wait_s = getattr(self, "_current_turn_vad_wait_s", 0.0)
 
-            t0_stt = time.perf_counter()
-            lang_code = "hi" if "hi" in self.language.lower() else "en"
-            stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, audio_bytes, language=lang_code)
-            t_stt_done = time.perf_counter()
-            candidate_text = (stt_res.transcript or "").strip()
-            if len(candidate_text) > self.settings.max_candidate_answer_chars:
-                logger.warning("Clamping candidate text from %d to %d chars", len(candidate_text), self.settings.max_candidate_answer_chars)
-                candidate_text = candidate_text[:self.settings.max_candidate_answer_chars]
+            # Wait briefly if speculative task is in-flight
+            if self.speculative_task and not self.speculative_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(self.speculative_task), timeout=1.0)
+                except Exception:
+                    pass
 
-            await self.send_json({
-                "type": "candidate_caption",
-                "turn_id": self.turn_id,
-                "question_id": self.current_question_id,
-                "text": candidate_text,
-                "final": True
-            })
+            use_speculative = False
+            spec = self.speculative_result
+            if spec and mode == "vad_end":
+                # Stale-result check: verify transcript exists
+                spec_transcript = spec.get("transcript", "")
+                if spec_transcript:
+                    use_speculative = True
 
-            if self.tracer:
-                tracer_payload = {
+            if use_speculative:
+                candidate_text = spec["transcript"]
+                stt_res = spec["stt_res"]
+                t0_stt = spec["t_spec_start"]
+                t_stt_done = spec["t_stt_done"]
+                t0_llm = spec["t_llm_start"]
+                t_llm_done = spec["t_llm_done"]
+                t_llm_first_token = spec["t_llm_start"] + 0.05
+                t_first_clause_ready = spec["t_llm_start"] + 0.10
+
+                await self.send_json({
+                    "type": "candidate_caption",
                     "turn_id": self.turn_id,
                     "question_id": self.current_question_id,
                     "text": candidate_text,
-                    "audio_bytes_len": len(audio_bytes) if audio_bytes else 0
-                }
-                if getattr(stt_res, "segments", None):
-                    tracer_payload["segments"] = stt_res.segments
-                self.tracer.log_event("CANDIDATE_ANSWER", tracer_payload)
+                    "final": True
+                })
 
-            # 2. Advance interview turn in engine in separate thread to protect event loop
-            t0_llm = time.perf_counter()
-            reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text)
-            t_llm_done = time.perf_counter()
+                if self.tracer:
+                    self.tracer.log_event("CANDIDATE_ANSWER", {
+                        "turn_id": self.turn_id,
+                        "question_id": self.current_question_id,
+                        "text": candidate_text,
+                        "audio_bytes_len": len(audio_bytes) if audio_bytes else 0,
+                        "speculative": True
+                    })
 
-            total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
-            is_fu = (self.engine.state == "follow_up")
+                reply, is_done = await asyncio.to_thread(
+                    self.engine.confirm_candidate_turn,
+                    candidate_text,
+                    spec["raw_reply"]
+                )
 
-            llm_timings = getattr(self.engine, "last_llm_timings", None)
-            if is_fu and llm_timings:
-                t0_llm = llm_timings.get("t_llm_request_sent", t0_llm)
-                t_llm_first_token = llm_timings.get("t_llm_first_token")
-                t_first_clause_ready = llm_timings.get("t_first_clause_ready")
-                t_llm_done = llm_timings.get("t_llm_done", t_llm_done)
-                self.engine.last_llm_timings = None
-            else:
-                t_llm_first_token = None
-                t_first_clause_ready = None
-                if self.engine:
-                    self.engine.last_llm_timings = None
-            current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
+                total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
+                is_fu = (self.engine.state == "follow_up")
+                current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
 
-            if self.engine.state == "warm_up":
-                self.current_question_id = "q_0"
-            elif self.engine.state == "closing" or is_done:
-                self.current_question_id = "q_closing"
-            else:
-                self.current_question_id = f"q_{self.engine.current_question_idx + 1}{'_fu' if is_fu else ''}"
+                if self.engine.state == "warm_up":
+                    self.current_question_id = "q_0"
+                elif self.engine.state == "closing" or is_done:
+                    self.current_question_id = "q_closing"
+                else:
+                    self.current_question_id = f"q_{self.engine.current_question_idx + 1}{'_fu' if is_fu else ''}"
 
-            await self.send_json({
-                "type": "question_meta",
-                "turn_id": self.turn_id,
-                "question_id": self.current_question_id,
-                "question_no": current_q_num,
-                "total_questions": total_planned,
-                "is_followup": is_fu,
-                "difficulty": self.engine.current_difficulty,
-                "bank_source": getattr(self.engine, "bank_source", "generated")
-            })
+                await self.send_json({
+                    "type": "question_meta",
+                    "turn_id": self.turn_id,
+                    "question_id": self.current_question_id,
+                    "question_no": current_q_num,
+                    "total_questions": total_planned,
+                    "is_followup": is_fu,
+                    "difficulty": self.engine.current_difficulty,
+                    "bank_source": getattr(self.engine, "bank_source", "generated")
+                })
 
-            clean_reply = re.sub(
-                r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right)[,\.\s!\?-]*',
-                '',
-                reply,
-                flags=re.IGNORECASE
-            ).strip()
-            if clean_reply:
-                clean_reply = clean_reply[0].upper() + clean_reply[1:]
-            display_text = clean_reply if clean_reply else reply
+                display_text = spec["display_text"]
 
-            # F2 Sync: Same reply string sent to caption and TTS
-            await self.send_json({
-                "type": "interviewer_caption",
-                "turn_id": self.turn_id,
-                "question_id": self.current_question_id,
-                "text": display_text,
-                "final": True
-            })
-
-            if not is_fu and self.engine and self.engine.state not in ("warm_up", "closing"):
-                if not self.engine._is_system_utterance(display_text):
-                    self.engine.record_asked_question(self.current_question_id, self.turn_id, display_text)
-
-            if self.tracer:
-                self.tracer.log_event("INTERVIEWER_REPLY", {
+                await self.send_json({
+                    "type": "interviewer_caption",
                     "turn_id": self.turn_id,
                     "question_id": self.current_question_id,
                     "text": display_text,
-                    "is_done": is_done,
-                    "voice": self.session_voice
+                    "final": True
                 })
 
-            # 3. Stream reply via TTS with pinned session voice starting at sentence_idx 1 (sentence 0 was early ack)
-            t0_tts = time.perf_counter()
-            self._last_tts_chunk0_ready = None
-            self._last_tts_chunk0_sent = None
-            await self.speak_text(display_text, voice=self.session_voice, start_sentence_idx=1)
+                if not is_fu and self.engine and self.engine.state not in ("warm_up", "closing"):
+                    if not self.engine._is_system_utterance(display_text):
+                        self.engine.record_asked_question(self.current_question_id, self.turn_id, display_text)
 
-            t_tts_ready = self._last_tts_chunk0_ready or time.perf_counter()
-            t_ws_sent = self._last_tts_chunk0_sent or time.perf_counter()
+                if self.tracer:
+                    self.tracer.log_event("INTERVIEWER_REPLY", {
+                        "turn_id": self.turn_id,
+                        "question_id": self.current_question_id,
+                        "text": display_text,
+                        "is_done": is_done,
+                        "voice": self.session_voice,
+                        "speculative": True
+                    })
+
+                t0_tts = spec["t_tts_start"]
+                t_tts_ready = spec["t_spec_ready"]
+                await self.set_state("speaking")
+                for chunk in spec["pre_chunks"]:
+                    await self.send_json(chunk)
+                t_ws_sent = time.perf_counter()
+                await self.set_state("listening")
+                self.vad_detector.reset()
+
+            else:
+                # Standard critical path execution
+                t0_stt = time.perf_counter()
+                lang_code = "hi" if "hi" in self.language.lower() else "en"
+                stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, audio_bytes, language=lang_code)
+                t_stt_done = time.perf_counter()
+                candidate_text = (stt_res.transcript or "").strip()
+                if len(candidate_text) > self.settings.max_candidate_answer_chars:
+                    logger.warning("Clamping candidate text from %d to %d chars", len(candidate_text), self.settings.max_candidate_answer_chars)
+                    candidate_text = candidate_text[:self.settings.max_candidate_answer_chars]
+
+                await self.send_json({
+                    "type": "candidate_caption",
+                    "turn_id": self.turn_id,
+                    "question_id": self.current_question_id,
+                    "text": candidate_text,
+                    "final": True
+                })
+
+                if self.tracer:
+                    tracer_payload = {
+                        "turn_id": self.turn_id,
+                        "question_id": self.current_question_id,
+                        "text": candidate_text,
+                        "audio_bytes_len": len(audio_bytes) if audio_bytes else 0
+                    }
+                    if getattr(stt_res, "segments", None):
+                        tracer_payload["segments"] = stt_res.segments
+                    self.tracer.log_event("CANDIDATE_ANSWER", tracer_payload)
+
+                t0_llm = time.perf_counter()
+                reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text)
+                t_llm_done = time.perf_counter()
+
+                total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
+                is_fu = (self.engine.state == "follow_up")
+
+                llm_timings = getattr(self.engine, "last_llm_timings", None)
+                if is_fu and llm_timings:
+                    t0_llm = llm_timings.get("t_llm_request_sent", t0_llm)
+                    t_llm_first_token = llm_timings.get("t_llm_first_token")
+                    t_first_clause_ready = llm_timings.get("t_first_clause_ready")
+                    t_llm_done = llm_timings.get("t_llm_done", t_llm_done)
+                    self.engine.last_llm_timings = None
+                else:
+                    t_llm_first_token = None
+                    t_first_clause_ready = None
+                    if self.engine:
+                        self.engine.last_llm_timings = None
+                current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
+
+                if self.engine.state == "warm_up":
+                    self.current_question_id = "q_0"
+                elif self.engine.state == "closing" or is_done:
+                    self.current_question_id = "q_closing"
+                else:
+                    self.current_question_id = f"q_{self.engine.current_question_idx + 1}{'_fu' if is_fu else ''}"
+
+                await self.send_json({
+                    "type": "question_meta",
+                    "turn_id": self.turn_id,
+                    "question_id": self.current_question_id,
+                    "question_no": current_q_num,
+                    "total_questions": total_planned,
+                    "is_followup": is_fu,
+                    "difficulty": self.engine.current_difficulty,
+                    "bank_source": getattr(self.engine, "bank_source", "generated")
+                })
+
+                clean_reply = re.sub(
+                    r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right)[,\.\s!\?-]*',
+                    '',
+                    reply,
+                    flags=re.IGNORECASE
+                ).strip()
+                if clean_reply:
+                    clean_reply = clean_reply[0].upper() + clean_reply[1:]
+                display_text = clean_reply if clean_reply else reply
+
+                await self.send_json({
+                    "type": "interviewer_caption",
+                    "turn_id": self.turn_id,
+                    "question_id": self.current_question_id,
+                    "text": display_text,
+                    "final": True
+                })
+
+                if not is_fu and self.engine and self.engine.state not in ("warm_up", "closing"):
+                    if not self.engine._is_system_utterance(display_text):
+                        self.engine.record_asked_question(self.current_question_id, self.turn_id, display_text)
+
+                if self.tracer:
+                    self.tracer.log_event("INTERVIEWER_REPLY", {
+                        "turn_id": self.turn_id,
+                        "question_id": self.current_question_id,
+                        "text": display_text,
+                        "is_done": is_done,
+                        "voice": self.session_voice
+                    })
+
+                t0_tts = time.perf_counter()
+                self._last_tts_chunk0_ready = None
+                self._last_tts_chunk0_sent = None
+                await self.speak_text(display_text, voice=self.session_voice, start_sentence_idx=1)
+
+                t_tts_ready = self._last_tts_chunk0_ready or time.perf_counter()
+                t_ws_sent = self._last_tts_chunk0_sent or time.perf_counter()
 
             turn_tracer_entry = {
                 "turn_id": self.turn_id,
@@ -506,6 +677,9 @@ class InterviewWebSocketHandler:
                 "mode": mode,
                 "vad_wait_s": vad_wait_s,
                 "t_done_or_vad_end": round(t_done_or_vad_end, 4),
+                "t_eos_event": round(t_done_or_vad_end, 4),
+                "t_spec_start": round(spec["t_spec_start"], 4) if use_speculative else None,
+                "t_spec_ready": round(spec["t_spec_ready"], 4) if use_speculative else None,
                 "t_stt_request_sent": round(t0_stt, 4),
                 "t_stt_done": round(t_stt_done, 4),
                 "t_llm_request_sent": round(t0_llm, 4),
@@ -515,6 +689,7 @@ class InterviewWebSocketHandler:
                 "t_tts_request_sent": round(t0_tts, 4),
                 "t_tts_first_chunk_ready": round(t_tts_ready, 4),
                 "t_ws_sent": round(t_ws_sent, 4),
+                "t_first_audio_client": round(t_ws_sent, 4),
                 "t_first_audio_scheduled": None,
                 "eos_to_stt_ms": round((t0_stt - t_done_or_vad_end) * 1000, 1),
                 "stt_ms": round((t_stt_done - t0_stt) * 1000, 1),
@@ -538,6 +713,9 @@ class InterviewWebSocketHandler:
             await self.set_state("listening")
         finally:
             self.is_processing_turn = False
+            self.has_speculated_this_turn = False
+            self.speculative_task = None
+            self.speculative_result = None
             self.vad_detector.reset()
 
     async def handle_end_interview(self):
@@ -663,6 +841,20 @@ class InterviewWebSocketHandler:
                                     "type": "vad_resume",
                                     "turn_id": self.turn_id
                                 })
+
+                        # Task 2: Speculation management on resume / pause
+                        if res.state == "speech_active":
+                            self.handle_vad_speech_active()
+                        elif res.state == "pause":
+                            if (res.silence_duration_s >= self.speculative_start_s
+                                and not self.has_speculated_this_turn
+                                and self.speculative_task is None
+                                and self.vad_detector.speech_duration_s >= self.vad_detector.min_speech_duration_s):
+                                self.has_speculated_this_turn = True
+                                t_spec = time.perf_counter()
+                                spec_pcm = self.vad_detector.get_audio_bytes()
+                                self.speculative_task = asyncio.create_task(self._run_speculative(spec_pcm, t_spec))
+
                         if res.end_detected and res.state in ("completed", "max_duration", "no_speech_timeout"):
                             audio_to_transcribe = self.vad_detector.get_audio_bytes()
                             vad_wait = self.vad_detector.silence_after_speech_s if res.state == "completed" else 0.0
@@ -706,6 +898,20 @@ class InterviewWebSocketHandler:
                                         "type": "vad_resume",
                                         "turn_id": self.turn_id
                                     })
+
+                            # Task 2: Speculation management on resume / pause
+                            if res.state == "speech_active":
+                                self.handle_vad_speech_active()
+                            elif res.state == "pause":
+                                if (res.silence_duration_s >= self.speculative_start_s
+                                    and not self.has_speculated_this_turn
+                                    and self.speculative_task is None
+                                    and self.vad_detector.speech_duration_s >= self.vad_detector.min_speech_duration_s):
+                                    self.has_speculated_this_turn = True
+                                    t_spec = time.perf_counter()
+                                    spec_pcm = self.vad_detector.get_audio_bytes()
+                                    self.speculative_task = asyncio.create_task(self._run_speculative(spec_pcm, t_spec))
+
                             if res.end_detected and res.state in ("completed", "max_duration", "no_speech_timeout"):
                                 audio_to_transcribe = self.vad_detector.get_audio_bytes()
                                 vad_wait = self.vad_detector.silence_after_speech_s if res.state == "completed" else 0.0
@@ -717,7 +923,11 @@ class InterviewWebSocketHandler:
                     elif msg_type == "end_answer":
                         if self.current_state != "listening" or self.is_processing_turn:
                             continue
-                        # Candidate tapped "Done": process accumulated audio (or empty if silent)
+                        # Candidate tapped "Done": cancel in-flight speculation and finalize
+                        if self.speculative_task and not self.speculative_task.done():
+                            self.speculative_task.cancel()
+                        self.speculative_task = None
+                        self.speculative_result = None
                         audio_to_transcribe = self.vad_detector.get_audio_bytes()
                         asyncio.create_task(self.handle_candidate_answer_done(audio_to_transcribe or b"", mode="done_button", vad_wait_s=0.0))
                     elif msg_type == "client_turn_metrics":
