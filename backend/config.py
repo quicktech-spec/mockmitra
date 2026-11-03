@@ -15,6 +15,8 @@ class Settings(BaseModel):
     live_chat_model: str = Field(default="qwen/qwen3.8-27b", description="Primary conversational chat model")
     fallback_chat_model: str = Field(default="openai/gpt-oss-20b", description="Secondary Groq chat fallback")
     gemini_fallback_model: str = Field(default="gemini-3.8-flash", description="Gemini fallback chat model")
+    evaluator_provider: str = Field(default="groq", description="Evaluator provider: groq or gemini")
+    evaluator_model: str = Field(default="qwen/qwen3.8-27b", description="Evaluator model")
     per_answer_model: str = Field(default="qwen/qwen3.8-27b", description="Fast per-answer scoring model")
     evaluation_model: str = Field(default="openai/gpt-oss-120b", description="Evaluation and scoring model")
     planner_model: str = Field(default="qwen/qwen3.8-27b", description="Plan generation model")
@@ -106,6 +108,8 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         live_chat = (env_dict.get("LIVE_CHAT_MODEL") or models_cfg.get("live_chat_model") or "qwen/qwen3.8-27b").strip()
         fallback_chat = (env_dict.get("FALLBACK_CHAT_MODEL") or models_cfg.get("fallback_chat_model") or "openai/gpt-oss-20b").strip()
         gemini_fallback = (env_dict.get("GEMINI_FALLBACK_MODEL") or models_cfg.get("gemini_fallback_model") or "gemini-3.8-flash").strip()
+        eval_prov = (env_dict.get("EVALUATOR_PROVIDER") or models_cfg.get("evaluator_provider") or "groq").strip()
+        eval_mod = (env_dict.get("EVALUATOR_MODEL") or models_cfg.get("evaluator_model") or models_cfg.get("per_answer_model") or "qwen/qwen3.8-27b").strip()
         per_answer = (env_dict.get("PER_ANSWER_MODEL") or models_cfg.get("per_answer_model") or "qwen/qwen3.8-27b").strip()
         eval_model = (env_dict.get("EVALUATION_MODEL") or models_cfg.get("evaluation_model") or "openai/gpt-oss-120b").strip()
         planner_model = (env_dict.get("PLANNER_MODEL") or models_cfg.get("planner_model") or "qwen/qwen3.8-27b").strip()
@@ -129,6 +133,8 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         live_chat = os.getenv("LIVE_CHAT_MODEL", models_cfg.get("live_chat_model") or "qwen/qwen3.8-27b").strip()
         fallback_chat = os.getenv("FALLBACK_CHAT_MODEL", models_cfg.get("fallback_chat_model") or "openai/gpt-oss-20b").strip()
         gemini_fallback = os.getenv("GEMINI_FALLBACK_MODEL", models_cfg.get("gemini_fallback_model") or "gemini-3.8-flash").strip()
+        eval_prov = os.getenv("EVALUATOR_PROVIDER", models_cfg.get("evaluator_provider") or "groq").strip()
+        eval_mod = os.getenv("EVALUATOR_MODEL", models_cfg.get("evaluator_model") or models_cfg.get("per_answer_model") or "qwen/qwen3.8-27b").strip()
         per_answer = os.getenv("PER_ANSWER_MODEL", models_cfg.get("per_answer_model") or "qwen/qwen3.8-27b").strip()
         eval_model = os.getenv("EVALUATION_MODEL", models_cfg.get("evaluation_model") or "openai/gpt-oss-120b").strip()
         planner_model = os.getenv("PLANNER_MODEL", models_cfg.get("planner_model") or "qwen/qwen3.8-27b").strip()
@@ -157,6 +163,8 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         live_chat_model=live_chat,
         fallback_chat_model=fallback_chat,
         gemini_fallback_model=gemini_fallback,
+        evaluator_provider=eval_prov,
+        evaluator_model=eval_mod,
         per_answer_model=per_answer,
         evaluation_model=eval_model,
         planner_model=planner_model,

@@ -2,6 +2,8 @@ models:
   live_chat_model: qwen/qwen3.8-27b
   fallback_chat_model: openai/gpt-oss-20b
   gemini_fallback_model: gemini-3.5-flash-lite
+  evaluator_provider: groq
+  evaluator_model: qwen/qwen3.8-27b
   per_answer_model: qwen/qwen3.8-27b
   evaluation_model: openai/gpt-oss-120b
   planner_model: qwen/qwen3.8-27b

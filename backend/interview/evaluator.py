@@ -298,21 +298,10 @@ def build_safe_fallback_report(
     if effective_scored_count > 0:
         if not strengths:
             strengths = [
-                "Demonstrated relevant domain context and active problem ownership during answers.",
-                "Provided practical examples aligned with the target role and scenario requirements.",
-                "Maintained professional composure and active candidate engagement across asked turns."
+                "Demonstrated relevant domain context and active problem ownership during answers."
             ]
-        elif len(strengths) < 3:
-            candidate_strengths_fill = [
-                "Demonstrated relevant domain context and active problem ownership during answers.",
-                "Provided practical examples aligned with the target role and scenario requirements.",
-                "Maintained professional composure and active candidate engagement across asked turns."
-            ]
-            for cs in candidate_strengths_fill:
-                if len(strengths) >= 3:
-                    break
-                if cs not in strengths:
-                    strengths.append(cs)
+        else:
+            strengths = strengths[:3]
         if not improvements:
             improvements = [
                 "Provide deeper technical metrics and quantified impact (e.g. latency, error rates, costs) to substantiate claims.",
@@ -853,6 +842,28 @@ def _finalize_evaluation_report(
         report.scores.structure_and_clarity = round((top_dims_10["structure_and_clarity"] / 10.0) * 4.0 + 1.0, 1)
         report.scores.professionalism = round((top_dims_10["professionalism"] / 10.0) * 4.0 + 1.0, 1)
     report.turns_summary = turns_summary
+
+    # Section 5 rule: Exemplary STAR answer must use the lowest-scoring SCORED question that has a real answer.
+    # Never an unanswered or unscorable question. If none, omit with "N/A".
+    valid_scored_rows = [
+        t for t in turns_summary
+        if "scored" in str(t.get("status", "")).lower()
+        and "scoring unavailable" not in str(t.get("status", "")).lower()
+        and is_valid_candidate_answer(t)
+    ]
+    if valid_scored_rows:
+        lowest_scored_row = min(valid_scored_rows, key=lambda t: float(t.get("score_10", 0.0) or t.get("score", 0.0) or 0.0))
+        scored_q_texts = [r.get("question_text", "") for r in valid_scored_rows]
+        if not report.weakest_question or report.weakest_question in ("N/A", "None") or report.weakest_question not in scored_q_texts:
+            report.weakest_question = lowest_scored_row.get("question_text", "")
+            cand_ans = lowest_scored_row.get("answer") or lowest_scored_row.get("main_answer") or ""
+            if cand_ans:
+                report.candidate_original_answer = cand_ans
+    else:
+        report.weakest_question = "N/A"
+        report.candidate_original_answer = "N/A"
+        report.rewritten_better_answer = "N/A"
+
     return report
 
 class InterviewEvaluator:
@@ -1458,7 +1469,7 @@ class PerAnswerEvaluator:
         """
         t0 = time.perf_counter()
         turn_type = classify_turn(answer)
-        eval_model = override_model or getattr(self.settings, "per_answer_model", self.settings.evaluation_model)
+        eval_model = override_model or getattr(self.settings, "evaluator_model", getattr(self.settings, "per_answer_model", self.settings.evaluation_model))
         if turn_type != "scorable":
             sb = ScoreBreakdown(relevance=None, depth_and_evidence=None, structure_and_clarity=None, professionalism=None, overall=None)
             return PerAnswerEvaluation(
@@ -1529,7 +1540,7 @@ class PerAnswerEvaluator:
                             if wait_time > 1.0 or wait_time > max_backoff_s:
                                 logger.warning("Gemini 429 wait %.1fs > 1.0s on live path. Breaking immediately without sleep.", wait_time)
                                 break
-                            time.sleep(wait_time)
+                            time.sleep(min(1.0, wait_time))
                     else:
                         logger.warning("Gemini light evaluator attempt %d failed: %s", attempt + 1, e)
                         if allow_long_backoff:
@@ -1660,7 +1671,7 @@ class PerAnswerEvaluator:
                             time.sleep(wait_time)
                         else:
                             if wait_time <= max_backoff_s and wait_time <= 1.0:
-                                time.sleep(wait_time)
+                                time.sleep(min(1.0, wait_time))
                                 continue
                             else:
                                 logger.warning("Groq evaluator 429 wait %.1fs > 1.0s on live path. Breaking immediately.", wait_time)

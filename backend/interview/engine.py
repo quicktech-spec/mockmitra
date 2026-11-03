@@ -110,6 +110,7 @@ class InterviewEngine:
         # Prompt 8: Speed architecture & background evaluation tracking
         from concurrent.futures import ThreadPoolExecutor
         self._executor = ThreadPoolExecutor(max_workers=4)
+        self.last_llm_timings = None
         self._main_eval_future = None
         self._composite_futures: Dict[int, Any] = {}
         self.question_exchanges: List[Dict[str, Any]] = []
@@ -290,6 +291,8 @@ class InterviewEngine:
         summary = []
         total_n = len(self.main_questions) if self.main_questions else 6
         asked_texts = set()
+        t0_summary = time.perf_counter()
+        total_cap_s = 8.0
 
         # If asked_main_questions was not populated (e.g. legacy/unit tests), populate from main_questions
         if not self.asked_main_questions and self.main_questions:
@@ -321,10 +324,11 @@ class InterviewEngine:
             asked_texts.add(display_question_text)
 
             res = None
+            rem_s = max(0.2, total_cap_s - (time.perf_counter() - t0_summary))
             if q_idx in self._composite_futures:
                 fut = self._composite_futures[q_idx]
                 try:
-                    res = fut.result(timeout=20.0) if hasattr(fut, "result") else fut
+                    res = fut.result(timeout=min(rem_s, 8.0)) if hasattr(fut, "result") else fut
                 except Exception as e:
                     logger.warning("Error awaiting composite future for Q%d: %s", idx, e)
                     res = None
@@ -350,7 +354,8 @@ class InterviewEngine:
             if res is None and q_idx == self.current_question_idx and self.last_main_answer:
                 if self._main_eval_future is not None:
                     try:
-                        eval_m = self._main_eval_future.result(timeout=10.0)
+                        rem_main = max(0.2, total_cap_s - (time.perf_counter() - t0_summary))
+                        eval_m = self._main_eval_future.result(timeout=min(rem_main, 4.0))
                         dim_map = {
                             "relevance": likert_1_5_to_0_10(eval_m.scores.relevance) if eval_m.scores.relevance is not None else 5.0,
                             "depth_and_evidence": likert_1_5_to_0_10(eval_m.scores.depth_and_evidence) if eval_m.scores.depth_and_evidence is not None else 5.0,
@@ -704,7 +709,7 @@ class InterviewEngine:
     def _generate_adaptive_followup(self, candidate_input: str, decision: DecisionOutput) -> str:
         """Adaptive follow-up referencing candidate's actual words with injection protection."""
         if "mock" in getattr(self.settings, "groq_api_key", ""):
-            return f"Understood. Regarding '{candidate_input[:40]}', could you elaborate on that?"
+            return f"Regarding '{candidate_input[:40]}', could you elaborate on that?"
 
         persona = INTERVIEWER_PERSONA_HI if self.language == "hi" else INTERVIEWER_PERSONA_EN
         system_content = persona.format(role=self.role, level=self.level)
@@ -737,7 +742,7 @@ class InterviewEngine:
         user_prompt = (
             f"Candidate just said: \"{candidate_input}\"\n\n"
             f"Current instruction: {task_desc}\n"
-            "MANDATORY: 1 or 2 spoken sentences ONLY. Must reference their actual words. No generic praise like 'Good job'."
+            "MANDATORY: Exactly 1 spoken sentence. Must reference their actual words. Do NOT start with any acknowledgement or bridge phrase ('Got it', 'Understood', 'Okay', 'Alright', 'Noted', 'I see'). Start directly with the question."
         )
 
         messages = [
@@ -745,12 +750,57 @@ class InterviewEngine:
             {"role": "user", "content": user_prompt}
         ]
 
-        llm_resp = self.llm_client.generate(messages, temperature=0.3, max_tokens=70)
-        candidate_fu = strip_reasoning(llm_resp.content).strip()
+        t_req = time.perf_counter()
+        self.last_llm_timings = {
+            "t_llm_request_sent": t_req,
+            "t_llm_first_token": None,
+            "t_first_clause_ready": None,
+            "t_llm_done": None
+        }
+
+        token_chunks = []
+        clause_ready_time = None
+        first_token_time = None
+
+        try:
+            for chunk in self.llm_client.generate_stream(messages, temperature=0.3, max_tokens=45):
+                now = time.perf_counter()
+                if first_token_time is None:
+                    first_token_time = now
+                    self.last_llm_timings["t_llm_first_token"] = now
+                token_chunks.append(chunk)
+                accum = "".join(token_chunks)
+                if clause_ready_time is None and re.search(r"[,;:\.\?!]", accum) and len(accum.split()) >= 3:
+                    clause_ready_time = now
+                    self.last_llm_timings["t_first_clause_ready"] = now
+            t_done = time.perf_counter()
+            self.last_llm_timings["t_llm_done"] = t_done
+            raw_content = "".join(token_chunks)
+        except Exception as e:
+            logger.warning("Streaming cross-question failed: %s, falling back to generate", e)
+            llm_resp = self.llm_client.generate(messages, temperature=0.3, max_tokens=45)
+            t_done = time.perf_counter()
+            self.last_llm_timings["t_llm_done"] = t_done
+            raw_content = llm_resp.content
+
+        if self.last_llm_timings["t_llm_first_token"] is None:
+            self.last_llm_timings["t_llm_first_token"] = t_done
+        if self.last_llm_timings["t_first_clause_ready"] is None:
+            self.last_llm_timings["t_first_clause_ready"] = t_done
+
+        candidate_fu = strip_reasoning(raw_content).strip()
+        # Strip any leading acknowledgement phrase
+        candidate_fu = re.sub(
+            r'^(?:Got it|Understood|Noted|Okay|Alright|Thank you|Thanks|I see|Mm-hm|Acknowledged|Sure|No worries|Fair point|Great|Good|Clear|Right|Theek hai)[,\.\s!\?-]+',
+            '',
+            candidate_fu,
+            flags=re.IGNORECASE
+        ).strip()
+        if candidate_fu:
+            candidate_fu = candidate_fu[0].upper() + candidate_fu[1:]
 
         # Task 4 Guard: Ensure similarity to main question is <= 0.60
         # and not a near-verbatim repeat of the main question.
-        import re
         words_main = set(re.findall(r"\w+", q_curr.lower()))
         words_fu = set(re.findall(r"\w+", candidate_fu.lower()))
         similarity = len(words_main.intersection(words_fu)) / len(words_main.union(words_fu)) if (words_main and words_fu) else 0.0
@@ -832,8 +882,7 @@ class InterviewEngine:
             self.current_question_idx = 0
             self.current_followup_count = 0
             next_q = self._pick_adaptive_main_question()
-            ack = "Theek hai." if self.language == "hi" else "Got it."
-            reply = f"{ack} {next_q}"
+            reply = next_q
             self.last_interviewer_question = next_q
             self.last_main_question = next_q
             self._save_turn_to_db("interviewer", reply, self.state)
@@ -977,8 +1026,7 @@ class InterviewEngine:
         if self.current_question_idx < total_allowed:
             self.state = "main_question"
             next_q = self._pick_adaptive_main_question()
-            base_ack = prefix or ("Got it." if self.language == "en" else "Theek hai.")
-            reply = f"{base_ack} {next_q}"
+            reply = f"{prefix} {next_q}".strip() if prefix else next_q
             self.last_interviewer_question = next_q
             self.last_main_question = next_q
             self._save_turn_to_db("interviewer", reply, self.state)

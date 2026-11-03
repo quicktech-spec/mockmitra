@@ -197,8 +197,9 @@ class MultiProviderLLMClient:
                         time.sleep(wait_time)
                         continue
                     elif wait_time <= max_sleep:
-                        logger.warning("Groq 429 short backoff (%.2fs <= %.1fs). Retrying once...", wait_time, max_sleep)
-                        time.sleep(wait_time)
+                        sleep_s = min(1.0, wait_time)
+                        logger.warning("Groq 429 short backoff (%.2fs <= %.1fs). Retrying once...", sleep_s, max_sleep)
+                        time.sleep(sleep_s)
                         continue
                     else:
                         logger.warning(
@@ -288,8 +289,9 @@ class MultiProviderLLMClient:
                         time.sleep(wait_time)
                         continue
                     elif wait_time <= max_sleep:
-                        logger.warning("Gemini 429 short backoff (%.2fs <= %.1fs). Retrying once...", wait_time, max_sleep)
-                        time.sleep(wait_time)
+                        sleep_s = min(1.0, wait_time)
+                        logger.warning("Gemini 429 short backoff (%.2fs <= %.1fs). Retrying once...", sleep_s, max_sleep)
+                        time.sleep(sleep_s)
                         continue
                     else:
                         logger.warning(

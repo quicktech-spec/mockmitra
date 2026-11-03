@@ -36,6 +36,12 @@ def format_session_markdown(
     is_prov = any("scoring unavailable" in str(r.get("status", "")).lower() for r in summary_rows)
     status_label = "Provisional" if is_prov else report.status.capitalize()
 
+    prov_count = sum(1 for r in summary_rows if "scoring unavailable" in str(r.get("status", "")).lower())
+    if prov_count > 0:
+        status_display = f"{status_label.upper()} (**{status_label}**) ({prov_count} answer recorded - scoring unavailable)"
+    else:
+        status_display = f"{status_label.upper()} (**{status_label}**)"
+
     md = f"""# Interview Assessment Report: {session_id}
 
 **Target Role:** {role}  
@@ -43,19 +49,19 @@ def format_session_markdown(
 **Language:** {language}  
 **Generated At:** {now_str}  
 **Coverage:** {report.coverage_summary}  
-**Status:** {status_label.upper()}  {early_exit_md}
+**Status:** {status_display}  {early_exit_md}
 
 ---
 
 ## 1. Executive Summary & Scores
 
-| Evaluation Dimension | Score (0-10) | Normalized Impact |
-|:---------------------|:-----------:|:-----------------:|
-| **Relevance** | {scores_10.get('relevance', 0.0):.1f}/10 | Direct task alignment |
-| **Depth & Evidence** | {scores_10.get('depth_and_evidence', 0.0):.1f}/10 | Concrete metrics & tools |
-| **Structure & Clarity** | {scores_10.get('structure_and_clarity', 0.0):.1f}/10 | Logical STAR flow |
-| **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 | Ownership & accountability |
-| **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** | **{status_label}** |
+| Evaluation Dimension | Score (0-10) |
+|:---------------------|:-----------:|
+| **Relevance** | {scores_10.get('relevance', 0.0):.1f}/10 |
+| **Depth & Evidence** | {scores_10.get('depth_and_evidence', 0.0):.1f}/10 |
+| **Structure & Clarity** | {scores_10.get('structure_and_clarity', 0.0):.1f}/10 |
+| **Professionalism** | {scores_10.get('professionalism', 0.0):.1f}/10 |
+| **OVERALL COMPOSITE** | **{overall_score:.1f}/100.0** |
 
 **Average on answered questions only:** {answered_avg:.1f}/10 ({answered_cnt} of {total_q} answered, {scored_cnt} scored)
 
@@ -79,15 +85,26 @@ def format_session_markdown(
     else:
         md += "- Continue incorporating specific quantitative metrics and production impact numbers into STAR stories.\n"
 
-    if getattr(report, "language_coaching", None):
-        md += "\n---\n\n## 4. Language & Communication Coaching\n"
-        for coach in report.language_coaching:
+    md += "\n---\n\n## 4. Language & Communication Coaching\n"
+    coaching_items = getattr(report, "language_coaching", None) or []
+    if coaching_items:
+        for coach in coaching_items[:3]:
             md += f"- {coach}\n"
+    else:
+        md += "- Maintain consistent answer pacing and highlight key technical actions before concluding.\n"
 
     md += "\n---\n\n## 5. Exemplary Rewritten STAR Answer\n"
-    md += f"**Weakest Question Addressed:** {report.weakest_question}\n\n"
-    md += f"**Candidate's Spoken Answer:**\n> {report.candidate_original_answer}\n\n"
-    md += f"**Recommended High-Impact STAR Response:**\n> {report.rewritten_better_answer}\n"
+    if (
+        not getattr(report, "weakest_question", None)
+        or report.weakest_question in ("N/A", "None", "")
+        or not getattr(report, "candidate_original_answer", None)
+        or report.candidate_original_answer in ("N/A", "None", "")
+    ):
+        md += "*No scored answers available for exemplary rewrite.*\n"
+    else:
+        md += f"**Weakest Question Addressed:** {report.weakest_question}\n\n"
+        md += f"**Candidate's Spoken Answer:**\n> {report.candidate_original_answer}\n\n"
+        md += f"**Recommended High-Impact STAR Response:**\n> {report.rewritten_better_answer}\n"
 
     if summary_rows:
         md += "\n---\n\n## 6. Per-Question Detailed Breakdown (All Planned Questions)\n\n"

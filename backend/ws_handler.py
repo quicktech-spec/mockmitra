@@ -424,12 +424,21 @@ class InterviewWebSocketHandler:
             reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text)
             t_llm_done = time.perf_counter()
 
-            # Non-streaming conversational LLM: first-token and first-clause are honest nulls
-            t_llm_first_token = None
-            t_first_clause_ready = None
-
             total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
             is_fu = (self.engine.state == "follow_up")
+
+            llm_timings = getattr(self.engine, "last_llm_timings", None)
+            if is_fu and llm_timings:
+                t0_llm = llm_timings.get("t_llm_request_sent", t0_llm)
+                t_llm_first_token = llm_timings.get("t_llm_first_token")
+                t_first_clause_ready = llm_timings.get("t_first_clause_ready")
+                t_llm_done = llm_timings.get("t_llm_done", t_llm_done)
+                self.engine.last_llm_timings = None
+            else:
+                t_llm_first_token = None
+                t_first_clause_ready = None
+                if self.engine:
+                    self.engine.last_llm_timings = None
             current_q_num = min(total_planned, self.engine.current_question_idx + 1) if self.engine.state in ("main_question", "follow_up") else (total_planned if is_done else 1)
 
             if self.engine.state == "warm_up":
@@ -500,8 +509,8 @@ class InterviewWebSocketHandler:
                 "t_stt_request_sent": round(t0_stt, 4),
                 "t_stt_done": round(t_stt_done, 4),
                 "t_llm_request_sent": round(t0_llm, 4),
-                "t_llm_first_token": None,
-                "t_first_clause_ready": None,
+                "t_llm_first_token": round(t_llm_first_token, 4) if t_llm_first_token else None,
+                "t_first_clause_ready": round(t_first_clause_ready, 4) if t_first_clause_ready else None,
                 "t_llm_done": round(t_llm_done, 4),
                 "t_tts_request_sent": round(t0_tts, 4),
                 "t_tts_first_chunk_ready": round(t_tts_ready, 4),
@@ -543,8 +552,8 @@ class InterviewWebSocketHandler:
 
         evaluator = InterviewEvaluator(settings=self.settings)
 
-        # In get_evaluated_turns_summary, all pending composite futures are awaited (up to 20s)
-        turns_summary = self.engine.get_evaluated_turns_summary() if self.engine else []
+        # Offload get_evaluated_turns_summary to worker thread to keep asyncio event loop responsive
+        turns_summary = await asyncio.to_thread(self.engine.get_evaluated_turns_summary) if self.engine else []
         planned_questions = self.engine.main_questions if self.engine else []
 
         db = SessionLocal()

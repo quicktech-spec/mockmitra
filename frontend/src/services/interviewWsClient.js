@@ -179,12 +179,13 @@ export class InterviewWsClient {
       if (!this.pendingTurnMetrics) {
         // VAD triggered turn end on the server after silence wait (default 4.0s)
         const waitMs = (this.endOfSpeechSilenceS || 4.0) * 1000;
+        const measuredLastVoiced = (typeof window !== 'undefined' && window.__lastVoicedFrameTime) ? window.__lastVoicedFrameTime : (now - waitMs);
         this.pendingTurnMetrics = {
           turnId: payload.turn_id,
           tDone: now,
           mode: 'vad_end',
-          lastVoicedFrameTime: now - waitMs,
-          vadWaitMs: waitMs,
+          lastVoicedFrameTime: measuredLastVoiced,
+          vadWaitMs: now - measuredLastVoiced,
           ackTime: null,
           ackLatency: null,
           ackPhysicalTime: null,
