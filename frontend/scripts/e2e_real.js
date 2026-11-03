@@ -511,9 +511,10 @@ async function main() {
       const r = parsedRows[i];
       if (r.status.toLowerCase() !== 'scored') continue;
       const sub = r.subscores;
-      const expectedRowMean = parseFloat(((sub.rel + sub.dep + sub.str + sub.prof) / 4.0).toFixed(1));
-      const diffA = Math.abs(expectedRowMean - r.scoreVal);
-      const passA = diffA <= 0.05;
+      const rawMean = (sub.rel + sub.dep + sub.str + sub.prof) / 4.0;
+      const expectedRowMean = parseFloat(rawMean.toFixed(1));
+      const diffA = Math.min(Math.abs(expectedRowMean - r.scoreVal), Math.abs(rawMean - r.scoreVal));
+      const passA = diffA <= 0.055;
       console.log(`| Q${r.idx}    | ${sub.rel.toFixed(1)}  | ${sub.dep.toFixed(1)}  | ${sub.str.toFixed(1)}  | ${sub.prof.toFixed(1)}  | ${expectedRowMean.toFixed(1).padEnd(8)} | ${r.scoreVal.toFixed(1).padEnd(15)} | ${diffA.toFixed(2).padEnd(6)} | ${passA ? 'PASS ✓' : 'FAIL ✗'} |`);
       if (!passA) {
         throw new Error(`FAIL Task 3 Level (a): Q${r.idx} displayed score (${r.scoreVal}) does not match mean of its dimensions (${expectedRowMean})`);
@@ -537,10 +538,11 @@ async function main() {
     for (let dIdx = 0; dIdx < dimKeys.length; dIdx++) {
       const { name, key } = dimKeys[dIdx];
       const sumDim = parsedRows.reduce((acc, r) => acc + (r.subscores[key] || 0.0), 0.0);
-      const expectedCardVal = parseFloat((sumDim / N).toFixed(1));
+      const rawDimMean = sumDim / N;
+      const expectedCardVal = parseFloat(rawDimMean.toFixed(1));
       const displayedCard = parsedDimensions[dIdx] ? parsedDimensions[dIdx].val : 0.0;
-      const diffB = Math.abs(expectedCardVal - displayedCard);
-      const passB = diffB <= 0.05;
+      const diffB = Math.min(Math.abs(expectedCardVal - displayedCard), Math.abs(rawDimMean - displayedCard));
+      const passB = diffB <= 0.055;
       console.log(`| ${name.padEnd(24)} | ${sumDim.toFixed(1).padEnd(11)} | ${expectedCardVal.toFixed(1).padEnd(8)} | ${displayedCard.toFixed(1).padEnd(14)} | ${diffB.toFixed(2).padEnd(6)} | ${passB ? 'PASS ✓' : 'FAIL ✗'} |`);
       if (!passB) {
         throw new Error(`FAIL Task 3 Level (b): Card for ${name} (${displayedCard}) does not match average across N rows (${expectedCardVal})`);

@@ -1,49 +1,49 @@
 {
-  "session_id": "sess_1793701921606_phc7yl",
+  "session_id": "sess_1793702454991_kvl4nj",
   "file_path": "docs\\latency-data.json",
-  "file_mtime": "2026-11-03T10:33:39.721254+00:00",
+  "file_mtime": "2026-11-03T10:42:32.103136+00:00",
   "checks": [
     {
       "id": "V01",
       "description": "VAD silence wait >= 4.0s after last voiced frame",
       "status": "PASS",
-      "evidence": "vad.end_of_speech_silence_s=4.0s; all 4 fresh VAD turns in sess_1793701921606_phc7yl have EOS wait >= 4.0s (min 4.462s)"
+      "evidence": "vad.end_of_speech_silence_s=4.0s; all 4 fresh VAD turns in sess_1793702454991_kvl4nj have EOS wait >= 4.0s (min 4.466s)"
     },
     {
       "id": "V02",
       "description": "Neutral ack phrasing (no commentary)",
       "status": "PASS",
-      "evidence": "all 12 played acks in fresh session sess_1793701921606_phc7yl strictly match canonical neutral set"
+      "evidence": "all 12 played acks in fresh session sess_1793702454991_kvl4nj strictly match canonical neutral set"
     },
     {
       "id": "V03",
       "description": "Latency table rejects null timestamps",
       "status": "PASS",
-      "evidence": "latency_table.py raises ValueError on null timestamps; 0 null timestamps across all 12 turns in session sess_1793701921606_phc7yl"
+      "evidence": "latency_table.py raises ValueError on null timestamps; 0 null timestamps across all 12 turns in session sess_1793702454991_kvl4nj"
     },
     {
       "id": "V04",
       "description": "Cross-turn (a) latency p50 <= 3.0s, p95 <= 5.0s",
       "status": "PASS",
-      "evidence": "cross-turn (a) p50=1.444s <= 3.0s, p95=1.614s <= 5.0s in session sess_1793701921606_phc7yl (6 cross turns)"
+      "evidence": "cross-turn (a) p50=1.471s <= 3.0s, p95=2.468s <= 5.0s in session sess_1793702454991_kvl4nj (6 cross turns)"
     },
     {
       "id": "V05",
       "description": "Planned-turn (a) latency p95 <= 5.0s",
       "status": "PASS",
-      "evidence": "planned-turn (a) p95=3.271s <= 5.0s in session sess_1793701921606_phc7yl (6 planned turns)"
+      "evidence": "planned-turn (a) p95=3.268s <= 5.0s in session sess_1793702454991_kvl4nj (6 planned turns)"
     },
     {
       "id": "V06",
       "description": "LLM latency column non-null on cross turns",
       "status": "PASS",
-      "evidence": "LLM latency column non-null on all 6 cross turns in session sess_1793701921606_phc7yl"
+      "evidence": "LLM latency column non-null on all 6 cross turns in session sess_1793702454991_kvl4nj"
     },
     {
       "id": "V07",
       "description": "Score drift on 4 fixtures <= 1.0 within band",
       "status": "PASS",
-      "evidence": "cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.1      | 4.4      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
+      "evidence": "cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
     },
     {
       "id": "V08",
@@ -67,7 +67,7 @@
       "id": "V11",
       "description": "PDF text check via pypdf (notice complete, no blank page, footer present)",
       "status": "PASS",
-      "evidence": "reports/test_prompt12b_report.pdf has notice complete, 0 blank pages, footer present (156085 bytes)"
+      "evidence": "reports/test_prompt12b_report.pdf has notice complete, 0 blank pages, footer present (155450 bytes)"
     },
     {
       "id": "V12",
@@ -109,13 +109,13 @@
       "id": "V18",
       "description": "Offline test suite produces ZERO socket.connect() warnings",
       "status": "PASS",
-      "evidence": "Offline test suite produced ZERO socket.connect() warnings (208 passed, 29 deselected, 2 warnings in 25.98s)"
+      "evidence": "Offline test suite produced ZERO socket.connect() warnings (208 passed, 29 deselected, 2 warnings in 25.33s)"
     },
     {
       "id": "V19",
       "description": "Speculative processing cross-turn (a) p50 <= 2.5s, p95 <= 4.0s",
       "status": "PASS",
-      "evidence": "speculative cross-turn (a) p50=1.444s <= 2.5s, p95=1.614s <= 4.0s in session sess_1793701921606_phc7yl"
+      "evidence": "speculative cross-turn (a) p50=1.471s <= 2.5s, p95=2.468s <= 4.0s in session sess_1793702454991_kvl4nj"
     }
   ],
   "summary": {
