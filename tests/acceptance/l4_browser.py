@@ -48,13 +48,46 @@ def run_l4_browser_tests(live: bool = False) -> List[TestRecord]:
         return records
 
     # LIVE EXECUTION
-    # 1. Check if backend (8000) and frontend (5173) are running
+    # 1. Start servers if not already running
+    started_procs = []
     backend_up = is_port_open(8000)
     frontend_up = is_port_open(5173)
 
+    py_exe = os.path.join(REPO_ROOT, ".venv", "Scripts", "python.exe")
+    if not os.path.exists(py_exe):
+        py_exe = sys.executable
+
+    if not backend_up:
+        b_proc = subprocess.Popen(
+            [py_exe, "-m", "uvicorn", "backend.server:app", "--host", "127.0.0.1", "--port", "8000"],
+            cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        started_procs.append(b_proc)
+
+    if not frontend_up:
+        npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+        f_proc = subprocess.Popen(
+            [npm_cmd, "run", "dev", "--", "--port", "5173", "--host", "127.0.0.1"],
+            cwd=os.path.join(REPO_ROOT, "frontend"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        started_procs.append(f_proc)
+
+    # Wait up to 25s for servers to respond
+    t_wait_start = time.time()
+    while time.time() - t_wait_start < 25.0:
+        backend_up = is_port_open(8000)
+        frontend_up = is_port_open(5173)
+        if backend_up and frontend_up:
+            break
+        time.sleep(0.5)
+
     if not (backend_up and frontend_up):
-        # Report skipped with reason if servers are not active
-        reason = f"Servers not running (backend: {'up' if backend_up else 'down'}, frontend: {'up' if frontend_up else 'down'})"
+        for p in started_procs:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        reason = f"Servers could not be started or reached (backend: {'up' if backend_up else 'down'}, frontend: {'up' if frontend_up else 'down'})"
         records.append(TestRecord(
             id="T-L4-E2E-01", requirement_id="R07", component=comp, layer="L4",
             purpose="Real browser end-to-end full session (customer_support, N=4)",
@@ -79,7 +112,7 @@ def run_l4_browser_tests(live: bool = False) -> List[TestRecord]:
         # Run the real browser test
         e2e_script = os.path.join(REPO_ROOT, "frontend", "scripts", "e2e_real.js")
         t0 = time.perf_counter()
-        proc = subprocess.run(["node", e2e_script], cwd=REPO_ROOT, capture_output=True, text=True, timeout=240)
+        proc = subprocess.run(["node", e2e_script], cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
         e2e_dur = time.perf_counter() - t0
         out = proc.stdout
 
@@ -141,5 +174,11 @@ def run_l4_browser_tests(live: bool = False) -> List[TestRecord]:
             status="FAIL", expected="Zero leaked keys", actual=str(e),
             evidence=str(e), mapped_files=mapped
         ))
+    finally:
+        for p in started_procs:
+            try:
+                p.terminate()
+            except Exception:
+                pass
 
     return records

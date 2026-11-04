@@ -207,8 +207,28 @@ def generate_traceability_table(records: List[TestRecord]) -> str:
     return "\n".join(lines)
 
 def generate_backlog(records: List[TestRecord]) -> List[Dict[str, str]]:
-    """Generates ranked backlog items from failed, skipped or uncovered tests."""
+    """Generates ranked backlog items from failed, skipped, not-built or uncovered tests."""
     items = []
+
+    # Check for UNCOVERED requirements across R01..R19
+    req_map: Dict[str, List[TestRecord]] = {f"R{i:02d}": [] for i in range(1, 20)}
+    for r in records:
+        req_id = r.requirement_id
+        if req_id in req_map:
+            req_map[req_id].append(r)
+
+    for req_id, proving in sorted(req_map.items()):
+        if not proving:
+            desc = REQUIREMENTS_DESCRIPTIONS.get(req_id, "Unknown requirement")
+            items.append({
+                "test_id": f"REQ-{req_id}",
+                "severity": "blocker",
+                "component": "uncovered_requirement",
+                "files": "tests/acceptance/",
+                "summary": f"Requirement {req_id} ({desc}) is UNCOVERED (has no proving test)",
+                "suggested_prompt": f"Implement acceptance tests for requirement {req_id}: {desc}"
+            })
+
     non_passing = [r for r in records if not r.status == "PASS"]
     for r in non_passing:
         if r.status.startswith("FAIL"):
@@ -218,6 +238,8 @@ def generate_backlog(records: List[TestRecord]) -> List[Dict[str, str]]:
                 sev = "major"
             else:
                 sev = "minor"
+        elif r.status.startswith("NOT BUILT"):
+            sev = "major"
         else:
             # SKIPPED
             sev = "minor" if "offline" in r.status.lower() or "not specified" in r.status.lower() else "major"
@@ -225,6 +247,8 @@ def generate_backlog(records: List[TestRecord]) -> List[Dict[str, str]]:
         files_str = ", ".join(r.mapped_files) if r.mapped_files else "backend/config.py"
         if r.status.startswith("FAIL"):
             next_prompt = f"Diagnose and fix {r.component} failure in {r.id}"
+        elif r.status.startswith("NOT BUILT"):
+            next_prompt = f"Build missing artifact/feature for {r.component} ({r.id})"
         else:
             next_prompt = f"Run live verification for {r.component} contract ({r.id})"
         items.append({

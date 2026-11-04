@@ -85,7 +85,7 @@ def main():
     t_start = time.perf_counter()
 
     print("=" * 80)
-    print("FINAL FULL-SYSTEM ACCEPTANCE TEST EXECUTION (N10)")
+    print("FINAL FULL-SYSTEM ACCEPTANCE TEST EXECUTION (S2)")
     print(f"Date/Time (UTC) : {start_time_utc}")
     print(f"Git Revision    : {git_info['branch']}@{git_info['commit'][:10]}")
     print(f"Selected Layers : {', '.join(selected_layers)}")
@@ -98,7 +98,7 @@ def main():
     layer_counts: Dict[str, Dict[str, int]] = {}
 
     for layer_name in ["L0", "L1", "L2", "L3", "L4", "L5", "L6"]:
-        layer_counts[layer_name] = {"PASS": 0, "FAIL": 0, "SKIPPED": 0}
+        layer_counts[layer_name] = {"PASS": 0, "FAIL": 0, "SKIPPED": 0, "NOT BUILT": 0}
         if layer_name not in selected_layers:
             continue
 
@@ -126,6 +126,8 @@ def main():
                 layer_counts[layer_name]["PASS"] += 1
             elif r.status.startswith("FAIL"):
                 layer_counts[layer_name]["FAIL"] += 1
+            elif r.status.startswith("NOT BUILT"):
+                layer_counts[layer_name]["NOT BUILT"] += 1
             else:
                 layer_counts[layer_name]["SKIPPED"] += 1
 
@@ -164,12 +166,12 @@ def main():
     report_md_lines.append(f"- **Total Duration**: `{total_duration:.2f}s`\n")
 
     report_md_lines.append("## 1. Layer-by-Layer Summary")
-    report_md_lines.append("| Layer | Description | PASS | FAIL | SKIPPED | Total |")
-    report_md_lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
+    report_md_lines.append("| Layer | Description | PASS | FAIL | SKIPPED | NOT BUILT | Total |")
+    report_md_lines.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
     for l_name in ["L0", "L1", "L2", "L3", "L4", "L5", "L6"]:
-        c = layer_counts.get(l_name, {"PASS": 0, "FAIL": 0, "SKIPPED": 0})
-        tot = c["PASS"] + c["FAIL"] + c["SKIPPED"]
-        report_md_lines.append(f"| **{l_name}** | Layer {l_name} | {c['PASS']} | {c['FAIL']} | {c['SKIPPED']} | {tot} |")
+        c = layer_counts.get(l_name, {"PASS": 0, "FAIL": 0, "SKIPPED": 0, "NOT BUILT": 0})
+        tot = c["PASS"] + c["FAIL"] + c["SKIPPED"] + c.get("NOT BUILT", 0)
+        report_md_lines.append(f"| **{l_name}** | Layer {l_name} | {c['PASS']} | {c['FAIL']} | {c['SKIPPED']} | {c.get('NOT BUILT', 0)} | {tot} |")
 
     report_md_lines.append("\n## 2. Test Execution Matrix")
     report_md_lines.append("| Test ID | Req | Status | Expected | Actual | Evidence |")
@@ -231,18 +233,19 @@ def main():
     print("=" * 80)
     print("ACCEPTANCE TEST EXECUTION SUMMARY")
     print("=" * 80)
-    print(f"{'Layer':<10} {'PASS':<10} {'FAIL':<10} {'SKIPPED':<10} {'Total':<10}")
-    print("-" * 50)
+    print(f"{'Layer':<8} {'PASS':<8} {'FAIL':<8} {'SKIPPED':<12} {'NOT BUILT':<12} {'Total':<8}")
+    print("-" * 60)
     total_pass = sum(c["PASS"] for c in layer_counts.values())
     total_fail = sum(c["FAIL"] for c in layer_counts.values())
     total_skip = sum(c["SKIPPED"] for c in layer_counts.values())
-    grand_total = total_pass + total_fail + total_skip
+    total_not_built = sum(c.get("NOT BUILT", 0) for c in layer_counts.values())
+    grand_total = total_pass + total_fail + total_skip + total_not_built
     for l_name in ["L0", "L1", "L2", "L3", "L4", "L5", "L6"]:
-        c = layer_counts.get(l_name, {"PASS": 0, "FAIL": 0, "SKIPPED": 0})
-        subtot = c["PASS"] + c["FAIL"] + c["SKIPPED"]
-        print(f"{l_name:<10} {c['PASS']:<10} {c['FAIL']:<10} {c['SKIPPED']:<10} {subtot:<10}")
-    print("-" * 50)
-    print(f"{'TOTAL':<10} {total_pass:<10} {total_fail:<10} {total_skip:<10} {grand_total:<10}")
+        c = layer_counts.get(l_name, {"PASS": 0, "FAIL": 0, "SKIPPED": 0, "NOT BUILT": 0})
+        subtot = c["PASS"] + c["FAIL"] + c["SKIPPED"] + c.get("NOT BUILT", 0)
+        print(f"{l_name:<8} {c['PASS']:<8} {c['FAIL']:<8} {c['SKIPPED']:<12} {c.get('NOT BUILT', 0):<12} {subtot:<8}")
+    print("-" * 60)
+    print(f"{'TOTAL':<8} {total_pass:<8} {total_fail:<8} {total_skip:<12} {total_not_built:<12} {grand_total:<8}")
     print()
 
     print("TOP BACKLOG ITEMS FOR NEXT WORK:")
