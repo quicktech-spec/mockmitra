@@ -104,7 +104,8 @@ def log_call(
     key_slot: Optional[str] = None,
     rotation_count: int = 0,
     total_tokens: Optional[int] = None,
-    reasoning_tokens: int = 0
+    reasoning_tokens: int = 0,
+    estimated: int = 0
 ) -> int:
     """
     Persists call telemetry (tokens, latency, cost, status).
@@ -149,7 +150,8 @@ def log_call(
             status=status,
             error_message=clean_error,
             key_slot=key_slot,
-            rotation_count=rotation_count
+            rotation_count=rotation_count,
+            estimated=int(estimated)
         )
         db.add(log_entry)
         db.commit()

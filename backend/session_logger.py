@@ -35,7 +35,7 @@ class SessionTracer:
 
     def _get_file(self):
         if self._file is None or self._file.closed:
-            self._file = open(self.log_file, "a", encoding="utf-8", buffering=1)
+            self._file = open(self.log_file, "a", encoding="utf-8", buffering=8192)
         return self._file
 
     def close(self):

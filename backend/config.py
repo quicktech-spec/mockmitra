@@ -49,6 +49,8 @@ class Settings(BaseModel):
     max_candidate_answer_chars: int = Field(default=2500, description="Max allowed characters for candidate answer")
     max_audio_duration_seconds: float = Field(default=120.0, description="Max audio recording duration in seconds")
     daily_cost_cap_usd: float = Field(default=5.0, description="Max daily spend limit across all models in USD")
+    rate_limit_token_budget_60s: int = Field(default=5000, description="Rolling 60s estimated-token budget per key (default: 5000 for qwen)")
+    max_concurrent_evaluators: int = Field(default=2, description="Cap of concurrent background evaluator calls")
 
     @model_validator(mode="after")
     def validate_speculative_silence(self):

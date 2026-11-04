@@ -31,34 +31,37 @@ def test_health_endpoint_key_pool_telemetry():
     ]
     gemini_pool = KeyPool("gemini", slots=gemini_slots)
 
-    # Register into global pool table for testing
+    # Register into global pool table for testing with guaranteed teardown
     _GLOBAL_POOLS["groq"] = groq_pool
     _GLOBAL_POOLS["gemini"] = gemini_pool
 
-    response = client.get("/health")
-    assert response.status_code == 200
-    data = response.json()
+    try:
+        response = client.get("/health")
+        assert response.status_code == 200
+        data = response.json()
 
-    assert "key_pools" in data
-    pools = data["key_pools"]
+        assert "key_pools" in data
+        pools = data["key_pools"]
 
-    # Groq pool telemetry
-    assert pools["groq"]["keys_loaded"] == 2
-    assert pools["groq"]["keys_cooling"] == 2
-    assert pools["groq"]["has_shared_org"] is True
-    assert pools["groq"]["shared_slots"] == ["groq#1", "groq#2"]
+        # Groq pool telemetry
+        assert pools["groq"]["keys_loaded"] == 2
+        assert pools["groq"]["keys_cooling"] == 2
+        assert pools["groq"]["has_shared_org"] is True
+        assert pools["groq"]["shared_slots"] == ["groq#1", "groq#2"]
 
-    # Gemini pool telemetry
-    assert pools["gemini"]["keys_loaded"] == 1
-    assert pools["gemini"]["keys_cooling"] == 0
-    assert pools["gemini"]["has_shared_org"] is False
+        # Gemini pool telemetry
+        assert pools["gemini"]["keys_loaded"] == 1
+        assert pools["gemini"]["keys_cooling"] == 0
+        assert pools["gemini"]["has_shared_org"] is False
 
-    # Assert ZERO secret key material is exposed in response JSON text
-    resp_text = response.text
-    assert "secret_groq_key_1" not in resp_text
-    assert "secret_groq_key_2" not in resp_text
-    assert "secret_gemini_key_1" not in resp_text
-    assert "org_shared_abc" not in resp_text  # Raw org ID also not leaked
+        # Assert ZERO secret key material is exposed in response JSON text
+        resp_text = response.text
+        assert "secret_groq_key_1" not in resp_text
+        assert "secret_groq_key_2" not in resp_text
+        assert "secret_gemini_key_1" not in resp_text
+        assert "org_shared_abc" not in resp_text  # Raw org ID also not leaked
+    finally:
+        reset_global_pools()
 
 def test_repo_has_no_api_key_patterns():
     """

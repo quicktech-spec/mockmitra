@@ -16,7 +16,13 @@ def test_event_loop_stays_responsive_during_429_retry():
     a concurrent background ticking task continues to tick on the event loop.
     """
     async def _async_test():
-        client = MultiProviderLLMClient(allow_long_backoff=False, max_backoff_s=2.0)
+        from backend.llm.key_pool import KeyPool, KeySlot
+        isolated_pool = KeyPool("groq", slots=[KeySlot("groq#1", "mock_key")])
+        client = MultiProviderLLMClient(
+            allow_long_backoff=False,
+            max_backoff_s=2.0,
+            groq_pool=isolated_pool
+        )
         
         # Mock groq client: first attempt throws 429 with retry in 0.4s, second succeeds
         mock_groq = MagicMock()

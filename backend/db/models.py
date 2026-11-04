@@ -90,5 +90,6 @@ class CallLog(Base):
     error_message = Column(Text, nullable=True)
     key_slot = Column(String(50), nullable=True) # e.g. groq#1, groq#2
     rotation_count = Column(Integer, default=0) # number of key rotations performed
+    estimated = Column(Integer, default=0) # 1 if tokens estimated, 0 if from usage
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 

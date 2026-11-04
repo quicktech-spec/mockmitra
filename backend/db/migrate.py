@@ -58,6 +58,12 @@ def run_migrations(engine):
                             "ALTER TABLE call_logs ADD COLUMN rotation_count INTEGER NOT NULL DEFAULT 0;"
                         )
                         conn.commit()
+                    if "estimated" not in existing_cols:
+                        logger.info("Migrating call_logs: adding estimated column")
+                        conn.exec_driver_sql(
+                            "ALTER TABLE call_logs ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0;"
+                        )
+                        conn.commit()
 
             except Exception as e:
                 logger.error("Migration error on table %s: %s", table, e)

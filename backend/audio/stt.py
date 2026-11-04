@@ -319,6 +319,24 @@ class GroqSTTAdapter:
                 retries_count += 1
                 logger.warning("Groq STT attempt %d failed on slot %s: %s", attempt + 1, slot, e)
                 is_429 = "429" in str(e) or "rate_limit" in str(e).lower()
+                try:
+                    from backend.db.call_logger import log_call
+                    duration_s = max(1, int(len(data) / float(samplerate)))
+                    log_call(
+                        call_type="stt",
+                        provider="groq",
+                        model=target_model,
+                        input_tokens=duration_s,
+                        output_tokens=0,
+                        latency_ms=(time.perf_counter() - t0_api) * 1000,
+                        status="rate_limited" if is_429 else "error",
+                        error_message=str(e),
+                        key_slot=slot,
+                        rotation_count=rotations_count,
+                        estimated=1
+                    )
+                except Exception:
+                    pass
                 if is_429:
                     from backend.llm.client import parse_retry_after
                     wait_time = parse_retry_after(str(e))

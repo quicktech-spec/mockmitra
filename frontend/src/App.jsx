@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import VoiceVisualizer from './VoiceVisualizer';
 import {
   INTERVIEW_STATES,
@@ -124,6 +124,52 @@ export default function App() {
   );
   const [candidateTranscript, setCandidateTranscript] = useState('');
   const [stillListeningHint, setStillListeningHint] = useState(false);
+  const [silenceCountdown, setSilenceCountdown] = useState(null);
+  const countdownIntervalRef = useRef(null);
+
+  const startSilenceCountdown = useCallback((initialSeconds = 3) => {
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+    }
+    setSilenceCountdown(initialSeconds);
+    countdownIntervalRef.current = setInterval(() => {
+      setSilenceCountdown((prev) => {
+        if (prev === null || prev <= 1) {
+          clearInterval(countdownIntervalRef.current);
+          countdownIntervalRef.current = null;
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  }, []);
+
+  const clearSilenceCountdown = useCallback(() => {
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    setSilenceCountdown(null);
+  }, []);
+
+  useEffect(() => {
+    window.__triggerVadPause = () => {
+      setStillListeningHint(true);
+      startSilenceCountdown(3);
+    };
+    window.__triggerVadResume = () => {
+      clearSilenceCountdown();
+      setStillListeningHint(false);
+    };
+    return () => {
+      delete window.__triggerVadPause;
+      delete window.__triggerVadResume;
+      if (countdownIntervalRef.current) {
+        clearInterval(countdownIntervalRef.current);
+      }
+    };
+  }, [startSilenceCountdown, clearSilenceCountdown]);
+
   const [recordedTurns, setRecordedTurns] = useState([]);
 
   // Microphone pre-check
@@ -217,6 +263,7 @@ export default function App() {
         setScreen('INTERVIEW');
         setInterviewState(INTERVIEW_STATES.LISTENING);
         setStillListeningHint(true);
+        startSilenceCountdown(3);
       } else if (st === 'start') {
         setIsLoadingSession(false);
         setIsMicDenied(false);
@@ -610,6 +657,7 @@ export default function App() {
           }
           if (newState !== INTERVIEW_STATES.LISTENING) {
             setStillListeningHint(false);
+            clearSilenceCountdown();
           }
           if (newState === INTERVIEW_STATES.SPEAKING) {
             setCandidateTranscript('');
@@ -647,10 +695,12 @@ export default function App() {
         onCandidateCaption: ({ text }) => {
           setCandidateTranscript(text);
         },
-        onVadPause: () => {
+        onVadPause: (payload) => {
           setStillListeningHint(true);
+          startSilenceCountdown(payload?.remainingSeconds || 3);
         },
         onVadResume: () => {
+          clearSilenceCountdown();
           setStillListeningHint(false);
         },
         onTTSAudioChunk: (chunk) => {
@@ -865,6 +915,7 @@ export default function App() {
     } else if (interviewState === INTERVIEW_STATES.LISTENING) {
       // User tapped Done -> immediately show THINKING, flush audio, and notify backend
       setStillListeningHint(false);
+      clearSilenceCountdown();
       setInterviewState(INTERVIEW_STATES.THINKING);
       setInterviewerStatus('Analyzing response... please hold on.');
       if (wsClientRef.current) {
@@ -1422,6 +1473,29 @@ export default function App() {
                 }}
               >
                 <span>👂</span> Still listening... press Done to continue now
+              </div>
+            )}
+
+            {interviewState === INTERVIEW_STATES.LISTENING && silenceCountdown !== null && (
+              <div
+                className="silence-countdown"
+                data-testid="silence-countdown"
+                style={{
+                  margin: '6px auto 10px auto',
+                  padding: '6px 14px',
+                  borderRadius: '16px',
+                  backgroundColor: 'rgba(59, 130, 246, 0.15)',
+                  border: '1px solid rgba(59, 130, 246, 0.35)',
+                  color: '#60A5FA',
+                  fontSize: '0.84rem',
+                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <span>⏳</span> Finishing your answer in {silenceCountdown}… press Done to continue now
               </div>
             )}
 

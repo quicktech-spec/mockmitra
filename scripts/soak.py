@@ -276,14 +276,18 @@ async def run_single_soak_session(session_idx: int, metrics: Dict[str, Any], set
         metrics["unhandled_exceptions"] += 1
         raise
     finally:
-        delete_session_data(session_id)
+        await asyncio.to_thread(delete_session_data, session_id)
 
 async def main():
-    print("================================================================================")
-    print("PROMPT N2: 30 CONCURRENT SESSIONS SOAK TEST EXECUTION")
-    print("================================================================================\n")
+    import argparse
+    parser = argparse.ArgumentParser(description="30 Concurrent WebSocket Sessions Soak Test")
+    parser.add_argument("--sessions", type=int, default=30, help="Number of concurrent sessions (default: 30)")
+    args, _ = parser.parse_known_args()
+    num_sessions = args.sessions
 
-    num_sessions = 30
+    print("================================================================================")
+    print(f"PROMPT N2: {num_sessions} CONCURRENT SESSIONS SOAK TEST EXECUTION")
+    print("================================================================================\n")
     metrics = {
         "completed_sessions": 0,
         "sqlite_lock_errors": 0,
@@ -298,8 +302,15 @@ async def main():
     settings.speculative_start_s = 1.5
     settings.end_of_speech_silence_s = 4.0
 
-    # Warm up dependencies, models and question banks before measurement
+    # Warm up dependencies, models, VAD and question banks before measurement
     _warmup_engine = InterviewEngine(session_id="warmup_dummy", role="Software Developer", level="1-3 years")
+    _warmup_handler = InterviewWebSocketHandler(
+        websocket=SoakWebSocket(),
+        session_id="warmup_dummy",
+        settings=settings,
+        stt_adapter=FakeSTTAdapter(),
+        tts_manager=FakeTTSManager(settings)
+    )
     delete_session_data("warmup_dummy")
 
     cached_ssl = ssl.create_default_context()

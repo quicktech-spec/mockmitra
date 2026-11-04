@@ -846,13 +846,16 @@ class InterviewWebSocketHandler:
                 "unscored_turns_count": getattr(report, "unscored_turns_count", 0)
             })
 
-        tracer_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", f"tracer_{self.session_id}.json")
-        try:
-            with open(tracer_path, "w", encoding="utf-8") as f:
-                json.dump(self.turn_latency_records, f, indent=2)
-            logger.info("Saved turn latency tracer to %s", tracer_path)
-        except Exception as e:
-            logger.warning("Could not save tracer file: %s", e)
+        def _save_tracer():
+            tracer_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", f"tracer_{self.session_id}.json")
+            try:
+                with open(tracer_path, "w", encoding="utf-8") as f:
+                    json.dump(self.turn_latency_records, f, indent=2)
+                logger.info("Saved turn latency tracer to %s", tracer_path)
+            except Exception as e:
+                logger.warning("Could not save tracer file: %s", e)
+
+        await asyncio.to_thread(_save_tracer)
 
         await self.send_json({
             "type": "report_ready",
@@ -875,7 +878,7 @@ class InterviewWebSocketHandler:
 
     async def handle_delete_data(self):
         """Purges session data per Task 5 requirements."""
-        res = delete_session_data(self.session_id)
+        res = await asyncio.to_thread(delete_session_data, self.session_id)
         if self.tracer:
             self.tracer.log_event("DATA_DELETED", res)
         await self.send_json({

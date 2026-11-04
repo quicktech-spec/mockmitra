@@ -1,3 +1,4 @@
+from backend.llm.rate_limiter import get_rate_limiter, ClientSideRateLimiter
 import time
 import re
 import asyncio
@@ -37,13 +38,15 @@ class MultiProviderLLMClient:
         allow_long_backoff: bool = False,
         max_backoff_s: float = 1.0,
         groq_pool: Optional[KeyPool] = None,
-        gemini_pool: Optional[KeyPool] = None
+        gemini_pool: Optional[KeyPool] = None,
+        limiter: Optional[ClientSideRateLimiter] = None
     ):
         self.settings = settings or load_settings()
         self.allow_long_backoff = allow_long_backoff
         self.max_backoff_s = max_backoff_s
         self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
         self.gemini_pool = gemini_pool or get_key_pool("gemini", self.settings)
+        self.limiter = limiter or get_rate_limiter(self.settings)
         self._groq_clients: Dict[str, Any] = {}
         self._gemini_clients: Dict[str, Any] = {}
 
@@ -102,7 +105,8 @@ class MultiProviderLLMClient:
         temperature: float = 0.3,
         max_tokens: int = 350,
         allow_long_backoff: Optional[bool] = None,
-        max_backoff_s: Optional[float] = None
+        max_backoff_s: Optional[float] = None,
+        is_live: bool = True
     ) -> str:
         """Calls Groq with key rotation across key pool on 429."""
         long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
@@ -112,6 +116,7 @@ class MultiProviderLLMClient:
         rotations = 0
         last_error = None
         has_mock_client = getattr(self, "_groq_client", None) is not None
+        est_tokens = max(1, sum(len(m.get("content", "")) for m in messages) // 4) + max_tokens
 
         while True:
             if has_mock_client:
@@ -124,6 +129,21 @@ class MultiProviderLLMClient:
                     raise ValueError("No active Groq API keys available.")
 
             attempted_slots.add(slot)
+
+            # Client-side rate-limit protection per provider/model/key
+            if not has_mock_client:
+                if is_live:
+                    acquired = self.limiter.acquire_live("groq", model, slot, est_tokens, max_wait_s=1.0)
+                    if not acquired:
+                        next_slot, _ = self.groq_pool.next_available_key()
+                        if next_slot and next_slot not in attempted_slots and self.limiter.can_acquire("groq", model, next_slot, est_tokens):
+                            rotations += 1
+                            continue
+                        logger.warning("Groq rolling token budget exhausted for %s on all keys. Falling back immediately.", model)
+                        raise Exception(f"Rate limit: client rolling token budget exhausted for {model}")
+                else:
+                    self.limiter.acquire_evaluator("groq", model, slot, est_tokens)
+
             client = self._get_groq_client(slot, api_key)
 
             t0 = time.perf_counter()
@@ -152,6 +172,12 @@ class MultiProviderLLMClient:
                 tot_tok = getattr(u, "total_tokens", None)
                 details = getattr(u, "completion_tokens_details", None)
                 r_tok = getattr(details, "reasoning_tokens", 0) or 0
+                p_tok = int(p_tok) if isinstance(p_tok, (int, float)) else 0
+                c_tok = int(c_tok) if isinstance(c_tok, (int, float)) else 0
+                r_tok = int(r_tok) if isinstance(r_tok, (int, float)) else 0
+                tot_tok = int(tot_tok) if isinstance(tot_tok, (int, float)) else (p_tok + c_tok + r_tok)
+                if not has_mock_client:
+                    self.limiter.record_usage("groq", model, slot, max(0, tot_tok - est_tokens))
                 log_call(
                     call_type="llm",
                     provider="groq",
@@ -163,22 +189,34 @@ class MultiProviderLLMClient:
                     latency_ms=latency_ms,
                     status="success",
                     key_slot=slot,
-                    rotation_count=rotations
+                    rotation_count=rotations,
+                    estimated=0
                 )
                 return content
             except Exception as e:
                 latency_ms = (time.perf_counter() - t0) * 1000
                 is_429 = "429" in str(e) or "rate_limit" in str(e).lower()
                 last_error = e
+                u = getattr(e, "usage", None)
+                p_tok = getattr(u, "prompt_tokens", 0) or 0
+                c_tok = getattr(u, "completion_tokens", 0) or 0
+                if p_tok or c_tok:
+                    in_tok, out_tok, is_est = p_tok, c_tok, 0
+                else:
+                    in_tok, out_tok, is_est = est_tokens, 0, 1
                 log_call(
                     call_type="llm",
                     provider="groq",
                     model=model,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    total_tokens=in_tok + out_tok,
                     latency_ms=latency_ms,
                     status="rate_limited" if is_429 else "error",
                     error_message=str(e),
                     key_slot=slot,
-                    rotation_count=rotations
+                    rotation_count=rotations,
+                    estimated=is_est
                 )
                 if is_429:
                     wait_time = parse_retry_after(str(e))
@@ -307,7 +345,8 @@ class MultiProviderLLMClient:
         temperature: float = 0.3,
         max_tokens: int = 350,
         allow_long_backoff: Optional[bool] = None,
-        max_backoff_s: Optional[float] = None
+        max_backoff_s: Optional[float] = None,
+        is_live: bool = True
     ) -> LLMResponse:
         """
         Executes non-streaming generation following the fallback chain:
@@ -327,7 +366,8 @@ class MultiProviderLLMClient:
                 temperature,
                 max_tokens=max_tokens,
                 allow_long_backoff=allow_long_backoff,
-                max_backoff_s=max_backoff_s
+                max_backoff_s=max_backoff_s,
+                is_live=is_live
             )
             clean_reply = strip_reasoning(raw_reply)
             if not clean_reply.strip():
@@ -351,7 +391,8 @@ class MultiProviderLLMClient:
                 temperature,
                 max_tokens=max_tokens,
                 allow_long_backoff=allow_long_backoff,
-                max_backoff_s=max_backoff_s
+                max_backoff_s=max_backoff_s,
+                is_live=is_live
             )
             clean_reply = strip_reasoning(raw_reply)
             if not clean_reply.strip():
@@ -393,7 +434,8 @@ class MultiProviderLLMClient:
         temperature: float = 0.3,
         max_tokens: int = 350,
         allow_long_backoff: Optional[bool] = None,
-        max_backoff_s: Optional[float] = None
+        max_backoff_s: Optional[float] = None,
+        is_live: bool = True
     ) -> LLMResponse:
         """
         Asynchronously executes generation using asyncio.to_thread for synchronous SDK calls,
@@ -405,7 +447,8 @@ class MultiProviderLLMClient:
             temperature=temperature,
             max_tokens=max_tokens,
             allow_long_backoff=allow_long_backoff,
-            max_backoff_s=max_backoff_s
+            max_backoff_s=max_backoff_s,
+            is_live=is_live
         )
 
     def generate_stream(

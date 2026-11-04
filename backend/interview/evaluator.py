@@ -1,3 +1,4 @@
+from backend.llm.rate_limiter import get_rate_limiter, ClientSideRateLimiter
 import os
 import math
 import json
@@ -877,11 +878,13 @@ class InterviewEvaluator:
         self,
         settings: Optional[Settings] = None,
         groq_pool: Optional[KeyPool] = None,
-        gemini_pool: Optional[KeyPool] = None
+        gemini_pool: Optional[KeyPool] = None,
+        limiter: Optional[ClientSideRateLimiter] = None
     ):
         self.settings = settings or load_settings()
         self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
         self.gemini_pool = gemini_pool or get_key_pool("gemini", self.settings)
+        self.limiter = limiter or get_rate_limiter(self.settings)
         self._groq_clients: Dict[str, Any] = {}
         self._gemini_clients: Dict[str, Any] = {}
 
@@ -1409,11 +1412,13 @@ class PerAnswerEvaluator:
         self,
         settings: Optional[Settings] = None,
         groq_pool: Optional[KeyPool] = None,
-        gemini_pool: Optional[KeyPool] = None
+        gemini_pool: Optional[KeyPool] = None,
+        limiter: Optional[ClientSideRateLimiter] = None
     ):
         self.settings = settings or load_settings()
         self.groq_pool = groq_pool or get_key_pool("groq", self.settings)
         self.gemini_pool = gemini_pool or get_key_pool("gemini", self.settings)
+        self.limiter = limiter or get_rate_limiter(self.settings)
         self._groq_clients: Dict[str, Any] = {}
         self._gemini_clients: Dict[str, Any] = {}
 
@@ -1456,6 +1461,35 @@ class PerAnswerEvaluator:
         return None
 
     def evaluate_answer(
+        self,
+        role: str,
+        level: str,
+        question: str,
+        answer: str,
+        ideal_points: Optional[List[str]] = None,
+        restate_first: bool = False,
+        override_model: Optional[str] = None,
+        allow_fallback: bool = True,
+        allow_long_backoff: bool = False,
+        max_backoff_s: float = 1.0,
+        skip_log: bool = False
+    ) -> PerAnswerEvaluation:
+        with self.limiter.evaluator_guard():
+            return self._evaluate_answer_guarded(
+                role=role,
+                level=level,
+                question=question,
+                answer=answer,
+                ideal_points=ideal_points,
+                restate_first=restate_first,
+                override_model=override_model,
+                allow_fallback=allow_fallback,
+                allow_long_backoff=allow_long_backoff,
+                max_backoff_s=max_backoff_s,
+                skip_log=skip_log
+            )
+
+    def _evaluate_answer_guarded(
         self,
         role: str,
         level: str,
@@ -1592,6 +1626,10 @@ class PerAnswerEvaluator:
                         break
 
                 attempted_groq_slots.add(slot)
+                prompt_str = f"{sys_prompt}\n{user_msg}"
+                est_tok = max(1, len(prompt_str) // 4) + 350
+                if not has_mock_client:
+                    self.limiter.acquire_evaluator("groq", eval_model, slot, est_tok)
                 client = self._get_groq_client(slot, api_key)
                 t0_eval = time.perf_counter()
                 try:
@@ -1624,7 +1662,8 @@ class PerAnswerEvaluator:
                             reasoning_tokens=r_tok,
                             latency_ms=latency_ms,
                             status="success",
-                            key_slot=slot
+                            key_slot=slot,
+                            estimated=0
                         )
                     raw = resp.choices[0].message.content or "{}"
                     from backend.llm.reasoning import strip_reasoning
@@ -1639,7 +1678,28 @@ class PerAnswerEvaluator:
                     actual_model_used = eval_model
                     break
                 except Exception as e:
+                    latency_ms = (time.perf_counter() - t0_eval) * 1000
                     err_str = str(e)
+                    is_429 = "429" in err_str
+                    if not skip_log:
+                        try:
+                            from backend.db.call_logger import log_call
+                            est_tok = max(1, len(prompt) // 4)
+                            log_call(
+                                call_type="evaluator",
+                                provider="groq",
+                                model=eval_model,
+                                input_tokens=est_tok,
+                                output_tokens=0,
+                                total_tokens=est_tok,
+                                latency_ms=latency_ms,
+                                status="rate_limited" if is_429 else "error",
+                                error_message=err_str,
+                                key_slot=slot,
+                                estimated=1
+                            )
+                        except Exception:
+                            pass
                     if "429" in err_str:
                         had_429 = True
                         from backend.llm.client import parse_retry_after
