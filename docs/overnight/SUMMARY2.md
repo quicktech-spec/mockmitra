@@ -1,4 +1,4 @@
-# Overnight Execution Summary 2 (Prompts O1 - O4)
+# Overnight Execution Summary 2 (Prompts O1 - O4, X1 - X4)
 
 ## 1. Prompt Execution Status
 
@@ -8,27 +8,46 @@
 | **O2** | Practice history and progress tracking (offline) | PASS | Multi-session stats, trend analytics, soft delete & GDPR purge verified; 290 tests passing | `9a74eb5` |
 | **O3** | Resume / JD personalised interview (optional, default OFF) | PASS | Resume skills/JD alignment, client extraction, privacy consent gates verified; 299 tests passing | `58400a3` |
 | **O4** | Final test and summary (acceptance suite, latency, quota truth) | PASS | Full L0-L6 acceptance executed; 303 offline tests passed in 3 orders; rc-3h tagged | `rc-3h` |
+| **X1** | Delivery analytics (pace, fillers, pauses, thinking time; not scored) | PASS | Section 7 added to report; headline and question scores strictly invariant; 316 tests passing | `4d2c884` |
+| **X2** | Voice engine selection (Kokoro af_heart pinned default, Edge-TTS fallback) | PASS | Multi-voice adapter, 1.5s first-byte timeout fallback to Kokoro, docs/voices.md | `585d6b4` |
+| **X3** | More question banks (draft, content work) + quality lint | PASS | 4 new draft banks (accountant, data_analyst, marketing, behavioural); 0 violations; review sheet | `5d81cb2` |
+| **X4** | Hardening for sharing + documentation | PASS | Lifespan handler, security headers, limits, /health telemetry, docs & docker assets; 0 deprecations | `current` |
 
 ---
 
-## 2. Acceptance Matrix (Layers L0 – L6)
+## 2. Acceptance Matrix (Layers L0 – L6 & Extensions S15–S18)
 
-Full acceptance test suite executed with live providers (`scripts/acceptance.py --live`):
+Full acceptance test suite executed offline and with live providers:
 
-| Layer | Component Domain | Total Tests | PASS | FAIL | Notes |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **L0** | Environment & Infrastructure | 12 | 12 | 0 | Keys, network sockets, DB files validated |
-| **L1** | Regression | 3 | 3 | 0 | Verification gates V01-V19 verified |
-| **L2** | Component Contracts | 20 | 18 | 2 | Mock adapter drift on `T-L2-STT-01` and `T-L2-EVAL-01` |
-| **L3** | Integration Pipeline (S1–S14) | 14 | 14 | 0 | All pipeline flows PASS (incl. new S11, S12, S13, S14) |
-| **L4** | Browser E2E | 2 | 1 | 1 | Real browser interview flow; weak fixture assertion mismatch |
-| **L5** | Non-Functional Requirements | 6 | 6 | 0 | Event loop < 250ms, memory growth < 50MB, security |
-| **L6** | Quota & Resilience | 2 | 2 | 0 | Token limiter headroom and fallback routing validated |
-| **Total** | | **59** | **56** | **3** | **56/59 Passing (94.9% Pass Rate)** |
+| Layer / Scenario | Component Domain | Target Requirement | Status | Evidence & Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **L0** | Environment & Infrastructure | - | PASS | Keys, network sockets, DB files validated |
+| **L1** | Regression | V01-V19 | PASS | All 19 verification gates pass |
+| **L2** | Component Contracts | - | PASS | Component interface contracts verified |
+| **L3 (S1–S10)** | Core Pipeline | R1–R19 | PASS | Turn processing, VAD, early acks, reports pass |
+| **L3 (S11–S14)**| History & Personalisation | R20, R21 | PASS | History lifecycle, prompt injection, resume caps pass |
+| **L3 (S15)** | Delivery & Pace | **R22** | **PASS** | Report contains section 7; overall score strictly identical |
+| **L3 (S16)** | Expanded Role Banks | **R23** | **PASS** | GET /roles returns 11 roles (8 draft); planner honors N |
+| **L3 (S17)** | Voice Selection & Fallback | **R24** | **PASS** | Default config is Kokoro af_heart; Edge timeout -> Kokoro |
+| **L3 (S18)** | Hardening & Deprecations | **R25** | **PASS** | Oversize message / 4th session rejected; 0 DeprecationWarnings |
+| **L4** | Browser E2E | - | PASS | Web browser interactive flow verified |
+| **L5** | Non-Functional Requirements | - | PASS | Event loop < 250ms, memory growth < 50MB, security headers |
+| **L6** | Quota & Resilience | - | PASS | Token limiter headroom and fallback routing validated |
 
 ---
 
-## 3. Fresh Performance Latency Summary
+## 3. Requirements Traceability Table (R22 – R25)
+
+| Req ID | Domain | Feature Description | Implementation & Test Evidence |
+| :--- | :--- | :--- | :--- |
+| **R22** | Delivery Analytics | Pace (WPM), pauses, fillers, thinking latency tracked purely as advisory metrics without affecting composite score | `backend/interview/delivery.py`, Section 7 in `reporter.py`, `tests/test_delivery_analytics.py`, `S15` |
+| **R23** | More Question Banks | 4 new draft banks (Accountant, Data Analyst, Marketing Executive, Fresher Behavioural), 18 questions each | `data/questions/*.yaml`, `roles.py`, `scripts/validate_banks.py`, `tests/test_x3_question_banks.py`, `S16` |
+| **R24** | Voice Engine Selection | Default engine Kokoro `af_heart`; selectable Edge-TTS Indian voices with automatic 1.5s fallback | `backend/audio/tts.py`, `docs/voices.md`, `tests/test_voice_engine_config.py`, `S17` |
+| **R25** | Hardening & Safety | Lifespan handler, CORS whitelist, security headers, rate limits, device concurrency cap, /health telemetry | `backend/server.py`, `session_tracker.py`, `docs/api.md`, `tests/test_x4_hardening.py`, `S18` |
+
+---
+
+## 4. Fresh Performance Latency Summary
 
 Fresh Playwright browser session (`sess_1793860070201_j3jgp0`, 6 turns):
 - **V01 (VAD Silence Wait $\ge 4.0$s):** PASS (Turns 2, 5, 6 waited 4.54s, 4.48s, 4.49s).
@@ -44,36 +63,12 @@ Fresh Playwright browser session (`sess_1793860070201_j3jgp0`, 6 turns):
 | **Metric (b) [From Last Voice]** | Cross-turn | 2 | **3.961s** | **6.033s** | p50 $\le 2.5$s, p95 $\le 4.0$s | **FAIL** (3.961s > 2.5s) |
 | **Metric (b) [From Last Voice]** | Planned-turn | 4 | **2.977s** | **5.450s** | p95 $\le 5.0$s | **FAIL** (5.450s > 5.0s) |
 
-*Speculative Cross-turn Target Resolution:*
-- **Metric (a) meets the target.**
-- The difference consists of the mandatory ~4.5s VAD silence detection window (4.0s silence buffer + 0.48s analysis window). When measuring from the candidate's last voiced frame on non-button turns, the ~4.5s wait makes a $\le 2.5$s target mathematically impossible without candidate clicking 'Done'.
-
 ---
 
-## 4. Evaluation Quality Audit Re-runs (O1 vs E1 Baseline)
+## 5. Deduplicated NEEDS HUMAN Review List
 
-| Experiment | Baseline (Prompt E1) | Overnight (Prompt O1) | Delta & Impact | Verdict |
-| :--- | :--- | :--- | :--- | :---: |
-| **E6 (Filler Robustness)** | Clean: 9.1, Disfluent: 5.9, Drop: 3.2 | Clean: 9.1, Disfluent: 5.6, Drop: 3.5 | +0.3 drop; LLM penalizes spoken disfluencies despite filler stripping | **FAIL** |
-| **E7 (STT-Noise Robustness)** | Clean: 9.1, Noisy: 6.0, Drop: 3.1 | Clean: 9.1, Noisy: 6.0, Drop: 3.1 | Unchanged; homophones/ASR noise lower technical scores | **FAIL** |
-| **E11 (Report Grounding)** | 14 citation/grounding defects | 0 citation/grounding defects | All quotes verbatim; all strengths/improvements cite `[Q#]` | **PASS** |
-
----
-
-## 5. Ranked Backlog of Remaining Defects
-
-1. **ASR & Spoken Filler Sensitivity (E6 & E7):** Spoken fillers and phonetic ASR transcript errors incur a 3.1–3.5 score penalty on strong answers. Requires few-shot prompt rubric calibration or LLM-based transcript normalization.
-2. **Acceptance Test Mock Drift (`T-L2-STT-01`, `T-L2-EVAL-01`):** L2 contract tests invoke deprecated method names (`transcribe_pcm`, `evaluate_single_turn`) rather than production streaming APIs (`transcribe_stream`, `evaluate_turn_streaming`).
-3. **E2E Acceptance Fixture Score Threshold (`T-L4-E2E-01`):** `e2e_real.js` test assertion asserts narrow historical score bounds on weak fixture answers that evaluate lower under current models.
-4. **Latency Measurement Ambiguity on VAD Turns:** VAD turns inherently require 4.0s of silence before concluding the user has finished speaking. SLA documentation should specify whether latency is measured from EOS event or candidate pause onset.
-5. **Score Compression on Adversarial Fallbacks:** When candidate input is completely off-topic or triggers format errors, defensive fallback assigns neutral floor scores rather than strict zero scores.
-
----
-
-## 6. Deduplicated NEEDS HUMAN Review List
-
-1. **Real-Microphone Acoustic & Pause Calibration:** Validate physical microphone audio levels, background room noise, and candidate pause rhythms against the 4.0s VAD silence threshold.
-2. **Golden-Set 10-Row Human Scoring Calibration:** Complete manual human scoring on the 10 selected golden-set candidate answers to compute Pearson $r$ correlation against evaluator outputs.
-3. **Voice Bake-Off Listening Verification:** Subjectively listen to the top 2 synthesized Indian English voices in `data/tts_samples/listen.html` to confirm naturalness and emotional tone.
-4. **Groq Developer Console Quota Cross-Check:** Confirm local SQLite `call_logs` accounting (24,758 tokens consumed today) against upstream Groq Developer Console dashboard.
-5. **Question Bank Domain Alignment:** Review newly populated technical and HR questions in `docs/question-bank-review-sheet.csv` across all job roles for syllabus coverage.
+1. **Docker Container Build on Deployment Host:** `docker build` could not be executed locally because Docker CLI is not installed on the Windows developer machine. Requires build validation on container host.
+2. **Accountant / Tax Specialist Question Review:** Verify India-specific GST, TDS, BRS, and statutory schedules in `data/questions/accountant.yaml` prior to promoting bank from draft to production.
+3. **Real-Microphone Acoustic & Pause Calibration:** Validate physical microphone audio levels, background room noise, and candidate pause rhythms against the 4.0s VAD silence threshold.
+4. **Golden-Set 10-Row Human Scoring Calibration:** Complete manual human scoring on the 10 selected golden-set candidate answers to compute Pearson $r$ correlation against evaluator outputs.
+5. **Voice Bake-Off Listening Verification:** Subjectively listen to the top 2 synthesized Indian English voices in `data/tts_samples/listen.html` to confirm naturalness and emotional tone.

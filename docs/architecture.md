@@ -1,104 +1,162 @@
-# System Architecture & Technical Design
+# System Architecture & Turn Flow
 
-## 1. High-Level Architecture Overview
+This document details the high-level system architecture, component relationships, and real-time turn execution flow of the AI Voice Mock-Interviewer application.
 
-The AI Mock Interviewer is a real-time, voice-first interview simulation and evaluation platform tailored for Indian English and Hinglish speakers across arbitrary job roles. It provides low-latency conversational audio streaming, adaptive interview planning, objective fairness-enforced scoring, and multi-tenant isolation.
+---
 
-```
-                      +---------------------------------------+
-                      |       Web Browser / Frontend          |
-                      |   (React + Vite + Web Audio API)      |
-                      +---------------------------------------+
-                                    |         ^
-                16kHz Mono PCM Audio|         |Event JSON & TTS Chunks
-                                    v         |
-                      +---------------------------------------+
-                      |    FastAPI WebSocket Controller       |
-                      |     (/ws/interview/{session_id})      |
-                      +---------------------------------------+
-                                    |         |
-      +-----------------------------+         +-------------------------------+
-      |                                                                       |
-      v                                                                       v
-+-------------------------------+                               +-------------------------------+
-|      Audio Pipeline           |                               |      Interview Brain          |
-|-------------------------------|                               |-------------------------------|
-| 1. Silero ONNX VAD            |                               | 1. Dynamic LLM Planner        |
-|    - 1.5s thinking pause      |                               |    - ANY role + CV / JD       |
-|    - 0.3s speech threshold    |                               |    - Overlap < 30%            |
-| 2. Groq Whisper Large v3 STT  |                               | 2. Decision Engine            |
-|    - Indian English / Hinglish|                               |    - Adaptive difficulty      |
-|    - Auto retry & backoff     |                               |    - Follow-up branching      |
-| 3. Edge-TTS Audio Streaming   |                               | 3. Per-Answer Evaluator       |
-|    - en-IN neural voices      |                               |    - Content scoring (1-5)    |
-|    - Barge-in interrupt <300ms|                               |    - Language coaching (free) |
-+-------------------------------+                               +-------------------------------+
-      |                                                                       |
-      v                                                                       v
-+-----------------------------------------------------------------------------------------------+
-|                        Data Layer & Governance (SQLite + WAL)                                 |
-|-----------------------------------------------------------------------------------------------|
-| - Multi-Tenancy: Scoped by organization_id & user_id across all tables                        |
-| - Telemetry & Call Logs: Provider, tokens, latency, cost USD (secrets & answers redacted)     |
-| - Daily Cost Cap & Rate Limiter: Daily budget guard in config.yaml                            |
-| - Full Data Purge: GDPR-compliant cascading deletion on demand                                |
-+-----------------------------------------------------------------------------------------------+
+## 1. High-Level Component Architecture
+
+```mermaid
+flowchart TD
+    subgraph Client["Browser Client (React + Vite)"]
+        UI["Interviewer Web UI"]
+        AudioIn["Microphone Capture (16kHz PCM AudioContext)"]
+        AudioOut["Audio Queue & Playback Player"]
+        WSClient["WebSocket Client (Bidirectional RPC)"]
+    end
+
+    subgraph Server["FastAPI Real-Time Backend"]
+        FastAPIApp["FastAPI Server (Lifespan, Security Headers, CORS)"]
+        WSHandler["InterviewWebSocketHandler (Turn State Machine)"]
+        SessionTracker["Session Tracker (Rate Limiting & Device Concurrency)"]
+        
+        subgraph VADSub["Voice Activity Detection (Streaming)"]
+            VADDetector["StreamingVADDetector (Silero ONNX, 512-sample frame)"]
+            VADTimer["4.0s Silence EOS Buffer & 1.5s Speculative Trigger"]
+        end
+
+        subgraph AudioSub["Speech Processing Pipeline"]
+            STT["GroqSTTAdapter (Whisper Large v3 Turbo)"]
+            TTS["StreamingTTSManager (Kokoro ONNX Default / Edge-TTS Fallback)"]
+            AckMgr["AcknowledgementManager (Prewarmed Neutral Acks <300ms)"]
+        end
+
+        subgraph CoreSub["Interview Intelligence & Evaluation"]
+            Planner["InterviewPlanner (11 Registered Role Banks, N in {3,6,12,18})"]
+            Engine["InterviewEngine (Turn Context & Flow Orchestrator)"]
+            Router["Model Router (Qwen-27b, GPT-OSS-20b, GPT-OSS-120b, Gemini-Flash)"]
+            Evaluator["InterviewEvaluator (Rubric Scoring & Report Generation)"]
+            DeliveryAnalyzer["DeliveryAnalytics (Pace WPM, Fillers, Thinking Latency)"]
+        end
+
+        subgraph DataSub["Storage & Persistence"]
+            DB[(SQLite Database - Sessions, Turns, Evaluations, Practices)]
+            TraceLogs["Session Tracer (Per-turn Latency Breakdown JSON)"]
+            ReportDir["Markdown Report Store (/reports/session_*.md)"]
+        end
+    end
+
+    UI --> AudioIn
+    AudioIn --> WSClient
+    WSClient <-->|WebSocket wss://| FastAPIApp
+    FastAPIApp --> WSHandler
+    WSHandler --> SessionTracker
+    WSHandler --> VADDetector
+    VADDetector --> VADTimer
+    WSHandler --> STT
+    WSHandler --> TTS
+    WSHandler --> AckMgr
+    WSHandler --> Engine
+    Engine --> Planner
+    Engine --> Router
+    Engine --> Evaluator
+    Evaluator --> DeliveryAnalyzer
+    WSHandler --> DB
+    WSHandler --> TraceLogs
+    Evaluator --> ReportDir
+    WSHandler --> AudioOut
+    AudioOut --> UI
 ```
 
 ---
 
-## 2. Component Specifications
+## 2. Real-Time Turn Execution Sequence Diagram
 
-### 2.1 Frontend Client (`frontend/`)
-* **Framework:** React 18, Vite, Tailwind CSS, Lucide Icons.
-* **Audio Capture:** Standard `AudioContext` with `navigator.mediaDevices.getUserMedia`:
-  * Mandatory constraints: `echoCancellation: true`, `noiseSuppression: true`, `autoGainControl: true`.
-  * Downsampled to 16,000 Hz, 16-bit linear PCM little-endian.
-  * Packaged into WebSocket binary frames sent directly to the backend.
-* **Audio Playback & Speaking Wave:** Streamed PCM chunks decoded and scheduled via Web Audio API. Real-time amplitude drives the visual speaking wave.
-* **Barge-in (Interruption):** If the user speaks for $\ge 250\text{ ms}$ while the AI interviewer is speaking, the client immediately pauses audio playback and transmits an `interrupt` command over the WebSocket.
-* **State Machine:** 6 distinct states: `IDLE`, `CONNECTING`, `LISTENING`, `THINKING`, `SPEAKING`, `ERROR`, and `RESULTS`.
+The diagram below illustrates the exact conversational turn flow, highlighting:
+1. Continuous 16kHz PCM audio streaming from candidate mic.
+2. The **1.5s speculative processing trigger** initiating background STT and speculative LLM reply generation.
+3. The **4.0s mandatory silence detection window** before declaring End-of-Speech (EOS).
+4. Sub-300ms immediate cached acknowledgement playback (`"Right."`, `"Okay."`, `"Got it."`).
+5. Streaming sentence-by-sentence TTS delivery from the primary voice engine.
 
-### 2.2 WebSocket Gateway & Session Handler (`backend/ws_handler.py`)
-* **Protocol:** Full-duplex WebSocket connection per candidate session.
-* **Session Management:** Tracks connection lifetime, authentication parameters (`organization_id`, `user_id`), candidate consent, and conversation turns.
-* **Cost Cap Guard:** Enforces `daily_cost_cap_usd` prior to initializing any interview session.
-* **Input Length Validation:** Rejects roles exceeding 100 characters and job descriptions exceeding 5,000 characters.
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Candidate as Candidate (Microphone)
+    participant Client as Browser Audio Player
+    participant WS as WebSocket Handler
+    participant VAD as Silero VAD (ONNX)
+    participant Spec as Speculative Worker
+    participant STT as Groq Whisper STT
+    participant LLM as Groq/Gemini LLM Router
+    participant TTS as Kokoro TTS Engine
 
-### 2.3 Audio Processing Subsystem (`backend/audio/`)
-* **Voice Activity Detection (`vad.py`):**
-  * Powered by Silero VAD v4 running on ONNX Runtime (zero PyTorch runtime dependency).
-  * 1.5s silence threshold accommodates natural thinking pauses without prematurely cutting candidate speech.
-  * 0.3s minimum speech threshold prevents false triggers from background clicks or breaths.
-* **Speech-to-Text (`stt.py`):**
-  * Cloud-based Groq Whisper Large v3 with prompt biasing for Indian English vocabulary and Hinglish transliteration.
-  * Exponential backoff and retry handling on transient 429 and 503 network errors.
-* **Text-to-Speech (`tts.py` & `streaming_tts.py`):**
-  * Microsoft Edge-TTS neural engine utilizing Indian English voices (`en-IN-PrabhatNeural`, `en-IN-NeerjaNeural`).
-  * Yields raw MP3/PCM audio chunks streamed directly to the client browser with $< 300\text{ ms}$ cancellation latency upon interruption.
+    Note over Candidate, Client: Candidate begins answering interview question
+    loop Continuous Audio Stream
+        Candidate->>Client: Vocal speech input
+        Client->>WS: Binary PCM audio chunk (512 samples @ 16kHz)
+        WS->>VAD: process_chunk(pcm_bytes)
+        VAD-->>WS: VADResult(state='speech_active')
+    end
 
-### 2.4 Interview Intelligence & Evaluation Subsystem (`backend/interview/`)
-* **Planner (`planner.py`):**
-  * LLM-driven structured curriculum generation validated with strict Pydantic schemas.
-  * Supports arbitrary free-text roles ("Staff Nurse", "Bank PO", "Delivery Manager").
-  * Ingests previous 30 questions for the role to enforce $< 30\%$ semantic overlap.
-  * Safe fallback to offline question bank (`data/questions/`).
-* **Per-Answer Evaluator (`evaluator.py`):**
-  * Sub-1.5s evaluation per turn across 4 content dimensions: Relevance, Depth & Evidence, Structure & Clarity, Professionalism.
-  * Prompt injection isolation using `<candidate_response_data>` tags and delimiter sanitization.
-  * Restatement protocol ensures Hinglish and non-standard grammar answers receive the exact same score as polished English answers with identical factual content.
-  * Unscored language coaching tips isolated from numerical scoring.
-* **Decision Engine (`engine.py`):**
-  * Dynamically steers interview difficulty: scores $\ge 70$ trigger advanced follow-ups; scores $\le 49$ simplify technical depth.
-  * Probes missing ideal points before progressing to the next scheduled topic.
+    Note over Candidate: Candidate finishes sentence & pauses (Silence begins)
+    Candidate-->>Candidate: Silence = 1.5 seconds
 
-### 2.5 Storage, Multi-Tenancy & Telemetry (`backend/db/`)
-* **Database:** SQLite running in Write-Ahead Logging (`WAL`) mode with foreign key integrity.
-* **Multi-Tenancy:**
-  * Mandatory `organization_id` (and optional `user_id`) on all database tables: `interview_sessions`, `interview_turns`, `interview_evaluations`, `question_history`, `call_logs`.
-  * All queries, updates, and cascading deletions are strictly scoped to the requesting organization.
-* **Telemetry & Cost Logger (`call_logger.py`):**
-  * Logs provider, model, input/output tokens, latency, cost USD, and status for every external API call.
-  * Strictly strips API keys, candidate names, and full candidate answer text from telemetry tables.
-* **Reporting (`scripts/usage_report.py`):**
-  * Command-line utility providing aggregated cost breakdowns by organization and provider.
+    VAD-->>WS: VADResult(state='pause', silence_duration=1.5s)
+    Note over WS, Spec: SPECULATIVE PROCESSING TRIGGERED
+    WS->>Spec: Launch background speculation task
+    Spec->>STT: Transcribe candidate speech audio captured so far
+    STT-->>Spec: Partial transcript ("I used Redis for distributed caching...")
+    Spec->>LLM: Stream follow-up query based on partial transcript
+    LLM-->>Spec: Speculative interviewer response pre-generated
+
+    Candidate-->>Candidate: Candidate remains silent (Silence reaches 4.0s)
+    VAD-->>WS: VADResult(state='completed', silence_duration=4.0s)
+    Note over WS: 4.0s VAD End-of-Speech Declared
+
+    par Immediate Early Acknowledgement (<300ms)
+        WS->>Client: tts_audio_chunk (is_ack=true, "Got it.")
+        Client->>Candidate: Plays immediate neutral acknowledgement audio
+    and Final Verification & Response
+        WS->>Spec: Verify speculative hypothesis against final speech buffer
+        alt Final speech matches speculative window
+            Note over WS: Cache Hit - Use speculative response immediately
+        else Candidate continued speaking
+            WS->>STT: Transcribe complete utterance
+            STT-->>WS: Full verified transcript
+            WS->>LLM: Generate final interviewer response
+            LLM-->>WS: Final response text
+        end
+    end
+
+    Note over WS, TTS: Sentence-by-sentence streaming synthesis
+    WS->>TTS: stream_audio_for_text(response_text, voice='af_heart')
+    TTS-->>WS: Synthesized sentence PCM chunk 1
+    WS->>Client: tts_audio_chunk (sentence_idx=1)
+    Client->>Candidate: Plays next interview question sentence
+    TTS-->>WS: Synthesized sentence PCM chunk 2
+    WS->>Client: tts_audio_chunk (sentence_idx=2, is_last=true)
+    Client->>Candidate: Plays concluding sentence of question
+    WS-->>Candidate: State transitions back to 'listening'
+```
+
+---
+
+## 3. Resilience and Failover Architecture
+
+1. **Model Fallback Chain**:
+   - Primary Evaluator / Cross-questioning: Groq `qwen/qwen3.8-27b`
+   - Secondary / Conversational Fallback: Groq `openai/gpt-oss-20b`
+   - Complex Report Reasoning: Groq `openai/gpt-oss-120b`
+   - Provider Level Fallback: Google Gemini `gemini-3.5-flash-lite`
+   - Key Pool Rotation: Automatic per-key round-robin rotation with backoff cooldown upon HTTP 429.
+
+2. **TTS Failover Chain**:
+   - Default Engine: Local Kokoro ONNX (`af_heart`) providing deterministic offline synthesis.
+   - Secondary Engine: Microsoft Edge-TTS (`en-IN-NeerjaNeural`, `en-IN-PrabhatNeural`, `en-IN-NeerjaExpressiveNeural`) with dynamic 1.5s first-byte timeout failover to local Kokoro.
+
+3. **Protection & Isolation**:
+   - Request-level UUID and session tracing.
+   - Device-level isolation for practice history.
+   - Concurrency bounds: maximum 3 concurrent sessions per device / IP.
+   - In-memory rate limiting: 10 session starts per minute per IP.

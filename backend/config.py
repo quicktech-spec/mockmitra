@@ -46,9 +46,25 @@ class Settings(BaseModel):
     vad_min_speech_duration_s: float = Field(default=0.3, description="Minimum speech duration to count as an utterance")
     vad_speech_threshold: float = Field(default=0.5, description="Silero speech probability threshold")
     max_role_length: int = Field(default=100, description="Max allowed characters for target role")
-    max_jd_length: int = Field(default=5000, description="Max allowed characters for job description")
+    max_jd_length: int = Field(default=6000, description="Max allowed characters for job description")
+    max_resume_length: int = Field(default=6000, description="Max allowed characters for candidate resume")
     max_candidate_answer_chars: int = Field(default=2500, description="Max allowed characters for candidate answer")
     max_audio_duration_seconds: float = Field(default=120.0, description="Max audio recording duration in seconds")
+    max_ws_message_bytes: int = Field(default=10 * 1024 * 1024, description="Max WebSocket message size in bytes")
+    max_audio_chunk_bytes: int = Field(default=512 * 1024, description="Max audio chunk size in bytes")
+    max_concurrent_sessions_per_device: int = Field(default=3, description="Max concurrent sessions per device_id or IP")
+    max_session_starts_per_ip_per_minute: int = Field(default=10, description="Max session starts per IP per minute")
+    cors_origins: List[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000"
+        ],
+        description="Allowed CORS origins"
+    )
     daily_cost_cap_usd: float = Field(default=5.0, description="Max daily spend limit across all models in USD")
     rate_limit_token_budget_60s: int = Field(default=5000, description="Rolling 60s estimated-token budget per key (default: 5000 for qwen)")
     max_concurrent_evaluators: int = Field(default=2, description="Cap of concurrent background evaluator calls")
@@ -135,6 +151,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
     thresholds_cfg = yaml_data.get("thresholds", {})
     vad_cfg = yaml_data.get("vad", {})
     limits_cfg = yaml_data.get("limits", {})
+    security_cfg = yaml_data.get("security", {})
     weights_cfg = yaml_data.get("scoring_weights", {
         "relevance": 0.30,
         "depth_and_evidence": 0.30,
@@ -241,9 +258,22 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         vad_min_speech_duration_s=float(vad_cfg.get("min_speech_duration_s", 0.3)),
         vad_speech_threshold=float(vad_cfg.get("speech_threshold", 0.5)),
         max_role_length=int(limits_cfg.get("max_role_length", 100)),
-        max_jd_length=int(limits_cfg.get("max_jd_length", 5000)),
+        max_jd_length=int(limits_cfg.get("max_jd_length", 6000)),
+        max_resume_length=int(limits_cfg.get("max_resume_length", 6000)),
         max_candidate_answer_chars=int(limits_cfg.get("max_candidate_answer_chars", 2500)),
         max_audio_duration_seconds=float(limits_cfg.get("max_audio_duration_seconds", 120.0)),
+        max_ws_message_bytes=int(limits_cfg.get("max_ws_message_bytes", 10 * 1024 * 1024)),
+        max_audio_chunk_bytes=int(limits_cfg.get("max_audio_chunk_bytes", 512 * 1024)),
+        max_concurrent_sessions_per_device=int(limits_cfg.get("max_concurrent_sessions_per_device", 3)),
+        max_session_starts_per_ip_per_minute=int(limits_cfg.get("max_session_starts_per_ip_per_minute", 10)),
+        cors_origins=security_cfg.get("cors_origins") or [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000"
+        ],
         daily_cost_cap_usd=float(limits_cfg.get("daily_cost_cap_usd", 5.0)),
         groq_timeout_s=float(limits_cfg.get("groq_timeout_s", 12.0)),
         edge_tts_timeout_s=float(limits_cfg.get("edge_tts_timeout_s", 10.0)),

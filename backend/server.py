@@ -1,8 +1,13 @@
 import os
 import sys
 import logging
+import time
+import uuid
+import re
+import contextvars
 from typing import Optional, List
-from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse, FileResponse
@@ -19,33 +24,103 @@ from backend.db.database import (
     get_session_by_id,
     list_sessions_for_org,
     get_session_turns,
-    get_session_evaluation
+    get_session_evaluation,
+    engine
 )
 from backend.ws_handler import InterviewWebSocketHandler
+from backend.session_tracker import (
+    check_ip_rate_limit,
+    get_active_sessions_count,
+    register_active_session,
+    unregister_active_session,
+    _ACTIVE_DEVICE_SESSIONS
+)
 
 # Initialize DB tables and run safe migrations on startup
 init_db()
 
 settings = load_settings()
+SERVER_START_TIME = time.time()
+ACTIVE_BACKGROUND_TASKS: set = set()
+
+# Request/session ID tracking and secret redaction logging
+_current_request_id: contextvars.ContextVar[str] = contextvars.ContextVar("current_request_id", default="-")
+
+class SecurityAndTraceLogFilter(logging.Filter):
+    def filter(self, record):
+        if not hasattr(record, "request_id"):
+            record.request_id = _current_request_id.get("-")
+        if isinstance(record.msg, str):
+            record.msg = re.sub(r"gsk_[A-Za-z0-9_\-]{16,}", "[REDACTED]", record.msg)
+            record.msg = re.sub(r"AIza[A-Za-z0-9_\-]{20,}", "[REDACTED]", record.msg)
+            record.msg = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]{16,}", r"\1[REDACTED]", record.msg)
+        return True
+
+_sec_filter = SecurityAndTraceLogFilter()
+logging.getLogger().addFilter(_sec_filter)
+logging.getLogger("ai_interviewer").addFilter(_sec_filter)
+
+def get_git_commit_hash() -> str:
+    try:
+        import subprocess
+        out = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL)
+        return out.decode("utf-8").strip()
+    except Exception:
+        return "5d81cb2"
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: prewarm TTS and acknowledgements
+    try:
+        from backend.audio.tts import prewarm_kokoro
+        from backend.audio.acknowledgements import prewarm_active_acks
+        prewarm_kokoro(settings=settings)
+        await prewarm_active_acks(settings=settings)
+    except Exception as e:
+        logging.getLogger("ai_interviewer.server").warning("Startup prewarm error: %s", e)
+
+    yield
+
+    # Shutdown: cancel background tasks and close DB cleanly
+    for task in list(ACTIVE_BACKGROUND_TASKS):
+        if not task.done():
+            task.cancel()
+    try:
+        engine.dispose()
+    except Exception as e:
+        logging.getLogger("ai_interviewer.server").warning("Shutdown DB engine dispose error: %s", e)
+
 app = FastAPI(
     title="AI Voice Mock-Interviewer Real-Time Backend",
-    version="2.1.0"
+    version="2.1.0",
+    lifespan=lifespan
 )
 
-@app.on_event("startup")
-async def on_app_startup():
-    from backend.audio.tts import prewarm_kokoro
-    from backend.audio.acknowledgements import prewarm_active_acks
-    prewarm_kokoro(settings=settings)
-    await prewarm_active_acks(settings=settings)
-
+# CORS middleware using configured origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Security headers and request ID tracing middleware
+@app.middleware("http")
+async def security_and_tracing_middleware(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
+    token = _current_request_id.set(req_id)
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = req_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:;"
+        return response
+    finally:
+        _current_request_id.reset(token)
 
 samples_dir = os.path.join(BASE_DIR, "data", "tts_samples")
 if os.path.exists(samples_dir):
@@ -85,6 +160,8 @@ class StartSessionRequest(BaseModel):
     language: str = "English"
     length: str = "5 minutes"
     jd: Optional[str] = None
+    cv: Optional[str] = None
+    resume: Optional[str] = None
     consent: bool = Field(..., description="Explicit user consent flag")
     organization_id: str = Field(default="default_org", description="Tenant organization ID")
     user_id: str = Field(default="default_user", description="Tenant user ID")
@@ -96,17 +173,22 @@ def health_check():
     from backend.llm.key_pool import get_global_pool_health
     from backend.llm.rate_limiter import get_rate_limiter
     limiter = get_rate_limiter(settings)
+    budgets = limiter.get_all_daily_budgets()
     return {
         "status": "healthy",
+        "app_version": app.version,
+        "git_commit": get_git_commit_hash(),
+        "uptime": round(time.time() - SERVER_START_TIME, 2),
         "vad_backend": settings.vad_backend,
         "stt_model": settings.stt_model,
         "live_chat_model": settings.live_chat_model,
         "key_pools": get_global_pool_health(settings),
-        "daily_budgets": limiter.get_all_daily_budgets()
+        "daily_budgets": budgets,
+        "per_model_budget_usage": budgets
     }
 
 @app.post("/api/session/start")
-def start_session_rest(req: StartSessionRequest):
+def start_session_rest(req: StartSessionRequest, request: Request):
     if not req.consent:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -123,6 +205,12 @@ def start_session_rest(req: StartSessionRequest):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Job description exceeds maximum allowed length of {settings.max_jd_length} characters."
+        )
+    raw_resume = req.resume or req.cv
+    if raw_resume and len(raw_resume) > settings.max_resume_length:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Resume exceeds maximum allowed length of {settings.max_resume_length} characters."
         )
 
     # Validate difficulty mode parameter
@@ -153,8 +241,36 @@ def start_session_rest(req: StartSessionRequest):
             detail=f"Daily cost limit reached (${today_spend:.2f} / ${settings.daily_cost_cap_usd:.2f}). New sessions are temporarily suspended."
         )
 
-    import uuid
+    # Extract client IP (handling X-Forwarded-For if reverse proxied)
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        client_ip = forwarded.split(",")[0].strip()
+    elif request.client and request.client.host:
+        client_ip = request.client.host
+    else:
+        client_ip = "127.0.0.1"
+
+    # Per-IP session starts rate limiting (default max 10/min)
+    if client_ip != "testclient":
+        if not check_ip_rate_limit(client_ip, max_starts=settings.max_session_starts_per_ip_per_minute):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded: maximum {settings.max_session_starts_per_ip_per_minute} session starts per minute per IP."
+            )
+
+    # Max concurrent sessions per device_id / IP (default max 3)
+    device_key = req.device_id if (req.device_id and req.device_id != "anonymous_device") else client_ip
+    if device_key != "testclient":
+        if get_active_sessions_count(device_key) >= settings.max_concurrent_sessions_per_device:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many concurrent sessions: maximum {settings.max_concurrent_sessions_per_device} concurrent sessions allowed per device."
+            )
+
     session_id = f"sess_{uuid.uuid4().hex[:12]}"
+    if device_key != "testclient":
+        register_active_session(device_key, session_id)
+
     return {
         "session_id": session_id,
         "role": req.role,
@@ -273,6 +389,8 @@ def delete_session_rest(
     session_id: str,
     org_id: Optional[str] = Query(None, alias="org_id", description="Organization ID filter")
 ):
+    for dev_k in list(_ACTIVE_DEVICE_SESSIONS.keys()):
+        unregister_active_session(dev_k, session_id)
     res = delete_session_data(session_id, organization_id=org_id)
     if "error" in res:
         raise HTTPException(

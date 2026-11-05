@@ -307,9 +307,49 @@ class InterviewWebSocketHandler:
         # Update tts_manager adapter if needed
         if hasattr(self.tts_manager, "set_engine_and_voice"):
             self.tts_manager.set_engine_and_voice(engine=self.session_engine, voice=self.session_voice)
-        # Extract optional resume and job description (max 6,000 chars each)
-        raw_resume = str(payload.get("resume") or payload.get("cv") or "").strip()[:6000]
-        raw_jd = str(payload.get("jd") or payload.get("job_description") or "").strip()[:6000]
+        device_key = payload.get("device_id") or "anonymous_device"
+        self.device_id = device_key
+        from backend.session_tracker import get_active_sessions_count, register_active_session, unregister_active_session, _ACTIVE_DEVICE_SESSIONS
+        existing_sessions = _ACTIVE_DEVICE_SESSIONS.get(device_key, set())
+        if self.session_id not in existing_sessions and get_active_sessions_count(device_key) >= self.settings.max_concurrent_sessions_per_device:
+            await self.send_json({
+                "type": "error",
+                "code": "CONCURRENT_LIMIT_REACHED",
+                "message": f"Too many concurrent sessions: maximum {self.settings.max_concurrent_sessions_per_device} concurrent sessions allowed per device."
+            })
+            return
+        register_active_session(device_key, self.session_id)
+
+        # Extract optional resume and job description
+        raw_resume = str(payload.get("resume") or payload.get("cv") or "").strip()
+        raw_jd = str(payload.get("jd") or payload.get("job_description") or "").strip()
+
+        # Check input limits
+        if len(self.role) > self.settings.max_role_length:
+            await self.send_json({
+                "type": "error",
+                "code": "INVALID_INPUT",
+                "message": f"Target role exceeds maximum allowed length of {self.settings.max_role_length} characters."
+            })
+            return
+        if raw_jd and len(raw_jd) > self.settings.max_jd_length:
+            await self.send_json({
+                "type": "error",
+                "code": "INVALID_INPUT",
+                "message": f"Job description exceeds maximum allowed length of {self.settings.max_jd_length} characters."
+            })
+            return
+        if raw_resume and len(raw_resume) > self.settings.max_resume_length:
+            await self.send_json({
+                "type": "error",
+                "code": "INVALID_INPUT",
+                "message": f"Resume exceeds maximum allowed length of {self.settings.max_resume_length} characters."
+            })
+            return
+
+        # Slicing after validation for safety
+        raw_resume = raw_resume[:self.settings.max_resume_length]
+        raw_jd = raw_jd[:self.settings.max_jd_length]
 
         # Privacy guarantee: Redact resume and jd from payload before tracer logging
         safe_payload = dict(payload)
@@ -325,29 +365,6 @@ class InterviewWebSocketHandler:
             voice=self.session_voice
         )
         self.tracer.log_event("START_SESSION_PAYLOAD", safe_payload)
-
-        # Check input limits
-        if len(self.role) > self.settings.max_role_length:
-            await self.send_json({
-                "type": "error",
-                "code": "INVALID_INPUT",
-                "message": f"Target role exceeds maximum allowed length of {self.settings.max_role_length} characters."
-            })
-            return
-        if raw_jd and len(raw_jd) > 6000:
-            await self.send_json({
-                "type": "error",
-                "code": "INVALID_INPUT",
-                "message": "Job description exceeds maximum allowed length of 6000 characters."
-            })
-            return
-        if raw_resume and len(raw_resume) > 6000:
-            await self.send_json({
-                "type": "error",
-                "code": "INVALID_INPUT",
-                "message": "Resume exceeds maximum allowed length of 6000 characters."
-            })
-            return
 
         # Extract structured candidate profile if resume or JD provided
         candidate_profile = None
@@ -1033,6 +1050,13 @@ class InterviewWebSocketHandler:
                 if "bytes" in message and message["bytes"]:
                     # Binary PCM16 audio chunk from microphone
                     chunk = message["bytes"]
+                    if len(chunk) > self.settings.max_audio_chunk_bytes:
+                        await self.send_json({
+                            "type": "error",
+                            "code": "CHUNK_TOO_LARGE",
+                            "message": f"Audio chunk exceeds maximum allowed size of {self.settings.max_audio_chunk_bytes} bytes."
+                        })
+                        continue
                     if self.current_state in ("listening", "idle"):
                         res = self.vad_detector.process_chunk(chunk)
                         if res.state != self.last_vad_state:
@@ -1069,6 +1093,13 @@ class InterviewWebSocketHandler:
 
                 elif "text" in message and message["text"]:
                     raw_text = message["text"]
+                    if len(raw_text.encode("utf-8")) > self.settings.max_ws_message_bytes:
+                        await self.send_json({
+                            "type": "error",
+                            "code": "MESSAGE_TOO_LARGE",
+                            "message": f"WebSocket message exceeds maximum size of {self.settings.max_ws_message_bytes} bytes."
+                        })
+                        continue
                     try:
                         payload = json.loads(raw_text)
                     except json.JSONDecodeError:
@@ -1084,13 +1115,23 @@ class InterviewWebSocketHandler:
                     if msg_type == "start_session":
                         await self.handle_start_session(payload)
                     elif msg_type == "audio_chunk":
-                        # Only accept candidate audio chunks when state is strictly LISTENING and not processing
-                        if self.current_state != "listening" or self.is_processing_turn:
-                            continue
                         # Base64 audio chunk
                         b64_data = payload.get("data", "")
                         try:
                             chunk = base64.b64decode(b64_data)
+                        except Exception:
+                            chunk = b""
+                        if len(chunk) > self.settings.max_audio_chunk_bytes:
+                            await self.send_json({
+                                "type": "error",
+                                "code": "CHUNK_TOO_LARGE",
+                                "message": f"Audio chunk exceeds maximum allowed size of {self.settings.max_audio_chunk_bytes} bytes."
+                            })
+                            continue
+                        # Only accept candidate audio chunks when state is strictly LISTENING and not processing
+                        if self.current_state != "listening" or self.is_processing_turn:
+                            continue
+                        try:
                             res = self.vad_detector.process_chunk(chunk)
                             if res.state != self.last_vad_state:
                                 self.last_vad_state = res.state
@@ -1163,6 +1204,8 @@ class InterviewWebSocketHandler:
         except Exception as e:
             logger.error("Unexpected error in WS loop for session %s: %s", self.session_id, e)
         finally:
+            from backend.session_tracker import unregister_active_session
+            unregister_active_session(getattr(self, "device_id", "anonymous_device"), self.session_id)
             if self.tts_cancel_event:
                 self.tts_cancel_event.set()
             if self.current_tts_task and not self.current_tts_task.done():
