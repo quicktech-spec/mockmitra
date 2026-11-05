@@ -92,12 +92,15 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
         ))
     else:
         print("  [L1] Running flakiness check Run 2 (reversed order)...")
-        # Collect test files
+        # Collect all test files recursively (including subdirectories like tests/audit_eval/)
         tests_dir = os.path.join(REPO_ROOT, "tests")
-        all_py_tests = sorted([
-            os.path.join("tests", f) for f in os.listdir(tests_dir)
-            if f.startswith("test_") and f.endswith(".py")
-        ])
+        all_py_tests = []
+        for root, _, files in os.walk(tests_dir):
+            for f in files:
+                if f.startswith("test_") and f.endswith(".py"):
+                    rel_p = os.path.relpath(os.path.join(root, f), REPO_ROOT)
+                    all_py_tests.append(rel_p)
+        all_py_tests = sorted(all_py_tests)
         res2 = run_pytest_regression(test_files=all_py_tests, reversed_order=True)
         runs_data.append(res2)
 
