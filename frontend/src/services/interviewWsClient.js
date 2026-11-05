@@ -356,6 +356,7 @@ export class InterviewWsClient {
       length: options.length || '5 minutes',
       jd: options.jd || '',
       consent: !!options.consent,
+      device_id: options.device_id || (typeof window !== 'undefined' && window.localStorage?.getItem('ai_interviewer_device_id')) || undefined,
       total_main_questions: options.total_main_questions
     });
   }

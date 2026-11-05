@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -165,12 +166,12 @@ def get_session_evaluation(session_id: str, organization_id: Optional[str] = Non
 
 def delete_session_data(session_id: str, organization_id: Optional[str] = None) -> dict:
     """
-    Purges all database records, turns, evaluations, questions, and generated
+    Purges all database records, turns, evaluations, questions, practice summary, and generated
     markdown report files associated with a session (Consent & Data Deletion).
     If organization_id is provided, cross-organization deletions are rejected.
     Safe to call multiple times (idempotent).
     """
-    from backend.db.models import InterviewSession, InterviewTurn, InterviewEvaluation, QuestionHistory
+    from backend.db.models import InterviewSession, InterviewTurn, InterviewEvaluation, QuestionHistory, PracticeHistory
     db = SessionLocal()
     deleted_files = []
     deleted_turns = 0
@@ -210,7 +211,12 @@ def delete_session_data(session_id: str, organization_id: Optional[str] = None) 
         for q in q_entries:
             db.delete(q)
 
-        # 4. Delete session record
+        # 4. Delete practice summary
+        ph_entry = db.query(PracticeHistory).filter(PracticeHistory.session_id == session_id).first()
+        if ph_entry:
+            db.delete(ph_entry)
+
+        # 5. Delete session record
         if sess:
             db.delete(sess)
             deleted_session = True
@@ -221,7 +227,7 @@ def delete_session_data(session_id: str, organization_id: Optional[str] = None) 
     finally:
         db.close()
 
-    # 5. Delete on-disk markdown report if it exists
+    # 6. Delete on-disk markdown report if it exists
     report_path = os.path.join(project_root, "reports", f"session_{session_id}.md")
     if os.path.exists(report_path):
         try:
@@ -230,8 +236,8 @@ def delete_session_data(session_id: str, organization_id: Optional[str] = None) 
         except Exception:
             pass
 
-    # 6. Delete any session audio files matching session_id
-    for audio_dir in [os.path.join(data_dir, "voice_session_turns"), data_dir]:
+    # 7. Delete any session audio files matching session_id
+    for audio_dir in [os.path.join(data_dir, "voice_session_turns"), os.path.join(data_dir, "audit_runs"), data_dir]:
         if os.path.exists(audio_dir):
             try:
                 for fname in os.listdir(audio_dir):
@@ -254,3 +260,113 @@ def delete_session_data(session_id: str, organization_id: Optional[str] = None) 
         "deleted_questions_count": deleted_questions,
         "deleted_files": deleted_files
     }
+
+def save_practice_summary(
+    session_id: str,
+    device_id: str,
+    role: str,
+    difficulty_mode: str,
+    n_planned: int,
+    n_answered: int,
+    headline: float,
+    provisional: bool,
+    relevance: float,
+    depth_and_evidence: float,
+    structure_and_clarity: float,
+    professionalism: float,
+    per_question_scores: Optional[List[float]] = None,
+    report_markdown: str = "",
+    date_utc: Optional[datetime] = None
+) -> None:
+    """Persists a compact practice summary row for a finished interview session."""
+    from backend.db.models import PracticeHistory
+    db = SessionLocal()
+    try:
+        ph = db.query(PracticeHistory).filter(PracticeHistory.session_id == session_id).first()
+        if not ph:
+            ph = PracticeHistory(session_id=session_id)
+            db.add(ph)
+        ph.device_id = device_id
+        ph.role = role
+        ph.difficulty_mode = difficulty_mode
+        ph.n_planned = n_planned
+        ph.n_answered = n_answered
+        ph.headline = headline
+        ph.provisional = 1 if provisional else 0
+        ph.relevance = relevance
+        ph.depth_and_evidence = depth_and_evidence
+        ph.structure_and_clarity = structure_and_clarity
+        ph.professionalism = professionalism
+        ph.per_question_scores = per_question_scores or []
+        ph.report_markdown = report_markdown or ""
+        if date_utc:
+            ph.date_utc = date_utc
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise e
+    finally:
+        db.close()
+
+def get_practice_history(device_id: str, limit: int = 50, offset: int = 0) -> List[Any]:
+    """Retrieves practice history items for a device_id ordered newest first with paging."""
+    from backend.db.models import PracticeHistory
+    db = SessionLocal()
+    try:
+        limit = min(max(1, limit), 50)
+        offset = max(0, offset)
+        items = (
+            db.query(PracticeHistory)
+            .filter(PracticeHistory.device_id == device_id)
+            .order_by(PracticeHistory.date_utc.desc(), PracticeHistory.session_id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+        for it in items:
+            db.expunge(it)
+        return items
+    finally:
+        db.close()
+
+def get_practice_summary(session_id: str, device_id: Optional[str] = None) -> Optional[Any]:
+    """Retrieves a single practice history record, enforcing device_id ownership if provided."""
+    from backend.db.models import PracticeHistory
+    db = SessionLocal()
+    try:
+        query = db.query(PracticeHistory).filter(PracticeHistory.session_id == session_id)
+        if device_id:
+            query = query.filter(PracticeHistory.device_id == device_id)
+        ph = query.first()
+        if ph:
+            db.expunge(ph)
+        return ph
+    finally:
+        db.close()
+
+def delete_practice_session(session_id: str, device_id: str) -> dict:
+    """
+    Deletes practice session summary, transcript turns, evaluations, questions, report, and audio.
+    Strictly enforces device ownership: if session does not belong to device_id, returns error not_found.
+    """
+    from backend.db.models import PracticeHistory, InterviewSession
+    db = SessionLocal()
+    try:
+        ph = db.query(PracticeHistory).filter(PracticeHistory.session_id == session_id).first()
+        sess = db.query(InterviewSession).filter(InterviewSession.id == session_id).first()
+
+        matched = False
+        if ph and ph.device_id == device_id:
+            matched = True
+        elif sess and getattr(sess, 'device_id', None) == device_id:
+            matched = True
+
+        if not matched:
+            return {"session_id": session_id, "error": "not_found", "deleted": False}
+    finally:
+        db.close()
+
+    # Proceed with full purge
+    res = delete_session_data(session_id)
+    res["deleted"] = True
+    return res

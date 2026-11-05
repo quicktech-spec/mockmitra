@@ -252,6 +252,7 @@ class InterviewWebSocketHandler:
         self.language = payload.get("language", "English")
         self.organization_id = payload.get("organization_id", "default_org")
         self.user_id = payload.get("user_id", "default_user")
+        self.device_id = payload.get("device_id") or "anonymous_device"
         length = payload.get("length", "5 minutes")
 
         # Voice consistency: Pin voice for the entire session
@@ -312,6 +313,7 @@ class InterviewWebSocketHandler:
                     id=self.session_id,
                     organization_id=self.organization_id,
                     user_id=self.user_id,
+                    device_id=getattr(self, "device_id", "anonymous_device"),
                     role=self.role,
                     level=self.level,
                     language="hi" if "hi" in self.language.lower() else "en",
@@ -856,6 +858,46 @@ class InterviewWebSocketHandler:
                 logger.warning("Could not save tracer file: %s", e)
 
         await asyncio.to_thread(_save_tracer)
+
+        def _persist_practice_summary():
+            try:
+                from backend.db.database import save_practice_summary
+                rep_md = ""
+                if os.path.exists(report_path):
+                    with open(report_path, "r", encoding="utf-8") as rf:
+                        rep_md = rf.read()
+                
+                scores_10 = getattr(report, "scores_10", {}) or {}
+                turns_sum = getattr(report, "turns_summary", None) or turns_summary or []
+                per_q = [
+                    float(r.get("score_10", 0.0))
+                    for r in turns_sum
+                    if "scoring unavailable" not in str(r.get("status", "")).lower() and r.get("score_10") is not None
+                ]
+                is_prov = any("scoring unavailable" in str(r.get("status", "")).lower() for r in turns_sum)
+                headline_sc = float(getattr(report.scores, "overall", 0.0) or 0.0)
+                
+                save_practice_summary(
+                    session_id=self.session_id,
+                    device_id=getattr(self, "device_id", "anonymous_device"),
+                    role=self.role,
+                    difficulty_mode=self.difficulty_mode,
+                    n_planned=int(getattr(report, "total_planned_questions", len(self.questions_list) if hasattr(self, "questions_list") else 5)),
+                    n_answered=int(getattr(report, "answered_count", 0)),
+                    headline=headline_sc,
+                    provisional=is_prov,
+                    relevance=float(scores_10.get("relevance", 0.0)),
+                    depth_and_evidence=float(scores_10.get("depth_and_evidence", 0.0)),
+                    structure_and_clarity=float(scores_10.get("structure_and_clarity", 0.0)),
+                    professionalism=float(scores_10.get("professionalism", 0.0)),
+                    per_question_scores=per_q,
+                    report_markdown=rep_md
+                )
+                logger.info("Saved practice history summary for session %s (device_id=%s)", self.session_id, getattr(self, "device_id", "anonymous_device"))
+            except Exception as e:
+                logger.warning("Could not persist practice summary: %s", e)
+
+        await asyncio.to_thread(_persist_practice_summary)
 
         await self.send_json({
             "type": "report_ready",

@@ -13,8 +13,9 @@ TABLES_TO_MIGRATE = [
 
 def run_migrations(engine):
     """
-    Safely inspects all SQLite tables and adds organization_id and user_id columns
-    if they do not already exist, backfilling default values without data loss.
+    Safely inspects all SQLite tables and adds organization_id, user_id, device_id columns
+    if they do not already exist, backfilling default values without data loss, and creates
+    practice_history table additively.
     Idempotent and safe to run on existing databases.
     """
     with engine.connect() as conn:
@@ -45,6 +46,14 @@ def run_migrations(engine):
                     )
                     conn.commit()
 
+                if table == "interview_sessions":
+                    if "device_id" not in existing_cols:
+                        logger.info("Migrating interview_sessions: adding device_id column")
+                        conn.exec_driver_sql(
+                            "ALTER TABLE interview_sessions ADD COLUMN device_id TEXT DEFAULT 'anonymous';"
+                        )
+                        conn.commit()
+
                 if table == "call_logs":
                     if "key_slot" not in existing_cols:
                         logger.info("Migrating call_logs: adding key_slot column")
@@ -68,6 +77,34 @@ def run_migrations(engine):
             except Exception as e:
                 logger.error("Migration error on table %s: %s", table, e)
                 conn.rollback()
+
+        # Additive creation of practice_history table
+        try:
+            conn.exec_driver_sql("""
+            CREATE TABLE IF NOT EXISTS practice_history (
+                session_id TEXT PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                date_utc TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                role TEXT NOT NULL,
+                difficulty_mode TEXT NOT NULL DEFAULT 'adaptive',
+                n_planned INTEGER DEFAULT 0,
+                n_answered INTEGER DEFAULT 0,
+                headline REAL DEFAULT 0.0,
+                provisional INTEGER DEFAULT 0,
+                relevance REAL DEFAULT 0.0,
+                depth_and_evidence REAL DEFAULT 0.0,
+                structure_and_clarity REAL DEFAULT 0.0,
+                professionalism REAL DEFAULT 0.0,
+                per_question_scores JSON NOT NULL DEFAULT '[]',
+                report_markdown TEXT NOT NULL DEFAULT ''
+            );
+            """)
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_practice_history_device_id ON practice_history(device_id);")
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_practice_history_date_utc ON practice_history(date_utc);")
+            conn.commit()
+        except Exception as e:
+            logger.error("Error creating practice_history table: %s", e)
+            conn.rollback()
 
 if __name__ == "__main__":
     from backend.db.database import engine

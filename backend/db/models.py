@@ -13,6 +13,7 @@ class InterviewSession(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     organization_id = Column(String(50), nullable=False, default="default_org", index=True)
     user_id = Column(String(50), nullable=False, default="default_user", index=True)
+    device_id = Column(String(64), nullable=True, default="anonymous", index=True)
     role = Column(String(50), nullable=False, default="Sales Executive")
     level = Column(String(20), nullable=False, default="fresher") # fresher, 1-3 years, senior
     language = Column(String(20), nullable=False, default="en") # en, hi
@@ -93,3 +94,43 @@ class CallLog(Base):
     estimated = Column(Integer, default=0) # 1 if tokens estimated, 0 if from usage
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
+class PracticeHistory(Base):
+    __tablename__ = "practice_history"
+
+    session_id = Column(String(36), primary_key=True)
+    device_id = Column(String(64), nullable=False, index=True)
+    date_utc = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    role = Column(String(100), nullable=False)
+    difficulty_mode = Column(String(30), nullable=False, default="adaptive")
+    n_planned = Column(Integer, default=0)
+    n_answered = Column(Integer, default=0)
+    headline = Column(Float, default=0.0)
+    provisional = Column(Integer, default=0) # 1 if provisional, 0 otherwise
+    relevance = Column(Float, default=0.0)
+    depth_and_evidence = Column(Float, default=0.0)
+    structure_and_clarity = Column(Float, default=0.0)
+    professionalism = Column(Float, default=0.0)
+    per_question_scores = Column(JSON, nullable=False, default=list)
+    report_markdown = Column(Text, nullable=False, default="")
+
+    def to_dict(self):
+        return {
+            "session_id": self.session_id,
+            "device_id": self.device_id,
+            "date": self.date_utc.isoformat() if self.date_utc else None,
+            "date_utc": self.date_utc.isoformat() if self.date_utc else None,
+            "role": self.role,
+            "difficulty_mode": self.difficulty_mode,
+            "n_planned": self.n_planned,
+            "n_answered": self.n_answered,
+            "headline": round(self.headline, 1),
+            "provisional": bool(self.provisional),
+            "dimension_scores": {
+                "relevance": round(self.relevance, 1),
+                "depth_and_evidence": round(self.depth_and_evidence, 1),
+                "structure_and_clarity": round(self.structure_and_clarity, 1),
+                "professionalism": round(self.professionalism, 1)
+            },
+            "per_question_scores": self.per_question_scores or [],
+            "report_markdown": self.report_markdown or ""
+        }

@@ -9,6 +9,7 @@ import { getQuestionsForInterview } from './questionBank';
 import { InterviewWsClient } from './services/interviewWsClient';
 import { AudioRecorder } from './services/audioRecorder';
 import { AudioPlayer } from './services/audioPlayer';
+import PracticeHistoryView, { getDeviceId } from './PracticeHistoryView';
 
 const DIFFICULTY_MODES = [
   {
@@ -749,6 +750,7 @@ export default function App() {
         length: duration,
         jd: jobDescription,
         consent: hasConsented,
+        device_id: getDeviceId(),
         total_main_questions: params.get('test_questions') ? parseInt(params.get('test_questions'), 10) : undefined
       });
     } else {
@@ -1123,6 +1125,11 @@ export default function App() {
           </div>
         )}
 
+        {/* SCREEN: PRACTICE HISTORY */}
+        {screen === 'HISTORY' && (
+          <PracticeHistoryView onBack={() => setScreen('START')} />
+        )}
+
         {/* SCREEN 1: START */}
         {screen === 'START' && !isLoadingSession && (
           <div className="start-card">
@@ -1154,11 +1161,23 @@ export default function App() {
                 </button>
               </div>
             )}
-            <div>
-              <h1 className="start-title">Mock Interview Setup</h1>
-              <p className="start-subtitle">
-                Practice tailored, role-specific behavioral and technical mock interviews in real time with conversational voice feedback.
-              </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h1 className="start-title">Mock Interview Setup</h1>
+                <p className="start-subtitle">
+                  Practice tailored, role-specific behavioral and technical mock interviews in real time with conversational voice feedback.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary my-practice-btn"
+                onClick={() => setScreen('HISTORY')}
+                aria-label="My Practice"
+                data-testid="my-practice-btn"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', fontWeight: 600, fontSize: '0.9rem' }}
+              >
+                📊 My Practice
+              </button>
             </div>
 
             <div className="form-grid">

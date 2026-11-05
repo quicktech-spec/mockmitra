@@ -69,6 +69,7 @@ class StartSessionRequest(BaseModel):
     consent: bool = Field(..., description="Explicit user consent flag")
     organization_id: str = Field(default="default_org", description="Tenant organization ID")
     user_id: str = Field(default="default_user", description="Tenant user ID")
+    device_id: Optional[str] = Field(default="anonymous_device", description="Anonymous device UUID")
     difficulty: Optional[str] = Field(default="adaptive", description="Difficulty mode: easy, medium, hard, adaptive")
 
 @app.get("/health")
@@ -262,6 +263,88 @@ def delete_session_rest(
     return {
         "status": "success",
         "message": f"Data for session '{session_id}' has been permanently deleted.",
+        "details": res
+    }
+
+# --------------------------------------------------------------------------
+# Practice History & Progress Tracking (Prompt O2)
+# --------------------------------------------------------------------------
+@app.get("/history")
+@app.get("/api/history")
+def list_practice_history(
+    device_id: str = Query(..., description="Anonymous device UUID"),
+    limit: int = Query(50, ge=1, le=50, description="Paging limit (max 50)"),
+    offset: int = Query(0, ge=0, description="Paging offset"),
+    role: Optional[str] = Query(None, description="Optional role filter")
+):
+    """
+    Lists practice sessions for an anonymous device_id, newest first with paging limit 50.
+    Strictly isolated: only sessions belonging to device_id are returned.
+    """
+    from backend.db.database import get_practice_history
+    items = get_practice_history(device_id=device_id, limit=limit, offset=offset)
+    if role:
+        items = [it for it in items if it.role.lower() == role.lower()]
+    return [it.to_dict() for it in items]
+
+@app.get("/history/insights")
+@app.get("/api/history/insights")
+def get_practice_insights(
+    device_id: str = Query(..., description="Anonymous device UUID"),
+    role: Optional[str] = Query(None, description="Target role filter")
+):
+    """
+    Returns deterministic progress insights for the given device_id and role.
+    """
+    from backend.db.database import get_practice_history
+    from backend.interview.insights import compute_progress_insights
+    items = get_practice_history(device_id=device_id, limit=50, offset=0)
+    # Reverse to chronological (earliest to latest) for insights comparison
+    items.reverse()
+    return compute_progress_insights(items, role=role)
+
+@app.get("/history/{session_id}")
+@app.get("/api/history/{session_id}")
+def get_practice_history_detail(
+    session_id: str,
+    device_id: str = Query(..., description="Anonymous device UUID")
+):
+    """
+    Retrieves full practice report and summary for session_id.
+    Strictly isolated: wrong device_id => 404 (never 403 with details).
+    """
+    from backend.db.database import get_practice_summary
+    item = get_practice_summary(session_id=session_id, device_id=device_id)
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Practice session '{session_id}' not found."
+        )
+    d = item.to_dict()
+    d["report"] = item.report_markdown
+    return d
+
+@app.delete("/history/{session_id}")
+@app.delete("/api/history/{session_id}")
+def delete_practice_history_item(
+    session_id: str,
+    device_id: str = Query(..., description="Anonymous device UUID")
+):
+    """
+    Removes the summary, transcript turns, report, and audit audio for that session.
+    Strictly isolated: wrong device_id => 404 (never 403 with details).
+    """
+    from backend.db.database import delete_practice_session
+    res = delete_practice_session(session_id=session_id, device_id=device_id)
+    if "error" in res and res["error"] == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Practice session '{session_id}' not found."
+        )
+    return {
+        "status": "success",
+        "session_id": session_id,
+        "message": f"Practice session '{session_id}' completely purged.",
         "details": res
     }
 
