@@ -1,5 +1,6 @@
 from backend.llm.rate_limiter import get_rate_limiter, ClientSideRateLimiter
 import os
+import difflib
 import math
 import json
 import re
@@ -169,6 +170,7 @@ class EvaluationReport(BaseModel):
     had_fallback: bool = Field(default=False)
     turns_summary: List[Dict[str, Any]] = Field(default_factory=list)
     difficulty_mode: str = Field(default="adaptive")
+    section_models: Dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -437,6 +439,41 @@ def truncate_quote(text: str, max_chars: int = 150) -> str:
         return truncated[:last_space].rstrip(",;:-. ") + "..."
     return truncated.rstrip() + "..."
 
+def preprocess_for_evaluation(text: str) -> str:
+    """
+    Deterministic pre-processing before evaluation:
+    - Removes pure filler tokens (uh, um, umm, er, erm, hmm, ah).
+    - Removes 'you know' only when set off by commas, punctuation, or pause boundaries.
+    - Never alters other words (preserves 'like', and preserves 'you know' when used as real verbs/content).
+    - Ensures sentence boundaries are properly formatted and capitalized.
+    """
+    if not text:
+        return ""
+    clean = str(text)
+
+    # 1. 'you know' set off by commas, pauses, or sentence boundaries
+    clean = re.sub(r',\s*you\s+know\s*,', ',', clean, flags=re.IGNORECASE)
+    clean = re.sub(r',\s*you\s+know\s*([\.!\?;])', r'\1', clean, flags=re.IGNORECASE)
+    clean = re.sub(r'(?:^|[\.!\?;])\s*you\s+know\s*,\s*', ' ', clean, flags=re.IGNORECASE)
+    clean = re.sub(r',\s*you\s+know\s+', ' ', clean, flags=re.IGNORECASE)
+    clean = re.sub(r'[-—]\s*you\s+know\s*[-—]', ' ', clean, flags=re.IGNORECASE)
+
+    # 2. Pure filler tokens: uh, um, umm, er, erm, hmm, ah
+    fillers = r'(?:uh|um|umm|er|erm|hmm|ah)'
+    clean = re.sub(r',\s*' + fillers + r'\s*,', ',', clean, flags=re.IGNORECASE)
+    clean = re.sub(r'(?:^|[\.!\?;])\s*' + fillers + r'[\s,]+', ' ', clean, flags=re.IGNORECASE)
+    clean = re.sub(r',\s*' + fillers + r'\s+', ' ', clean, flags=re.IGNORECASE)
+    clean = re.sub(r'\b' + fillers + r'\b[,]?\s*', '', clean, flags=re.IGNORECASE)
+
+    # 3. Clean up whitespace and commas
+    clean = re.sub(r'\s*,\s*,+', ',', clean)
+    clean = re.sub(r'^\s*,\s*', '', clean)
+    clean = re.sub(r'\s{2,}', ' ', clean).strip()
+
+    # 4. Capitalize beginning of sentences if filler removal caused lowercase start
+    clean = re.sub(r'(^|[\.!\?]\s+)([a-z])', lambda m: m.group(1) + m.group(2).upper(), clean)
+    return clean
+
 def generate_deterministic_coaching(candidate_corpus: str) -> List[str]:
     """
     Generates deterministic language and communication coaching from the candidate transcripts
@@ -524,6 +561,12 @@ def verify_report_evidence(
     actually exist in candidate utterances. Flags unverified quotes as '[evidence unverified]'.
     Also ensures improvements and coaching points are NOT derived from unanswered or unasked questions.
     """
+    if not candidate_turns and report.turns_summary:
+        candidate_turns = [
+            t.get("answer") or t.get("main_answer") or ""
+            for t in report.turns_summary
+            if (t.get("answer") or t.get("main_answer"))
+        ]
     candidate_corpus = " ".join(candidate_turns)
     
     # 1. Verify candidate_original_answer
@@ -601,6 +644,38 @@ def verify_report_evidence(
                     report.strengths.append(cs)
         if not report.language_coaching:
             report.language_coaching = generate_deterministic_coaching(candidate_corpus)
+
+        # 5. Report Grounding (E11): Strengths/improvement bullets start with a question citation "[Q1] ..."
+        def ground_bullet_citations(bullets: List[str]) -> List[str]:
+            grounded_bullets = []
+            for b in bullets:
+                b_clean = b.strip()
+                if not b_clean:
+                    continue
+                m = re.match(r'^\[(?:Q|Question\s*)(\d+)\]\s*', b_clean, re.IGNORECASE)
+                if m:
+                    q_num = m.group(1)
+                    body = b_clean[m.end():].strip()
+                    grounded_bullets.append(f"[Q{q_num}] {body}")
+                    continue
+
+                # Match against candidate turns to find source exchange
+                best_turn_num = 1
+                best_score = -1
+                b_words = set(re.findall(r'\b[a-zA-Z]{4,}\b', b_clean.lower()))
+                for idx, c_turn in enumerate(candidate_turns, start=1):
+                    c_words = set(re.findall(r'\b[a-zA-Z]{4,}\b', c_turn.lower()))
+                    common = len(b_words & c_words)
+                    ratio = difflib.SequenceMatcher(None, b_clean.lower(), c_turn.lower()).ratio()
+                    score = common * 10 + ratio
+                    if score > best_score:
+                        best_score = score
+                        best_turn_num = idx
+                grounded_bullets.append(f"[Q{best_turn_num}] {b_clean}")
+            return grounded_bullets
+
+        report.strengths = ground_bullet_citations(report.strengths)
+        report.improvements = ground_bullet_citations(report.improvements)
                 
     return report
 
@@ -743,7 +818,18 @@ def _finalize_evaluation_report(
     unrounded_sum = 0.0
     for t in turns_summary:
         if t.get("evidence_quote") and t.get("evidence_quote") not in ("[Not answered]", "[Not asked]", "Answer recorded - scoring unavailable"):
-            t["evidence_quote"] = truncate_quote(t["evidence_quote"], 150)
+            eq = str(t["evidence_quote"]).strip()
+            ans_text = t.get("answer") or t.get("main_answer") or ""
+            norm_eq = normalize_for_matching(eq)
+            norm_ans = normalize_for_matching(ans_text)
+            idx = ans_text.lower().find(eq.lower())
+            is_cut_midword = (idx >= 0) and ((idx + len(eq)) < len(ans_text)) and ans_text[idx + len(eq)].isalnum()
+            if ((norm_eq and norm_ans and norm_eq not in norm_ans) or is_cut_midword) and not eq.startswith("["):
+                sentences = [s.strip() for s in re.split(r'(?<=[\.\?!])\s+', ans_text) if s.strip()]
+                if sentences:
+                    matches = difflib.get_close_matches(eq, sentences, n=1, cutoff=0.3)
+                    eq = matches[0] if matches else sentences[0]
+            t["evidence_quote"] = truncate_quote(eq, 150)
 
         st_norm = str(t.get("status", "")).lower()
         if st_norm == "scored":
@@ -870,6 +956,18 @@ def _finalize_evaluation_report(
         report.weakest_question = "N/A"
         report.candidate_original_answer = "N/A"
         report.rewritten_better_answer = "N/A"
+
+    if not report.section_models:
+        eval_model = "openai/gpt-oss-120b"
+        per_answer_model = "qwen/qwen3.8-27b"
+        report.section_models = {
+            "section_1_overview": eval_model,
+            "section_2_breakdown": per_answer_model,
+            "section_3_strengths": eval_model,
+            "section_4_improvements": eval_model,
+            "section_5_star_rewrite": eval_model,
+            "section_6_coaching": eval_model
+        }
 
     return report
 
@@ -1405,6 +1503,8 @@ class PerAnswerEvaluation(BaseModel):
     model_used: str = "qwen/qwen3.8-27b"
     had_fallback: bool = False
     had_429_retry: bool = False
+    call_id: Optional[int] = None
+    total_tokens: Optional[int] = None
 
 class PerAnswerEvaluator:
     """Lightweight evaluator used after every answer (< 1.5s)."""
@@ -1539,10 +1639,11 @@ class PerAnswerEvaluator:
         # Strip delimiter collision tokens to prevent delimiter escape injection
         clean_answer = str(answer).replace("<candidate_answer>", "").replace("</candidate_answer>", "")
         clean_answer = clean_answer.replace("<candidate_response_data>", "").replace("</candidate_response_data>", "")
+        eval_answer = preprocess_for_evaluation(clean_answer)
 
         user_msg = (
             f"Question: {question}{ideal_pts_str}\n\n"
-            f"<candidate_answer>\n{clean_answer}\n</candidate_answer>\n"
+            f"<candidate_answer>\n{eval_answer}\n</candidate_answer>\n"
             f"{restate_instruction}\n"
             "Evaluate now and return strictly valid JSON conforming to schema."
         )
@@ -1652,7 +1753,7 @@ class PerAnswerEvaluator:
                     r_tok = int(r_tok) if isinstance(r_tok, (int, float)) else 0
                     tot_tok = int(tot_tok) if isinstance(tot_tok, (int, float)) else (p_tok + c_tok + r_tok)
                     if not skip_log:
-                        log_call(
+                        log_id = log_call(
                             call_type="evaluator",
                             provider="groq",
                             model=eval_model,
@@ -1685,7 +1786,7 @@ class PerAnswerEvaluator:
                         try:
                             from backend.db.call_logger import log_call
                             est_tok = max(1, len(prompt) // 4)
-                            log_call(
+                            log_id = log_call(
                                 call_type="evaluator",
                                 provider="groq",
                                 model=eval_model,
@@ -1786,7 +1887,7 @@ class PerAnswerEvaluator:
             if not isinstance(quote, str):
                 quote = str(quote) if quote is not None else "N/A"
                 evidence[dim] = quote
-            if quote and quote.upper() != "N/A" and not verify_evidence_snippet(answer, quote):
+            if quote and quote.upper() != "N/A" and not (verify_evidence_snippet(answer, quote) or verify_evidence_snippet(eval_answer, quote)):
                 evidence[dim] = f"[evidence unverified] {quote}"
 
         covered = data.get("ideal_points_covered") or []
@@ -1800,5 +1901,7 @@ class PerAnswerEvaluator:
             latency_s=latency,
             model_used=actual_model_used,
             had_fallback=had_fallback,
-            had_429_retry=had_429
+            had_429_retry=had_429,
+            call_id=locals().get("log_id"),
+            total_tokens=locals().get("tot_tok")
         )

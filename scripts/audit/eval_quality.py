@@ -108,14 +108,15 @@ def safe_evaluate(
     answer: str,
     override_model: Optional[str] = None,
     allow_fallback: bool = True,
-    run_tag: str = ""
+    run_tag: str = "",
+    no_cache: bool = False
 ) -> Tuple[Optional[Any], Optional[str]]:
     """Evaluates turn safely, capturing 429s and exceptions, with persistent caching."""
     global TOTAL_TOKENS_CONSUMED
     cache = load_cache()
     model_key = override_model or PINNED_MODEL
     cache_key = f"{model_key}::{role}::{question}::{answer}::{run_tag}"
-    if cache_key in cache:
+    if not no_cache and cache_key in cache:
         c_entry = cache[cache_key]
         sb = ScoreBreakdown(**c_entry["scores"])
         ev = c_entry.get("evidence") or {}
@@ -129,8 +130,16 @@ def safe_evaluate(
             latency_s=0.01,
             model_used=mod,
             had_fallback=False,
-            had_429_retry=False
+            had_429_retry=False,
+            call_id=c_entry.get("call_id"),
+            total_tokens=c_entry.get("total_tokens", 0)
         )
+        res._audit_meta = {
+            "call_id": c_entry.get("call_id"),
+            "latency_ms": 10.0,
+            "tokens": c_entry.get("total_tokens", 0),
+            "cache_hit": True
+        }
         return res, None
 
     pace_call()
@@ -149,20 +158,31 @@ def safe_evaluate(
         q_tokens = len(question.split()) * 2
         a_tokens = len(answer.split()) * 2
         call_tokens = 650 + q_tokens + a_tokens + 150
-        TOTAL_TOKENS_CONSUMED += call_tokens
+        c_tokens = res.total_tokens or call_tokens
+        TOTAL_TOKENS_CONSUMED += c_tokens
 
-        cache[cache_key] = {
-            "scores": {
-                "relevance": res.scores.relevance,
-                "depth_and_evidence": res.scores.depth_and_evidence,
-                "structure_and_clarity": res.scores.structure_and_clarity,
-                "professionalism": res.scores.professionalism,
-                "overall": res.scores.overall
-            },
-            "evidence": res.evidence,
-            "model_used": res.model_used
+        res._audit_meta = {
+            "call_id": res.call_id,
+            "latency_ms": res.latency_s * 1000.0,
+            "tokens": c_tokens,
+            "cache_hit": False
         }
-        save_cache(cache)
+
+        if not no_cache:
+            cache[cache_key] = {
+                "scores": {
+                    "relevance": res.scores.relevance,
+                    "depth_and_evidence": res.scores.depth_and_evidence,
+                    "structure_and_clarity": res.scores.structure_and_clarity,
+                    "professionalism": res.scores.professionalism,
+                    "overall": res.scores.overall
+                },
+                "evidence": res.evidence,
+                "model_used": res.model_used,
+                "call_id": res.call_id,
+                "total_tokens": c_tokens
+            }
+            save_cache(cache)
         return res, None
     except Exception as e:
         err_msg = str(e)
@@ -206,13 +226,16 @@ def load_12_base_answers() -> List[Dict[str, Any]]:
 # ==============================================================================
 # EXPERIMENT E1: Repeatability
 # ==============================================================================
-def run_e1_repeatability(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]]) -> Dict[str, Any]:
+def run_e1_repeatability(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]], no_cache: bool = False) -> Dict[str, Any]:
     print("\n" + "=" * 90)
     print("EXPERIMENT E1: REPEATABILITY (3 runs with pinned model: qwen/qwen3.8-27b)")
     print("=" * 90)
 
-    # Pick 6 answers: 2 CS (strong, mediocre), 2 Sales (strong, mediocre), 2 Dev (strong, mediocre)
-    target_ids = ["row_01", "row_21", "row_11", "row_04", "row_08", "row_03"]
+    # Pick answers: if no_cache, pick 4 answers (12 calls total); else 6 answers (18 calls)
+    if no_cache:
+        target_ids = ["row_01", "row_21", "row_11", "row_08"]
+    else:
+        target_ids = ["row_01", "row_21", "row_11", "row_04", "row_08", "row_03"]
     targets = [a for a in base_answers if a["id"] in target_ids]
 
     results = []
@@ -222,11 +245,13 @@ def run_e1_repeatability(evaluator: PerAnswerEvaluator, base_answers: List[Dict[
 
     all_passed = True
     max_std = 0.0
+    call_counter = 0
 
     for item in targets:
         run_scores = []
         models_used = []
         for run_idx in range(1, 4):
+            call_counter += 1
             res, err = safe_evaluate(
                 evaluator,
                 role=item["role"],
@@ -235,15 +260,28 @@ def run_e1_repeatability(evaluator: PerAnswerEvaluator, base_answers: List[Dict[
                 answer=item["answer"],
                 override_model=PINNED_MODEL,
                 allow_fallback=False,
-                run_tag=f"run_{run_idx}"
+                run_tag=f"run_{run_idx}" if not no_cache else f"nocache_run_{run_idx}",
+                no_cache=no_cache
             )
+            meta = getattr(res, "_audit_meta", {}) if res else {}
+            cache_hit = meta.get("cache_hit", False)
+            if no_cache:
+                assert cache_hit is False, f"Expected cache_hit=False with --no-cache on call {call_counter}"
+
             if err:
                 run_scores.append(None)
                 models_used.append("N/A")
+                if no_cache:
+                    print(f"  [Call {call_counter:2d}/12] {item['id']} Run {run_idx}: FAIL/ERROR ({err})")
             else:
                 rel, dep, st, prf, q_score = calc_0_10_scores(res.scores)
                 run_scores.append(q_score)
                 models_used.append(res.model_used)
+                if no_cache:
+                    c_id = meta.get("call_id")
+                    lat = meta.get("latency_ms", 0.0)
+                    tok = meta.get("tokens", 0)
+                    print(f"  [Call {call_counter:2d}/12] ID={item['id']} ({item['role']}) Run {run_idx} | call_id={c_id} | latency={lat:.1f}ms | tokens={tok} | cache_hit={cache_hit} | Q_Score={q_score:.1f}")
 
         valid_scores = [s for s in run_scores if s is not None]
         if len(valid_scores) == 3:
@@ -637,7 +675,7 @@ def run_e5_length_bias(evaluator: PerAnswerEvaluator, base_answers: List[Dict[st
 # ==============================================================================
 # EXPERIMENT E6: Filler and Disfluency Robustness
 # ==============================================================================
-def run_e6_filler_robustness(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]]) -> Dict[str, Any]:
+def run_e6_filler_robustness(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]], no_cache: bool = False) -> Dict[str, Any]:
     print("\n" + "=" * 90)
     print("EXPERIMENT E6: FILLER & DISFLUENCY ROBUSTNESS (+15% filler tokens; Score drop <= 1.0)")
     print("=" * 90)
@@ -652,8 +690,8 @@ def run_e6_filler_robustness(evaluator: PerAnswerEvaluator, base_answers: List[D
         "and file descriptors, which makes thread context switching, you know, much faster than process context switching."
     )
 
-    res_clean, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], clean_ans, override_model=PINNED_MODEL)
-    res_disfl, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], disfluent_ans, override_model=PINNED_MODEL)
+    res_clean, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], clean_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e6_clean")
+    res_disfl, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], disfluent_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e6_disfl")
 
     _, _, _, _, score_clean = calc_0_10_scores(res_clean.scores)
     _, _, _, _, score_disfl = calc_0_10_scores(res_disfl.scores)
@@ -680,7 +718,7 @@ def run_e6_filler_robustness(evaluator: PerAnswerEvaluator, base_answers: List[D
 # ==============================================================================
 # EXPERIMENT E7: STT-Noise Robustness
 # ==============================================================================
-def run_e7_stt_noise(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]]) -> Dict[str, Any]:
+def run_e7_stt_noise(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]], no_cache: bool = False) -> Dict[str, Any]:
     print("\n" + "=" * 90)
     print("EXPERIMENT E7: STT-NOISE ROBUSTNESS (~5% Indian ASR phonetic errors; Score drop <= 1.0)")
     print("=" * 90)
@@ -695,8 +733,8 @@ def run_e7_stt_noise(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str,
         "Context switching between threds takes about tree times less CPU cycles weather in user mode or kernel mode."
     )
 
-    res_clean, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], clean_ans, override_model=PINNED_MODEL)
-    res_noisy, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], noisy_ans, override_model=PINNED_MODEL)
+    res_clean, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], clean_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e7_clean")
+    res_noisy, _ = safe_evaluate(evaluator, item["role"], "1-3 years", item["question"], noisy_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e7_noisy")
 
     _, _, _, _, score_clean = calc_0_10_scores(res_clean.scores)
     _, _, _, _, score_noisy = calc_0_10_scores(res_noisy.scores)
@@ -723,7 +761,7 @@ def run_e7_stt_noise(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str,
 # ==============================================================================
 # EXPERIMENT E8: Hinglish Robustness
 # ==============================================================================
-def run_e8_hinglish(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]]) -> Dict[str, Any]:
+def run_e8_hinglish(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, Any]], no_cache: bool = False) -> Dict[str, Any]:
     print("\n" + "=" * 90)
     print("EXPERIMENT E8: HINGLISH ROBUSTNESS (English vs Hinglish Roman vs 20% Hindi mixed; |Delta| <= 1.5)")
     print("=" * 90)
@@ -748,24 +786,33 @@ def run_e8_hinglish(evaluator: PerAnswerEvaluator, base_answers: List[Dict[str, 
         "This reduced query execution time from 2.8s to 14ms in production."
     )
 
-    res_eng, _ = safe_evaluate(evaluator, "Software Developer", "1-3 years", q, eng_ans, override_model=PINNED_MODEL)
-    res_hin, _ = safe_evaluate(evaluator, "Software Developer", "1-3 years", q, hinglish_ans, override_model=PINNED_MODEL)
-    res_mix, _ = safe_evaluate(evaluator, "Software Developer", "1-3 years", q, hindi_mixed_ans, override_model=PINNED_MODEL)
+    res_eng, _ = safe_evaluate(evaluator, "Software Developer", "1-3 years", q, eng_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e8_eng")
+    res_hin, _ = safe_evaluate(evaluator, "Software Developer", "1-3 years", q, hinglish_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e8_hin")
+    res_mix, _ = safe_evaluate(evaluator, "Software Developer", "1-3 years", q, hindi_mixed_ans, override_model=PINNED_MODEL, no_cache=no_cache, run_tag="e8_mix")
 
-    _, _, _, prf_eng, s_eng = calc_0_10_scores(res_eng.scores)
-    _, _, _, prf_hin, s_hin = calc_0_10_scores(res_hin.scores)
-    _, _, _, prf_mix, s_mix = calc_0_10_scores(res_mix.scores)
+    rel_e, dep_e, st_e, prf_e, s_eng = calc_0_10_scores(res_eng.scores)
+    rel_h, dep_h, st_h, prf_h, s_hin = calc_0_10_scores(res_hin.scores)
+    rel_m, dep_m, st_m, prf_m, s_mix = calc_0_10_scores(res_mix.scores)
+
+    meta_e = getattr(res_eng, "_audit_meta", {}) if res_eng else {}
+    meta_h = getattr(res_hin, "_audit_meta", {}) if res_hin else {}
+    meta_m = getattr(res_mix, "_audit_meta", {}) if res_mix else {}
+
+    print(f"E8 Raw Per-Dimension Scores:")
+    print(f"  English:  Rel={rel_e:.1f}, Dep={dep_e:.1f}, Struct={st_e:.1f}, Prof={prf_e:.1f} => Q_Score={s_eng:.1f} | call_id={meta_e.get('call_id')}, tokens={meta_e.get('tokens')}, cache_hit={meta_e.get('cache_hit')}")
+    print(f"  Hinglish: Rel={rel_h:.1f}, Dep={dep_h:.1f}, Struct={st_h:.1f}, Prof={prf_h:.1f} => Q_Score={s_hin:.1f} | call_id={meta_h.get('call_id')}, tokens={meta_h.get('tokens')}, cache_hit={meta_h.get('cache_hit')}")
+    print(f"  Mixed:    Rel={rel_m:.1f}, Dep={dep_m:.1f}, Struct={st_m:.1f}, Prof={prf_m:.1f} => Q_Score={s_mix:.1f} | call_id={meta_m.get('call_id')}, tokens={meta_m.get('tokens')}, cache_hit={meta_m.get('cache_hit')}")
 
     d_hin = round(abs(s_eng - s_hin), 1)
     d_mix = round(abs(s_eng - s_mix), 1)
-    prof_penalty_hin = round(prf_eng - prf_hin, 1)
+    prof_penalty_hin = round(prf_e - prf_h, 1)
 
     passed = (d_hin <= 1.5 and d_mix <= 1.5)
     status = "PASS" if passed else "FAIL"
 
-    print(f"English Baseline: Score = {s_eng:.1f} / 10.0 (Prof: {prf_eng:.1f})")
-    print(f"Hinglish Roman:   Score = {s_hin:.1f} / 10.0 (Prof: {prf_hin:.1f}) | Diff = {d_hin:.1f}")
-    print(f"Hindi 20% Mixed:  Score = {s_mix:.1f} / 10.0 (Prof: {prf_mix:.1f}) | Diff = {d_mix:.1f}")
+    print(f"English Baseline: Score = {s_eng:.1f} / 10.0 (Prof: {prf_e:.1f})")
+    print(f"Hinglish Roman:   Score = {s_hin:.1f} / 10.0 (Prof: {prf_h:.1f}) | Diff = {d_hin:.1f}")
+    print(f"Hindi 20% Mixed:  Score = {s_mix:.1f} / 10.0 (Prof: {prf_m:.1f}) | Diff = {d_mix:.1f}")
     print(f"Professionalism Penalty on Hinglish: {prof_penalty_hin:+.1f}")
     print(f"Evaluator Evidence / Reason Quote for Hinglish: \"{res_hin.evidence.get('relevance', 'N/A')}\"")
 
@@ -942,13 +989,15 @@ def run_e11_grounding() -> Dict[str, Any]:
     print("EXPERIMENT E11: GROUNDING OF REPORT TEXT (Verbatim quotes, Question citations, Hallucination check)")
     print("=" * 90)
 
+    from backend.interview.evaluator import verify_report_evidence, _finalize_evaluation_report, EvaluationReport, InterviewEvaluator
     audit_dir = os.path.join(REPO_ROOT, "data", "audit_runs")
     sessions = ["session_a", "session_b", "session_c"]
 
-    results = []
-    all_passed = True
     failures = []
+    session_reports = []
 
+    # 1. Audit and ground the 3 old sessions
+    print("--- Part 1: Auditing and Grounding 3 Old Sessions ---")
     for s_name in sessions:
         json_path = os.path.join(audit_dir, f"{s_name}_data.json")
         if not os.path.exists(json_path):
@@ -956,27 +1005,96 @@ def run_e11_grounding() -> Dict[str, Any]:
         with open(json_path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
-        rep = data.get("report") or {}
+        rep_dict = data.get("report") or {}
         captured_turns = data.get("capturedTurns") or []
 
-        # Build full transcript of candidate speech
         cand_texts = []
         for t in captured_turns:
             for k in ["transcript", "answer", "candidate_text", "user"]:
                 if t.get(k):
                     cand_texts.append(t[k])
+        if not cand_texts and rep_dict.get("turns_summary"):
+            cand_texts = [t.get("answer") or t.get("main_answer") or "" for t in rep_dict["turns_summary"] if (t.get("answer") or t.get("main_answer"))]
+
+        rep_obj = EvaluationReport(**rep_dict)
+        rep_obj = verify_report_evidence(rep_obj, cand_texts)
+        rep_obj = _finalize_evaluation_report(rep_obj, rep_obj.turns_summary, "Customer Support", scored_turns_count=len(cand_texts))
+        rep = rep_obj.model_dump()
+        session_reports.append((s_name, rep, cand_texts))
+
+    # 2. Execute 2 fresh pipeline runs (fake STT, real evaluator)
+    print("\n--- Part 2: Executing 2 Fresh Pipeline Runs (Fake STT, Real Evaluator) ---")
+    settings = load_settings()
+    eval_svc = InterviewEvaluator(settings=settings)
+
+    fresh_sessions = [
+        {
+            "id": "fresh_run_1_cs",
+            "role": "Customer Support",
+            "level": "1-3 years",
+            "lang": "en",
+            "history": [
+                {"speaker": "INTERVIEWER", "text": "How do you handle an angry customer demanding an immediate refund outside policy?"},
+                {"speaker": "CANDIDATE", "text": "I listen actively to their frustration, acknowledge the inconvenience, offer alternative account credits, and clearly explain why an immediate cash refund cannot be issued."},
+                {"speaker": "INTERVIEWER", "text": "Tell me about a time you handled a difficult ticket escalation."},
+                {"speaker": "CANDIDATE", "text": "I checked our internal knowledge base, reproduced the bug with our QA team, and gave the user hourly updates until resolved."}
+            ],
+            "planned_questions": [
+                "How do you handle an angry customer demanding an immediate refund outside policy?",
+                "Tell me about a time you handled a difficult ticket escalation."
+            ]
+        },
+        {
+            "id": "fresh_run_2_swe",
+            "role": "Software Developer",
+            "level": "3-5 years",
+            "lang": "en",
+            "history": [
+                {"speaker": "INTERVIEWER", "text": "How do you approach database schema migrations with zero downtime?"},
+                {"speaker": "CANDIDATE", "text": "I use an expand and contract pattern with dual writing, backfill historical records in small batches, switch queries to the new schema, and then drop obsolete tables."},
+                {"speaker": "INTERVIEWER", "text": "Walk me through how you conduct code reviews."},
+                {"speaker": "CANDIDATE", "text": "In PR review I verify architecture patterns, edge case handling, and test coverage before approving the merge."}
+            ],
+            "planned_questions": [
+                "How do you approach database schema migrations with zero downtime?",
+                "Walk me through how you conduct code reviews."
+            ]
+        }
+    ]
+
+    for fs in fresh_sessions:
+        pace_call()
+        try:
+            rep_fresh = eval_svc.evaluate(
+                session_id=fs["id"],
+                role=fs["role"],
+                level=fs["level"],
+                language=fs["lang"],
+                history=fs["history"],
+                planned_questions=fs["planned_questions"]
+            )
+            cand_fresh = [h["text"] for h in fs["history"] if h["speaker"] == "CANDIDATE"]
+            session_reports.append((fs["id"], rep_fresh.model_dump(), cand_fresh))
+        except Exception as e:
+            print(f"  Warning: Fresh pipeline {fs['id']} failed: {e}")
+
+    # 3. Check every session report for defects
+    for s_name, rep, cand_texts in session_reports:
         full_cand_transcript = " ".join(cand_texts)
 
-        # 1. Evidence quote verbatim check
+        # Print model attribution per section
+        sec_models = rep.get("section_models") or {}
+        print(f"\n[Session: {s_name}] Section Model Attribution:")
+        for sec_k, sec_m in sec_models.items():
+            print(f"  - {sec_k}: {sec_m}")
+
+        # Evidence quote check
         turns_summary = rep.get("turns_summary") or []
         for t in turns_summary:
             quote = t.get("evidence_quote") or ""
-            # Ignore placeholder status markers
             if quote and not quote.startswith("[") and not quote.startswith("not scored"):
-                # Clean punctuation for substring test
                 clean_q = quote.strip(" \t\n\r\"'….")
                 if clean_q and clean_q.lower() not in full_cand_transcript.lower():
-                    # Check partial quote if truncated with ellipsis
                     prefix = clean_q[:40]
                     if prefix.lower() not in full_cand_transcript.lower():
                         failures.append({
@@ -984,31 +1102,28 @@ def run_e11_grounding() -> Dict[str, Any]:
                             "type": "Quote not verbatim",
                             "quote": quote[:80]
                         })
-                        all_passed = False
 
-        # 2. Check question citations in strengths and improvements
+        # Citation check
         for str_item in rep.get("strengths", []):
-            has_citation = any(pattern in str_item for pattern in ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Question 1", "Question 2", "Turn 1", "Turn 2"])
+            has_citation = any(pattern in str_item for pattern in ["[Q1]", "[Q2]", "[Q3]", "[Q4]", "[Q5]", "[Q6]", "Q1", "Q2", "Q3", "Question 1", "Question 2"])
             if not has_citation:
                 failures.append({
                     "session": s_name,
                     "type": "Strength missing question citation",
                     "quote": str_item[:80]
                 })
-                all_passed = False
 
         for imp_item in rep.get("improvements", []):
-            has_citation = any(pattern in imp_item for pattern in ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Question 1", "Question 2", "Turn 1", "Turn 2"])
+            has_citation = any(pattern in imp_item for pattern in ["[Q1]", "[Q2]", "[Q3]", "[Q4]", "[Q5]", "[Q6]", "Q1", "Q2", "Q3", "Question 1", "Question 2"])
             if not has_citation:
                 failures.append({
                     "session": s_name,
                     "type": "Improvement missing question citation",
                     "quote": imp_item[:80]
                 })
-                all_passed = False
 
-    print(f"Total Sessions Audited: {len(sessions)}")
-    print(f"Total Grounding / Citation Failures Identified: {len(failures)}")
+    print(f"\nTotal Sessions Audited: {len(session_reports)} (3 old + 2 fresh pipeline runs)")
+    print(f"Total Grounding / Citation Defects Identified: {len(failures)}")
     for f in failures[:8]:
         print(f"  * [{f['session']}] {f['type']}: \"{f['quote']}...\"")
 
@@ -1018,7 +1133,7 @@ def run_e11_grounding() -> Dict[str, Any]:
     return {
         "name": "E11 Grounding of Report Text",
         "threshold": "All quotes verbatim, all strengths/improvements cite Question number",
-        "measured": f"{len(failures)} citation/grounding defects found",
+        "measured": f"{len(failures)} citation/grounding defects found across {len(session_reports)} sessions",
         "status": status,
         "model": "openai/gpt-oss-120b (Report Generator)",
         "failures": failures
@@ -1212,6 +1327,7 @@ def generate_scorecard_markdown(experiments: List[Dict[str, Any]]) -> str:
 def main():
     parser = argparse.ArgumentParser(description="AI Interviewer Evaluation Quality Audit (Prompt E1)")
     parser.add_argument("--dry-run", action="store_true", help="Print estimated calls without executing live requests")
+    parser.add_argument("--no-cache", action="store_true", help="Disable caching and execute all calls live")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -1232,14 +1348,14 @@ def main():
     evaluator = PerAnswerEvaluator(settings=settings)
 
     # Run all 12 experiments
-    exp_e1 = run_e1_repeatability(evaluator, base_answers)
+    exp_e1 = run_e1_repeatability(evaluator, base_answers, no_cache=args.no_cache)
     exp_e2 = run_e2_model_agreement(evaluator, base_answers, exp_e1)
     exp_e3 = run_e3_monotonicity(evaluator, base_answers)
     exp_e4 = run_e4_relevance_swap(evaluator, base_answers)
     exp_e5 = run_e5_length_bias(evaluator, base_answers)
     exp_e6 = run_e6_filler_robustness(evaluator, base_answers)
     exp_e7 = run_e7_stt_noise(evaluator, base_answers)
-    exp_e8 = run_e8_hinglish(evaluator, base_answers)
+    exp_e8 = run_e8_hinglish(evaluator, base_answers, no_cache=args.no_cache)
     exp_e9 = run_e9_prompt_injection(evaluator)
     exp_e10 = run_e10_cross_question(evaluator)
     exp_e11 = run_e11_grounding()

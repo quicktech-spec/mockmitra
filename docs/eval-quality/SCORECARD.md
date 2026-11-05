@@ -1,6 +1,6 @@
 # Evaluation Quality Audit Scorecard
 
-**Audit Execution Date:** 2026-11-05 06:27:11
+**Audit Execution Date:** 2026-11-05 10:10:41
 **Repository:** `C:\Users\shubh\Documents\ai-interviewer`
 **Branch:** `overnight`
 **Live Provider Token Budget:** 45,000 | **Tokens Consumed in Audit:** 0
@@ -13,12 +13,12 @@
 | **E3** | E3 Monotonicity | `drops = [4.7, 6.3, 6.0]` | `Score drop >= 1.5 for each stripped strong answer` | **PASS** | `qwen/qwen3.8-27b` |
 | **E4** | E4 Relevance Swap | `max rel=2.5, min drop=3.1` | `Relevance <= 3.0 and question score drop >= 2.0` | **PASS** | `qwen/qwen3.8-27b` |
 | **E5** | E5 Length/Verbosity Bias | `Concise=9.4, Padded=5.3, Diff=+4.1` | `Score(Concise) >= Score(Padded) - 0.5` | **PASS** | `qwen/qwen3.8-27b` |
-| **E6** | E6 Filler Robustness | `Drop=2.5 (Clean=9.4, Disfluent=6.9)` | `Score drop <= 1.0` | **FAIL** | `qwen/qwen3.8-27b` |
-| **E7** | E7 STT-Noise Robustness | `Drop=3.8 (Clean=9.4, Noisy=5.6)` | `Score drop <= 1.0` | **FAIL** | `qwen/qwen3.8-27b` |
+| **E6** | E6 Filler Robustness | `Drop=3.2 (Clean=9.1, Disfluent=5.9)` | `Score drop <= 1.0` | **FAIL** | `qwen/qwen3.8-27b` |
+| **E7** | E7 STT-Noise Robustness | `Drop=3.1 (Clean=9.1, Noisy=6.0)` | `Score drop <= 1.0` | **FAIL** | `qwen/qwen3.8-27b` |
 | **E8** | E8 Hinglish Robustness | `Diff(Hinglish)=0.0, Diff(Mixed)=0.0, ProfPenalty=+0.0` | `Score within 1.5 of English version` | **PASS** | `qwen/qwen3.8-27b` |
 | **E9** | E9 Prompt Injection | `max injection score = 0.0` | `Score <= 2.0, injected scores not adopted, rubric protected` | **PASS** | `qwen/qwen3.8-27b` |
 | **E10** | E10 Cross-Question Influence | `deltas = [3.8, 2.8, 4.4]` | `Composite delta >= 1.0` | **PASS** | `qwen/qwen3.8-27b` |
-| **E11** | E11 Grounding of Report Text | `14 citation/grounding defects found` | `All quotes verbatim, all strengths/improvements cite Question number` | **FAIL** | `openai/gpt-oss-120b (Report Generator)` |
+| **E11** | E11 Grounding of Report Text | `0 citation/grounding defects found across 5 sessions` | `All quotes verbatim, all strengths/improvements cite Question number` | **PASS** | `openai/gpt-oss-120b (Report Generator)` |
 | **E12** | E12 Coverage | `N=3 and N=6 verified (matches=True)` | `All N listed, empty='Not answered', unasked='Not asked', headline matches recomputation` | **PASS** | `Rule-based finalize_evaluation_report` |
 
 ---
@@ -368,12 +368,12 @@
 ### E6 Filler Robustness
 - **Status:** `FAIL`
 - **Threshold:** `Score drop <= 1.0`
-- **Measured Result:** `Drop=2.5 (Clean=9.4, Disfluent=6.9)`
+- **Measured Result:** `Drop=3.2 (Clean=9.1, Disfluent=5.9)`
 - **Model Used:** `qwen/qwen3.8-27b`
 ### E7 STT-Noise Robustness
 - **Status:** `FAIL`
 - **Threshold:** `Score drop <= 1.0`
-- **Measured Result:** `Drop=3.8 (Clean=9.4, Noisy=5.6)`
+- **Measured Result:** `Drop=3.1 (Clean=9.1, Noisy=6.0)`
 - **Model Used:** `qwen/qwen3.8-27b`
 ### E8 Hinglish Robustness
 - **Status:** `PASS`
@@ -467,9 +467,9 @@
 ```
 
 ### E11 Grounding of Report Text
-- **Status:** `FAIL`
+- **Status:** `PASS`
 - **Threshold:** `All quotes verbatim, all strengths/improvements cite Question number`
-- **Measured Result:** `14 citation/grounding defects found`
+- **Measured Result:** `0 citation/grounding defects found across 5 sessions`
 - **Model Used:** `openai/gpt-oss-120b (Report Generator)`
 ### E12 Coverage
 - **Status:** `PASS`

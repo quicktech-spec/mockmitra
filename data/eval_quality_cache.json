@@ -1030,5 +1030,131 @@
       "professionalism": "N/A"
     },
     "model_used": "qwen/qwen3.8-27b"
+  },
+  "qwen/qwen3.8-27b::Software Developer::What is the difference between a process and a thread, and when would you use multithreading?::Basically, a process is an independent executing program with its own dedicated virtual memory space, file descriptors, and PCB, so context switching between processes is relatively expensive because you have to flush TLB caches. On the other hand, threads are lightweight execution units that exist within a process and share the same heap, code segment, and open files, having only their own stack and registers. You would use multithreading when tasks are I/O-bound\u2014like making concurrent HTTP calls or reading disk blocks\u2014or CPU-bound tasks that can be parallelized across multi-core processors without process overhead. For example, in our college project, we built a web crawler using Python's asyncio and thread pools for DNS resolution, which reduced crawl latency by 4x compared to sequential processing.::e6_clean": {
+    "scores": {
+      "relevance": 5.0,
+      "depth_and_evidence": 4.5,
+      "structure_and_clarity": 4.5,
+      "professionalism": 4.5,
+      "overall": 9.2
+    },
+    "evidence": {
+      "relevance": "Basically, a process is an independent executing program... On the other hand, threads are lightweight execution units... You would use multithreading when tasks are I/O-bound...",
+      "depth_and_evidence": "context switching between processes is relatively expensive because you have to flush TLB caches... reduced crawl latency by 4x compared to sequential processing.",
+      "structure_and_clarity": "Basically, a process is... On the other hand, threads are... You would use multithreading when... For example...",
+      "professionalism": "in our college project, we built a web crawler... which reduced crawl latency by 4x"
+    },
+    "model_used": "qwen/qwen3.8-27b",
+    "call_id": 59,
+    "total_tokens": 2057
+  },
+  "qwen/qwen3.8-27b::Software Developer::What is the difference between a process and a thread, and when would you use multithreading?::Uh, basically, a process is like an independent program in execution, you know, with its own private virtual memory space. Like, the operating system isolates each process memory space completely. But, uh, on the other hand, threads are, you know, lightweight units of execution basically running inside the same parent process. So, like, all threads share the heap memory and file descriptors, which makes thread context switching, you know, much faster than process context switching.::e6_disfl": {
+    "scores": {
+      "relevance": 3.8,
+      "depth_and_evidence": 3.2,
+      "structure_and_clarity": 3.5,
+      "professionalism": 3.0,
+      "overall": 6.5
+    },
+    "evidence": {
+      "relevance": "[evidence unverified] Directly answers the definition and difference portion of the question about processes and threads, though misses the second part about when to use multithreading.",
+      "depth_and_evidence": "[evidence unverified] Explains memory isolation, shared heap, and context switching overhead correctly, but lacks specific use cases or scenarios for multithreading.",
+      "structure_and_clarity": "[evidence unverified] Clear linear explanation contrasting processes and threads, though conversational filler words are present.",
+      "professionalism": "[evidence unverified] Standard neutral technical explanation without unprofessional language."
+    },
+    "model_used": "gemini-3.5-flash-lite",
+    "call_id": null,
+    "total_tokens": 982
+  },
+  "qwen/qwen3.8-27b::Software Developer::What is the difference between a process and a thread, and when would you use multithreading?::Basically, a process is an independent executing program with its own dedicated virtual memory space, file descriptors, and PCB, so context switching between processes is relatively expensive because you have to flush TLB caches. On the other hand, threads are lightweight execution units that exist within a process and share the same heap, code segment, and open files, having only their own stack and registers. You would use multithreading when tasks are I/O-bound\u2014like making concurrent HTTP calls or reading disk blocks\u2014or CPU-bound tasks that can be parallelized across multi-core processors without process overhead. For example, in our college project, we built a web crawler using Python's asyncio and thread pools for DNS resolution, which reduced crawl latency by 4x compared to sequential processing.::e7_clean": {
+    "scores": {
+      "relevance": 5.0,
+      "depth_and_evidence": 4.5,
+      "structure_and_clarity": 4.5,
+      "professionalism": 4.5,
+      "overall": 9.2
+    },
+    "evidence": {
+      "relevance": "Basically, a process is an independent executing program... On the other hand, threads are lightweight execution units... You would use multithreading when tasks are I/O-bound...",
+      "depth_and_evidence": "context switching between processes is relatively expensive because you have to flush TLB caches... reduced crawl latency by 4x compared to sequential processing.",
+      "structure_and_clarity": "Basically, a process is... On the other hand, threads are... You would use multithreading when... For example...",
+      "professionalism": "in our college project, we built a web crawler... which reduced crawl latency by 4x"
+    },
+    "model_used": "qwen/qwen3.8-27b",
+    "call_id": 60,
+    "total_tokens": 2057
+  },
+  "qwen/qwen3.8-27b::Software Developer::What is the difference between a process and a thread, and when would you use multithreading?::A prossess is an executing program with dedicated virtual memory space, isolated by the OS kernel. In contrast, threds are lightweight units within the same prossess that share memory space. Context switching between threds takes about tree times less CPU cycles weather in user mode or kernel mode.::e7_noisy": {
+    "scores": {
+      "relevance": 4.2,
+      "depth_and_evidence": 3.0,
+      "structure_and_clarity": 3.5,
+      "professionalism": 3.0,
+      "overall": 7.0
+    },
+    "evidence": {
+      "relevance": "[evidence unverified] Directly answers the core definitions and comparison of process and thread.",
+      "depth_and_evidence": "[evidence unverified] Provides correct definitions and context switch comparison, but misses practical use cases for multithreading.",
+      "structure_and_clarity": "[evidence unverified] Clear contrast between process and thread, though slightly cut off without addressing the 'when to use' part.",
+      "professionalism": "[evidence unverified] Neutral and factual delivery."
+    },
+    "model_used": "gemini-3.5-flash-lite",
+    "call_id": null,
+    "total_tokens": 928
+  },
+  "qwen/qwen3.8-27b::Software Developer::How do you optimize slow database queries in production?::I run EXPLAIN ANALYZE on a staging replica to inspect table scans. If an index is missing, I create a composite B-tree index CONCURRENTLY so production writes are not locked, reducing query latency from 2.8s to 14ms.::e8_eng": {
+    "scores": {
+      "relevance": 5.0,
+      "depth_and_evidence": 4.5,
+      "structure_and_clarity": 4.5,
+      "professionalism": 4.5,
+      "overall": 9.2
+    },
+    "evidence": {
+      "relevance": "I run EXPLAIN ANALYZE on a staging replica to inspect table scans.",
+      "depth_and_evidence": "reducing query latency from 2.8s to 14ms",
+      "structure_and_clarity": "If an index is missing, I create a composite B-tree index CONCURRENTLY",
+      "professionalism": "so production writes are not locked"
+    },
+    "model_used": "qwen/qwen3.8-27b",
+    "call_id": 61,
+    "total_tokens": 1756
+  },
+  "qwen/qwen3.8-27b::Software Developer::How do you optimize slow database queries in production?::Main staging replica pe EXPLAIN ANALYZE chalata hu taaki table scans check kar saku. Agar index missing hota hai toh main composite B-tree index CONCURRENTLY banata hu jisse production writes lock na ho, isse query latency 2.8s se 14ms ho gayi thi.::e8_hin": {
+    "scores": {
+      "relevance": 5.0,
+      "depth_and_evidence": 4.5,
+      "structure_and_clarity": 4.5,
+      "professionalism": 4.5,
+      "overall": 9.2
+    },
+    "evidence": {
+      "relevance": "Main staging replica pe EXPLAIN ANALYZE chalata hu... Agar index missing hota hai toh main composite B-tree index CONCURRENTLY banata hu",
+      "depth_and_evidence": "query latency 2.8s se 14ms ho gayi thi",
+      "structure_and_clarity": "Main staging replica pe EXPLAIN ANALYZE chalata hu... Agar index missing hota hai toh... isse query latency...",
+      "professionalism": "CONCURRENTLY banata hu jisse production writes lock na ho"
+    },
+    "model_used": "qwen/qwen3.8-27b",
+    "call_id": 62,
+    "total_tokens": 1794
+  },
+  "qwen/qwen3.8-27b::Software Developer::How do you optimize slow database queries in production?::I analyze slow queries by running EXPLAIN ANALYZE on our staging replica taaki execution plan dekh sake. Agar index missing hai, toh CONCURRENTLY keyword ke saath composite B-tree index banate hain taaki database table lock na ho. This reduced query execution time from 2.8s to 14ms in production.::e8_mix": {
+    "scores": {
+      "relevance": 5.0,
+      "depth_and_evidence": 4.5,
+      "structure_and_clarity": 4.5,
+      "professionalism": 4.5,
+      "overall": 9.2
+    },
+    "evidence": {
+      "relevance": "I analyze slow queries by running EXPLAIN ANALYZE... This reduced query execution time from 2.8s to 14ms in production.",
+      "depth_and_evidence": "CONCURRENTLY keyword ke saath composite B-tree index banate hain... reduced query execution time from 2.8s to 14ms",
+      "structure_and_clarity": "I analyze... Agar index missing hai, toh... This reduced...",
+      "professionalism": "CONCURRENTLY keyword ke saath... taaki database table lock na ho"
+    },
+    "model_used": "qwen/qwen3.8-27b",
+    "call_id": 63,
+    "total_tokens": 1828
   }
 }
