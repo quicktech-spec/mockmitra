@@ -464,6 +464,15 @@ class InterviewEngine:
                         "dimensions": {"relevance": 0.0, "depth_and_evidence": 0.0, "structure_and_clarity": 0.0, "professionalism": 0.0}
                     }
 
+            # Attach delivery analytics if available (Prompt X1)
+            q_delivery = None
+            if recorded and recorded.get("delivery"):
+                q_delivery = recorded.get("delivery")
+            elif hasattr(self, "history"):
+                cand_turns = [h for h in self.history if h.get("speaker") == "candidate" and h.get("delivery")]
+                if q_idx < len(cand_turns):
+                    q_delivery = cand_turns[q_idx].get("delivery")
+
             if res is not None and str(res.get("status", "")).lower() == "scored":
                 dims = res.get("dimensions") or {}
                 rel = dims.get("relevance", res.get("score", 5.0))
@@ -496,7 +505,8 @@ class InterviewEngine:
                     "ideal_points_missed": res.get("ideal_points_missed", []),
                     "model_used": res.get("model_used", getattr(self.settings, "per_answer_model", "qwen/qwen3.8-27b")),
                     "had_fallback": bool(res.get("had_fallback", False)),
-                    "had_429_retry": bool(res.get("had_429_retry", False))
+                    "had_429_retry": bool(res.get("had_429_retry", False)),
+                    "delivery": q_delivery
                 })
             elif res is not None and str(res.get("status", "")).lower() in ("scoring_unavailable", "failed", "unscored", "answer recorded - scoring unavailable"):
                 plan_q_src = getattr(main_plan_qs[q_idx], "source", "bank") if q_idx < len(main_plan_qs) else "bank"
@@ -663,12 +673,37 @@ class InterviewEngine:
     def _save_turn_to_db(self, speaker: str, text: str, state: str, timings: dict = None):
         """Persists turn to SQLite if db session is available."""
         self.turn_order += 1
-        self.history.append({"speaker": speaker, "text": text, "state": state})
+        timings = timings or {}
+        delivery = timings.get("delivery")
+        if delivery is None and speaker == "candidate":
+            from backend.interview.delivery import analyze_delivery_metrics
+            segs = timings.get("segments", [])
+            sp_s = timings.get("speech_seconds")
+            tot_s = timings.get("total_seconds")
+            th_s = timings.get("thinking_time_s", 0.0)
+            is_cross = (state == "follow_up")
+            delivery = analyze_delivery_metrics(
+                segments=segs,
+                raw_text=text,
+                thinking_time_s=th_s,
+                is_cross=is_cross,
+                override_speech_s=sp_s,
+                override_total_s=tot_s
+            )
+            timings["delivery"] = delivery
+
+        self.history.append({"speaker": speaker, "text": text, "state": state, "timings": timings, "delivery": delivery})
 
         if self.db:
             try:
                 from backend.db.models import InterviewTurn
-                timings = timings or {}
+                sp_sec = delivery.get("speech_seconds", 0.0) if delivery else timings.get("speech_seconds", 0.0)
+                tot_sec = delivery.get("total_seconds", 0.0) if delivery else timings.get("total_seconds", 0.0)
+                w_cnt = delivery.get("word_count", 0) if delivery else timings.get("word_count", 0)
+                th_sec = delivery.get("thinking_time_s", 0.0) if delivery else timings.get("thinking_time_s", 0.0)
+                lp_sec = delivery.get("longest_pause_s", 0.0) if delivery else timings.get("longest_pause_s", 0.0)
+                seg_lst = delivery.get("segments", []) if delivery else timings.get("segments", [])
+
                 turn = InterviewTurn(
                     session_id=self.session_id,
                     organization_id=self.organization_id,
@@ -681,6 +716,12 @@ class InterviewEngine:
                     llm_time=timings.get("llm_time", 0.0),
                     tts_time=timings.get("tts_time", 0.0),
                     total_turn_time=timings.get("total_turn_time", 0.0),
+                    speech_seconds=sp_sec,
+                    total_seconds=tot_sec,
+                    word_count=w_cnt,
+                    thinking_time_s=th_sec,
+                    longest_pause_s=lp_sec,
+                    segments=seg_lst
                 )
                 self.db.add(turn)
                 self.db.commit()

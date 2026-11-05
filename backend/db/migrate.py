@@ -54,6 +54,32 @@ def run_migrations(engine):
                         )
                         conn.commit()
 
+                if table == "interview_turns":
+                    if "speech_seconds" not in existing_cols:
+                        logger.info("Migrating interview_turns: adding speech_seconds column")
+                        conn.exec_driver_sql("ALTER TABLE interview_turns ADD COLUMN speech_seconds REAL DEFAULT 0.0;")
+                        conn.commit()
+                    if "total_seconds" not in existing_cols:
+                        logger.info("Migrating interview_turns: adding total_seconds column")
+                        conn.exec_driver_sql("ALTER TABLE interview_turns ADD COLUMN total_seconds REAL DEFAULT 0.0;")
+                        conn.commit()
+                    if "word_count" not in existing_cols:
+                        logger.info("Migrating interview_turns: adding word_count column")
+                        conn.exec_driver_sql("ALTER TABLE interview_turns ADD COLUMN word_count INTEGER DEFAULT 0;")
+                        conn.commit()
+                    if "thinking_time_s" not in existing_cols:
+                        logger.info("Migrating interview_turns: adding thinking_time_s column")
+                        conn.exec_driver_sql("ALTER TABLE interview_turns ADD COLUMN thinking_time_s REAL DEFAULT 0.0;")
+                        conn.commit()
+                    if "longest_pause_s" not in existing_cols:
+                        logger.info("Migrating interview_turns: adding longest_pause_s column")
+                        conn.exec_driver_sql("ALTER TABLE interview_turns ADD COLUMN longest_pause_s REAL DEFAULT 0.0;")
+                        conn.commit()
+                    if "segments" not in existing_cols:
+                        logger.info("Migrating interview_turns: adding segments column")
+                        conn.exec_driver_sql("ALTER TABLE interview_turns ADD COLUMN segments JSON DEFAULT '[]';")
+                        conn.commit()
+
                 if table == "call_logs":
                     if "key_slot" not in existing_cols:
                         logger.info("Migrating call_logs: adding key_slot column")

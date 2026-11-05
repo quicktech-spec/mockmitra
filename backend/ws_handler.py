@@ -199,6 +199,21 @@ class InterviewWebSocketHandler:
         self._current_turn_mode = mode
         self._current_turn_vad_wait_s = vad_wait_s
         self.last_vad_state = None
+
+        # Capture delivery snapshot before reset (Prompt X1)
+        vad_segments = self.vad_detector.get_segments()
+        speech_s = self.vad_detector.speech_duration_s
+        first_s = self.vad_detector.first_speech_time_s
+        last_s = self.vad_detector.last_speech_time_s
+        th_s = first_s if first_s is not None else 0.0
+        tot_s = (last_s - first_s) if (first_s is not None and last_s is not None and last_s >= first_s) else speech_s
+        self._current_turn_delivery_snapshot = {
+            "segments": vad_segments,
+            "speech_seconds": speech_s,
+            "total_seconds": tot_s,
+            "thinking_time_s": th_s
+        }
+
         self.vad_detector.reset()
         self.is_processing_turn = True
         self.turn_id += 1
@@ -569,10 +584,20 @@ class InterviewWebSocketHandler:
                         "speculative": True
                     })
 
+                deliv_snap = getattr(self, "_current_turn_delivery_snapshot", None) or {}
+                turn_timings = {
+                    "speech_seconds": deliv_snap.get("speech_seconds", 0.0),
+                    "total_seconds": deliv_snap.get("total_seconds", 0.0),
+                    "thinking_time_s": deliv_snap.get("thinking_time_s", 0.0),
+                    "segments": deliv_snap.get("segments", []),
+                    "stt_time": (t_stt_done - t0_stt) if ('t_stt_done' in locals() and 't0_stt' in locals()) else 0.0,
+                    "llm_time": (t_llm_done - t0_llm) if ('t_llm_done' in locals() and 't0_llm' in locals()) else 0.0,
+                }
                 reply, is_done = await asyncio.to_thread(
                     self.engine.confirm_candidate_turn,
                     candidate_text,
-                    spec["raw_reply"]
+                    spec["raw_reply"],
+                    turn_timings
                 )
 
                 total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6
@@ -689,7 +714,15 @@ class InterviewWebSocketHandler:
                     self.tracer.log_event("CANDIDATE_ANSWER", tracer_payload)
 
                 t0_llm = time.perf_counter()
-                reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text)
+                deliv_snap = getattr(self, "_current_turn_delivery_snapshot", None) or {}
+                turn_timings = {
+                    "speech_seconds": deliv_snap.get("speech_seconds", 0.0),
+                    "total_seconds": deliv_snap.get("total_seconds", 0.0),
+                    "thinking_time_s": deliv_snap.get("thinking_time_s", 0.0),
+                    "segments": deliv_snap.get("segments", []),
+                    "stt_time": (t_stt_done - t0_stt) if ('t_stt_done' in locals() and 't0_stt' in locals()) else 0.0,
+                }
+                reply, is_done = await asyncio.to_thread(self.engine.process_candidate_turn, candidate_text, turn_timings)
                 t_llm_done = time.perf_counter()
 
                 total_planned = len(self.engine.main_questions) if self.engine.main_questions else 6

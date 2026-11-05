@@ -187,6 +187,8 @@ class StreamingVADDetector:
         self.first_speech_time_s: Optional[float] = None
         self.last_speech_time_s: Optional[float] = None
         self.session_start_time = time.perf_counter()
+        self.segments: list[tuple[float, float]] = []
+        self._current_segment_start: Optional[float] = None
 
     def process_chunk(self, chunk_pcm: Union[bytes, np.ndarray]) -> VADChunkResult:
         """
@@ -231,8 +233,11 @@ class StreamingVADDetector:
             self.speech_chunks_count += 1
             self.consecutive_silence_chunks = 0
             self.last_speech_time_s = total_time_s
+            chunk_start = round(total_time_s - self.chunk_duration_s, 3)
+            if self._current_segment_start is None:
+                self._current_segment_start = chunk_start
             if self.first_speech_time_s is None:
-                self.first_speech_time_s = total_time_s
+                self.first_speech_time_s = chunk_start
 
             accumulated_speech_s = self.speech_chunks_count * self.chunk_duration_s
             if accumulated_speech_s >= self.min_speech_duration_s:
@@ -247,6 +252,10 @@ class StreamingVADDetector:
                 # Transition to pause only after hangover window (200ms)
                 if silence_duration > self.hangover_s:
                     self.state = "pause"
+                    if self._current_segment_start is not None and self.last_speech_time_s is not None:
+                        if self.last_speech_time_s >= self._current_segment_start:
+                            self.segments.append((round(self._current_segment_start, 3), round(self.last_speech_time_s, 3)))
+                        self._current_segment_start = None
 
         speech_duration = self.speech_chunks_count * self.chunk_duration_s
         silence_duration = self.consecutive_silence_chunks * self.chunk_duration_s
@@ -288,6 +297,14 @@ class StreamingVADDetector:
     @property
     def silence_duration_s(self) -> float:
         return round(self.consecutive_silence_chunks * self.chunk_duration_s, 3)
+
+    def get_segments(self) -> list[tuple[float, float]]:
+        """Returns the list of (start_s, end_s) voiced segments recorded during this turn."""
+        segs = list(self.segments)
+        if self._current_segment_start is not None and self.last_speech_time_s is not None:
+            if self.last_speech_time_s >= self._current_segment_start:
+                segs.append((round(self._current_segment_start, 3), round(self.last_speech_time_s, 3)))
+        return segs
 
     def get_audio_bytes(self) -> bytes:
         """Returns the accumulated PCM16 audio bytes."""

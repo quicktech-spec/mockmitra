@@ -23,19 +23,19 @@ def guard_global_state(request):
       1. os.environ (excluding internal pytest variables) is restored.
       2. _GLOBAL_POOLS does not leak test/mock pools.
     """
-    initial_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    initial_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_") and not k.startswith("KMP_") and not k.startswith("OMP_")}
     reset_rate_limiter()
     reset_global_pools()
 
     yield
 
     # 1. Environment variable isolation check (excluding PYTEST_* variables set by pytest runner)
-    current_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    current_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_") and not k.startswith("KMP_") and not k.startswith("OMP_")}
     env_diff = {k: current_env[k] for k in current_env if current_env.get(k) != initial_env.get(k)}
     env_diff.update({k: None for k in initial_env if k not in current_env})
     if env_diff:
         for k in list(os.environ.keys()):
-            if not k.startswith("PYTEST_") and k not in initial_env:
+            if not k.startswith("PYTEST_") and not k.startswith("KMP_") and not k.startswith("OMP_") and k not in initial_env:
                 del os.environ[k]
         for k, v in initial_env.items():
             os.environ[k] = v

@@ -39,6 +39,12 @@ class InterviewTurn(Base):
     llm_time = Column(Float, default=0.0)
     tts_time = Column(Float, default=0.0)
     total_turn_time = Column(Float, default=0.0)
+    speech_seconds = Column(Float, default=0.0)
+    total_seconds = Column(Float, default=0.0)
+    word_count = Column(Integer, default=0)
+    thinking_time_s = Column(Float, default=0.0)
+    longest_pause_s = Column(Float, default=0.0)
+    segments = Column(JSON, default=list)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     session = relationship("InterviewSession", back_populates="turns")

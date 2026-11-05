@@ -1583,3 +1583,12 @@ a:focus-visible {
     width: 100%;
   }
 }
+
+/* Print Media Formatting (Prompt X1) */
+@media print {
+  .delivery-section,
+  .delivery-table {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+}

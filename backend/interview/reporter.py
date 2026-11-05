@@ -145,6 +145,63 @@ def format_session_markdown(
             for fn in fallback_notes:
                 md += f"{fn}\n"
 
+    # 7. Delivery & Pace (not scored) - Prompt X1
+    md += "\n---\n\n## 7. Delivery & Pace (not scored)\n\n"
+    deliv_rows = getattr(report, "delivery_summary", []) or []
+    if not deliv_rows and summary_rows:
+        deliv_rows = [r.get("delivery") for r in summary_rows if r.get("delivery")]
+
+    md += "| Question # | Answer Duration | Pace (WPM) | Filler Rate | Longest Pause | Thinking Time | Notes |\n"
+    md += "|:----------:|:---------------:|:----------:|:-----------:|:-------------:|:-------------:|:-----:|\n"
+
+    rows_to_render = deliv_rows if deliv_rows else summary_rows
+
+    if rows_to_render:
+        for idx, row in enumerate(rows_to_render, start=1):
+            d = row.get("delivery") if (isinstance(row, dict) and "delivery" in row) else row
+            q_num = (d.get("question_number") if isinstance(d, dict) else None) or (row.get("question_number") if isinstance(row, dict) else None) or idx
+            if not d or not isinstance(d, dict) or d.get("speech_seconds") is None:
+                md += f"| Q{q_num} | n/a | n/a | n/a | n/a | n/a | n/a |\n"
+            else:
+                dur_s = d.get("total_seconds") or d.get("speech_seconds") or 0.0
+                dur_lbl = d.get("duration_label", "n/a")
+                dur_str = f"{dur_s:.1f}s ({dur_lbl})" if dur_lbl != "n/a" else f"{dur_s:.1f}s"
+
+                wpm = d.get("words_per_minute")
+                pace_lbl = d.get("pace_label", "n/a")
+                wpm_str = f"{wpm:.0f} wpm ({pace_lbl})" if (wpm is not None and pace_lbl != "n/a") else "n/a"
+
+                fr = d.get("filler_rate")
+                fr_str = f"{fr:.1f}%" if fr is not None else "n/a"
+
+                lp = d.get("longest_pause_s")
+                pause_lbl = d.get("pause_label", "Normal")
+                lp_str = f"{lp:.1f}s ({pause_lbl})" if lp is not None else "n/a"
+
+                tt = d.get("thinking_time_s")
+                tt_str = f"{tt:.1f}s" if tt is not None else "n/a"
+
+                notes_parts = []
+                if pace_lbl != "n/a":
+                    notes_parts.append(f"{pace_lbl} pace")
+                if dur_lbl != "n/a":
+                    notes_parts.append(f"{dur_lbl} duration")
+                if pause_lbl == "long pause":
+                    notes_parts.append("Long pause")
+                notes_str = ", ".join(notes_parts) if notes_parts else "Normal"
+
+                md += f"| Q{q_num} | {dur_str} | {wpm_str} | {fr_str} | {lp_str} | {tt_str} | {notes_str} |\n"
+    else:
+        md += "| Q1 | n/a | n/a | n/a | n/a | n/a | n/a |\n"
+
+    coaching_lines = getattr(report, "delivery_coaching", []) or []
+    if coaching_lines:
+        md += "\n### Delivery Coaching\n"
+        for line in coaching_lines[:3]:
+            md += f"- {line}\n"
+
+    md += "\n*Caveat: Speech recognition may drop some filler words, so filler counts can be under-reported.*\n"
+
     from backend.interview.roles import resolve_role
     role_info = resolve_role(role)
     is_draft = getattr(report, "is_draft_bank", False) or (getattr(role_info, "is_draft", False) if role_info else False)

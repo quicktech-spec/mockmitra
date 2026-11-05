@@ -293,6 +293,56 @@ export default function App() {
             { question: 'Tell me about a challenging bug you fixed.', status: 'Scored', candidate_text: 'I used tracing tools...', score: 8.5 },
             { question: 'How do you manage client expectations?', status: 'Scored', candidate_text: 'I communicate early and often...', score: 8.0 },
             { question: 'Where do you see yourself in three years?', status: 'Scored', candidate_text: 'Leading architectural design...', score: 8.8 }
+          ],
+          delivery_summary: [
+            {
+              question_number: 1,
+              question_label: 'Q1',
+              speech_seconds: 45.2,
+              total_seconds: 48.0,
+              word_count: 102,
+              thinking_time_s: 2.1,
+              longest_pause_s: 1.2,
+              words_per_minute: 135.4,
+              filler_rate: 1.8,
+              pace_label: 'Good',
+              duration_label: 'Good',
+              pause_label: 'Normal',
+              is_cross: false
+            },
+            {
+              question_number: 2,
+              question_label: 'Q2',
+              speech_seconds: 18.0,
+              total_seconds: 19.5,
+              word_count: 52,
+              thinking_time_s: 1.4,
+              longest_pause_s: 0.8,
+              words_per_minute: 173.3,
+              filler_rate: 4.2,
+              pace_label: 'Fast',
+              duration_label: 'Short',
+              pause_label: 'Normal',
+              is_cross: false
+            },
+            {
+              question_number: 3,
+              question_label: 'Q3',
+              speech_seconds: null,
+              total_seconds: null,
+              word_count: null,
+              thinking_time_s: null,
+              longest_pause_s: null,
+              words_per_minute: null,
+              filler_rate: null,
+              pace_label: 'n/a',
+              duration_label: 'n/a',
+              pause_label: 'n/a',
+              is_cross: false
+            }
+          ],
+          delivery_coaching: [
+            'Your pace was fast in Q2 (173 wpm); try slowing down slightly to let key points sink in.'
           ]
         });
       }
@@ -1945,6 +1995,139 @@ export default function App() {
                     )}
                   </tbody>
                 </table>
+                </div>
+              </div>
+
+              {/* 7. Delivery & Pace (not scored) - Prompt X1 */}
+              <div className="per-answer-section delivery-section" style={{ marginTop: '24px' }} data-testid="delivery-section">
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  7. Delivery & Pace (not scored)
+                </h2>
+                <div className="table-responsive">
+                  <table className="per-answer-table delivery-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '50px' }}>#</th>
+                        <th style={{ width: '140px' }}>Answer Duration</th>
+                        <th style={{ width: '140px' }}>Pace (WPM)</th>
+                        <th style={{ width: '110px' }}>Filler Rate</th>
+                        <th style={{ width: '130px' }}>Longest Pause</th>
+                        <th style={{ width: '110px' }}>Thinking Time</th>
+                        <th>Delivery Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        const delivList = evaluationReport?.delivery_summary && evaluationReport.delivery_summary.length > 0
+                          ? evaluationReport.delivery_summary
+                          : (turnsSummary && turnsSummary.length > 0 ? turnsSummary.map((t, i) => t.delivery || { question_number: i + 1 }) : []);
+                        
+                        if (delivList.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '16px' }}>
+                                n/a (No delivery metrics recorded)
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return delivList.map((d, dIdx) => {
+                          const qNum = d?.question_number || dIdx + 1;
+                          const hasData = d && d.speech_seconds != null && d.speech_seconds !== undefined;
+                          if (!hasData) {
+                            return (
+                              <tr key={dIdx}>
+                                <td style={{ fontWeight: 600 }}>Q{qNum}</td>
+                                <td>n/a</td>
+                                <td>n/a</td>
+                                <td>n/a</td>
+                                <td>n/a</td>
+                                <td>n/a</td>
+                                <td>n/a</td>
+                              </tr>
+                            );
+                          }
+
+                          const durSec = d.total_seconds || d.speech_seconds || 0.0;
+                          const durLbl = d.duration_label || 'n/a';
+                          const durPillBg = durLbl === 'Good' ? 'rgba(45, 212, 191, 0.15)' : 'rgba(251, 146, 60, 0.15)';
+                          const durPillCol = durLbl === 'Good' ? '#2DD4BF' : '#FB923C';
+
+                          const wpmVal = d.words_per_minute;
+                          const paceLbl = d.pace_label || 'n/a';
+                          const pacePillBg = paceLbl === 'Good' ? 'rgba(45, 212, 191, 0.15)' : (paceLbl === 'Fast' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(251, 146, 60, 0.15)');
+                          const pacePillCol = paceLbl === 'Good' ? '#2DD4BF' : (paceLbl === 'Fast' ? '#F87171' : '#FB923C');
+
+                          const frVal = d.filler_rate != null ? `${Number(d.filler_rate).toFixed(1)}%` : 'n/a';
+                          const lpVal = d.longest_pause_s != null ? `${Number(d.longest_pause_s).toFixed(1)}s` : 'n/a';
+                          const pauseLbl = d.pause_label || 'Normal';
+                          const pausePillBg = pauseLbl === 'long pause' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(156, 163, 175, 0.15)';
+                          const pausePillCol = pauseLbl === 'long pause' ? '#F87171' : '#9CA3AF';
+
+                          const ttVal = d.thinking_time_s != null ? `${Number(d.thinking_time_s).toFixed(1)}s` : 'n/a';
+
+                          const noteItems = [];
+                          if (paceLbl !== 'n/a') noteItems.push(`${paceLbl} pace`);
+                          if (durLbl !== 'n/a') noteItems.push(`${durLbl} duration`);
+                          if (pauseLbl === 'long pause') noteItems.push('Long pause');
+                          const notesStr = noteItems.join(', ') || 'Normal';
+
+                          return (
+                            <tr key={dIdx}>
+                              <td style={{ fontWeight: 600 }}>Q{qNum}</td>
+                              <td>
+                                {durSec.toFixed(1)}s{' '}
+                                {durLbl !== 'n/a' && (
+                                  <span style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: '4px', background: durPillBg, color: durPillCol, fontWeight: 600 }}>
+                                    {durLbl}
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                {wpmVal != null ? `${Math.round(wpmVal)} wpm` : 'n/a'}{' '}
+                                {paceLbl !== 'n/a' && (
+                                  <span style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: '4px', background: pacePillBg, color: pacePillCol, fontWeight: 600 }}>
+                                    {paceLbl}
+                                  </span>
+                                )}
+                              </td>
+                              <td>{frVal}</td>
+                              <td>
+                                {lpVal}{' '}
+                                {pauseLbl === 'long pause' && (
+                                  <span style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: '4px', background: pausePillBg, color: pausePillCol, fontWeight: 600 }}>
+                                    {pauseLbl}
+                                  </span>
+                                )}
+                              </td>
+                              <td>{ttVal}</td>
+                              <td style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{notesStr}</td>
+                            </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Deterministic Coaching Lines */}
+                {evaluationReport?.delivery_coaching && evaluationReport.delivery_coaching.length > 0 && (
+                  <div style={{ marginTop: '12px', padding: '10px 14px', borderRadius: '6px', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--accent-teal)', marginBottom: '4px' }}>
+                      Delivery Coaching:
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                      {evaluationReport.delivery_coaching.slice(0, 3).map((line, cIdx) => (
+                        <li key={cIdx}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Delivery Caveat */}
+                <div className="delivery-caveat" style={{ marginTop: '8px', fontSize: '0.80rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                  Speech recognition may drop some filler words, so filler counts can be under-reported.
                 </div>
               </div>
 

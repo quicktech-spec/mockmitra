@@ -169,6 +169,8 @@ class EvaluationReport(BaseModel):
     scored_turns_count: int = Field(default=0)
     had_fallback: bool = Field(default=False)
     turns_summary: List[Dict[str, Any]] = Field(default_factory=list)
+    delivery_summary: List[Dict[str, Any]] = Field(default_factory=list)
+    delivery_coaching: List[str] = Field(default_factory=list)
     difficulty_mode: str = Field(default="adaptive")
     section_models: Dict[str, str] = Field(default_factory=dict)
 
@@ -935,6 +937,48 @@ def _finalize_evaluation_report(
         report.scores.structure_and_clarity = round((top_dims_10["structure_and_clarity"] / 10.0) * 4.0 + 1.0, 1)
         report.scores.professionalism = round((top_dims_10["professionalism"] / 10.0) * 4.0 + 1.0, 1)
     report.turns_summary = turns_summary
+
+    # Delivery Analytics Section 7 (Prompt X1) - strictly unscored
+    from backend.interview.delivery import generate_delivery_coaching, analyze_delivery_metrics
+    delivery_summary = []
+    for idx_d, t_d in enumerate(turns_summary, start=1):
+        d_val = t_d.get("delivery")
+        q_num_d = t_d.get("question_number") or idx_d
+        q_label_d = f"Q{q_num_d}"
+        if d_val and isinstance(d_val, dict):
+            entry_d = dict(d_val)
+            entry_d["question_number"] = q_num_d
+            entry_d["question_label"] = q_label_d
+            delivery_summary.append(entry_d)
+        else:
+            ans_text_d = t_d.get("main_answer") or t_d.get("answer") or ""
+            is_valid_d = is_valid_candidate_answer(ans_text_d, str(t_d.get("status", "")))
+            if is_valid_d and ans_text_d:
+                synth_d = analyze_delivery_metrics(segments=[], raw_text=ans_text_d, is_cross=False)
+                synth_d["question_number"] = q_num_d
+                synth_d["question_label"] = q_label_d
+                delivery_summary.append(synth_d)
+                t_d["delivery"] = synth_d
+            else:
+                blank_d = {
+                    "question_number": q_num_d,
+                    "question_label": q_label_d,
+                    "speech_seconds": None,
+                    "total_seconds": None,
+                    "word_count": None,
+                    "thinking_time_s": None,
+                    "longest_pause_s": None,
+                    "words_per_minute": None,
+                    "filler_rate": None,
+                    "pace_label": "n/a",
+                    "duration_label": "n/a",
+                    "pause_label": "n/a",
+                    "is_cross": False
+                }
+                delivery_summary.append(blank_d)
+                t_d["delivery"] = blank_d
+    report.delivery_summary = delivery_summary
+    report.delivery_coaching = generate_delivery_coaching(delivery_summary)
 
     # Section 5 rule: Exemplary STAR answer must use the lowest-scoring SCORED question that has a real answer.
     # Never an unanswered or unscorable question. If none, omit with "N/A".
