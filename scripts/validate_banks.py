@@ -211,6 +211,34 @@ def main():
             all_violations[q["bank"]].append(f"Globally duplicate question ID: '{qid}'.")
         seen_ids.add(qid)
 
+    # Cross-bank near-duplicate check (difflib >= 0.85, flag only)
+    cross_bank_duplicates: List[Dict[str, Any]] = []
+    seen_pairs = set()
+    for i in range(len(all_questions)):
+        for j in range(i + 1, len(all_questions)):
+            q1 = all_questions[i]
+            q2 = all_questions[j]
+            if q1["bank"] == q2["bank"]:
+                continue
+            pair_key = tuple(sorted([q1["id"], q2["id"]]))
+            if pair_key in seen_pairs:
+                continue
+            seen_pairs.add(pair_key)
+
+            if q1["normalized"] == q2["normalized"]:
+                sim = 1.0
+            else:
+                sim = difflib.SequenceMatcher(None, q1["normalized"], q2["normalized"]).ratio()
+
+            if sim >= 0.85:
+                cross_bank_duplicates.append({
+                    "q1": q1,
+                    "q2": q2,
+                    "similarity": sim
+                })
+
+    cross_bank_duplicates.sort(key=lambda x: x["similarity"], reverse=True)
+
     # Print results per bank
     total_violation_count = 0
     print("================================================================================")
@@ -227,7 +255,24 @@ def main():
 
     print("--------------------------------------------------------------------------------")
     print(f"Total Banks Scanned : {len(yaml_files)}")
+    print("Baseline Total Banks Scanned : 7")
     print(f"Total Violations    : {total_violation_count}")
+    print("================================================================================\n")
+
+    print("================================================================================")
+    print("CROSS-BANK NEAR-DUPLICATE REPORT (difflib >= 0.85, flag only)")
+    print("================================================================================")
+    if not cross_bank_duplicates:
+        print("  None detected (all cross-bank pairs have similarity < 0.85).")
+    else:
+        for item in cross_bank_duplicates:
+            q1 = item["q1"]
+            q2 = item["q2"]
+            sim = item["similarity"]
+            print(f"  [FLAGGED] Similarity: {sim:.2f}")
+            print(f"    - {q1['bank']} | {q1['id']}: \"{q1['text']}\"")
+            print(f"    - {q2['bank']} | {q2['id']}: \"{q2['text']}\"")
+    print(f"Total Cross-Bank Near-Duplicates Flagged: {len(cross_bank_duplicates)} (flagged only, non-fatal)")
     print("================================================================================\n")
 
     sys.exit(0 if total_violation_count == 0 else 1)

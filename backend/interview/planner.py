@@ -374,19 +374,21 @@ class InterviewPlanner:
                     closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
                     main_qs = list(lvl.get("main_questions", []))
                     target_diff_val = 2
-                    nearest_levels = ["1-3 years", "fresher", "senior"]
-                    if (not cv) and (not job_description) and (profile is None) and len(main_qs) < target_n:
-                        logger.warning(
-                            "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
-                            role_info.bank_file, len(main_qs), target_n, len(main_qs)
-                        )
-                        target_n = len(main_qs)
-                    if (not cv) and (not job_description) and (profile is None) and len(main_qs) < target_n:
+                    nearest_levels = ["1-3 years", "fresher", "senior"]
+                    if role_info.bank_file == "hr.yaml" and (not cv) and (not job_description) and (profile is None) and len(main_qs) < target_n:
                         logger.warning(
                             "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
                             role_info.bank_file, len(main_qs), target_n, len(main_qs)
                         )
                         target_n = len(main_qs)
+                    elif (not cv) and (not job_description) and (profile is None):
+                        total_bank_qs = sum(len(levels_dict.get(k, {}).get("main_questions", [])) for k in levels_dict)
+                        if total_bank_qs < target_n:
+                            logger.warning(
+                                "Total bank questions (%d) fewer than requested %d. Capping N to %d.",
+                                total_bank_qs, target_n, total_bank_qs
+                            )
+                            target_n = total_bank_qs
 
                 # Extract profile if resume/JD provided
                 candidate_profile = profile

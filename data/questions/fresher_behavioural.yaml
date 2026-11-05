@@ -1,0 +1,37 @@
+role: "General / Fresher Behavioural"
+status: draft
+description: "Universal behavioural interview question bank for campus freshers and early-career candidates covering teamwork, conflict, failure, ownership, learning, and communication."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your behavioural interview. Please introduce yourself and share a brief summary of your background, academic journey, and what drives you professionally."
+    main_questions:
+      - "Can you describe a group assignment or team project where you had to collaborate with people possessing very different work styles?"
+      - "Tell me about a disagreement you had with a classmate or colleague regarding a project plan, and how you resolved it constructively."
+      - "Describe a situation where an academic assignment or personal goal did not go according to plan. What did you learn from that experience?"
+      - "Tell me about a time you took initiative to solve a problem without being explicitly asked or directed by a senior or teacher."
+      - "Can you share an example of a difficult new skill or subject you had to learn quickly under a tight deadline?"
+      - "How do you ensure clear communication when explaining a complex technical topic or project idea to someone from a non-technical background?"
+    closing: "Thank you for sharing these reflective personal experiences, teamwork examples, and learning moments. That concludes our interview session today. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Welcome to your behavioural interview session. Please introduce yourself and give an overview of your professional career journey and collaborative workplace experiences."
+    main_questions:
+      - "Tell me about a project where you collaborated with colleagues from other departments who had competing priorities. How did you align on goals?"
+      - "Describe a time you received critical or unexpected feedback from your manager during a performance review. How did you respond and improve?"
+      - "Tell me about a mistake you made at work that impacted a deadline or deliverable. How did you take responsibility and resolve it?"
+      - "Can you share an experience where project requirements were unclear or changing rapidly, and how you drove the deliverable forward independently?"
+      - "Tell me about a time a major process change or new software tool was introduced in your team. How did you adapt to it?"
+      - "Describe a situation where you had to persuade a reluctant teammate or stakeholder to adopt your recommended course of action."
+    closing: "Thank you for sharing your workplace collaboration, problem-solving, and adaptability experiences. That concludes our interview session. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your leadership journey, stakeholder management philosophy, and key organizational achievements."
+    main_questions:
+      - "How do you foster a culture of psychological safety and shared accountability within a team facing high pressure and tight delivery schedules?"
+      - "Describe a situation where you had to resolve a serious ideological or architectural conflict between two senior team members that threatened project delivery."
+      - "Tell me about a major organizational project failure you experienced. How did you conduct a blameless post-mortem and implement safeguards against recurrence?"
+      - "Describe a scenario where a critical initiative under your leadership went off track. How did you communicate with stakeholders and realign execution?"
+      - "How do you institutionalize continuous learning, knowledge sharing, and peer mentorship across teams to prevent knowledge silos as an organization scales?"
+      - "How do you communicate high-impact bad news or project delays to executive leadership while presenting viable alternative solutions and risk mitigations?"
+    closing: "Thank you for sharing your thoughtful leadership perspectives, crisis management insights, and mentorship philosophy. That concludes our interview session. Best of luck!"

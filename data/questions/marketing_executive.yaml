@@ -1,0 +1,37 @@
+role: "Marketing Executive"
+status: draft
+description: "Interview question bank for Marketing Executive roles covering digital marketing campaigns, SEO strategy, paid ads management, reporting analytics, and budget allocation."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your marketing executive interview. Please introduce yourself and tell me what inspired you to pursue a career in digital and brand marketing."
+    main_questions:
+      - "How do you explain the three stages of the marketing funnel, specifically awareness, consideration, and conversion, to a team member?"
+      - "What is the difference between on-page SEO and off-page SEO, and why are meta descriptions and title tags important?"
+      - "How do you plan and schedule social media content across platforms like LinkedIn and Instagram to increase organic audience engagement?"
+      - "Can you explain the basic differences between Google Search Ads, Display Ads, and Meta paid campaigns for target audiences?"
+      - "What elements do you test in an email marketing campaign to improve open rates, click-through rates, and reduce unsubscribe rates?"
+      - "How do you research relevant industry keywords and search intent when drafting blog posts to attract inbound organic traffic?"
+    closing: "Thank you for explaining these foundational marketing concepts, digital channels, and content tactics. That concludes our interview session today. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Welcome to your interview. Please introduce yourself and summarize your experience managing digital marketing campaigns, ad budgets, and performance analytics."
+    main_questions:
+      - "How do you structure and optimize a Google Ads search campaign to lower your cost-per-click while maintaining qualified lead conversion quality?"
+      - "What steps do you take to identify keyword gaps, fix broken links, and optimize page load speeds for search engine rankings?"
+      - "Which core metrics do you track in Google Analytics to evaluate campaign traffic quality, bounce rates, and multi-channel conversion paths?"
+      - "How do you allocate a monthly digital marketing budget across search ads, paid social, and content creation to maximize return on ad spend?"
+      - "How do you set up an automated lead nurturing workflow to move inbound leads from initial download to sales-qualified opportunities?"
+      - "Describe how you design and evaluate an A/B test comparing two ad creatives or landing page variants for statistically significant results."
+    closing: "Thank you for sharing your comprehensive campaign management, growth experimentation, and marketing analytics experience. That concludes our interview. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your strategic marketing leadership experience, growth marketing portfolio, and brand positioning achievements."
+    main_questions:
+      - "How do you design and execute an end-to-end multi-channel marketing launch that aligns brand awareness, performance marketing, and product messaging?"
+      - "How do you evaluate and implement first-touch, last-touch, or data-driven attribution models to understand customer journey touchpoints across long sales cycles?"
+      - "How do you defend and adjust an annual performance marketing budget when customer acquisition costs rise across paid advertising networks?"
+      - "How do you balance short-term direct response lead generation targets with long-term brand equity and organic search authority investments?"
+      - "What data infrastructure and CRM integrations do you establish to track pipeline velocity and marketing-sourced revenue from lead creation to final deal close?"
+      - "How do you manage a public relations crisis or negative social media backlash to safeguard company reputation and customer trust?"
+    closing: "Thank you for sharing your strategic marketing leadership, attribution modeling, and brand governance insights. That concludes our interview session. Best of luck!"

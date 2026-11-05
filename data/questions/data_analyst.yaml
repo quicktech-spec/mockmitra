@@ -1,0 +1,37 @@
+role: "Data Analyst"
+status: draft
+description: "Interview question bank for Data Analyst roles covering SQL querying, Excel data modeling, BI dashboards, data cleaning, and business metrics definition."
+
+levels:
+  fresher:
+    warm_up: "Welcome to your data analyst interview. Please introduce yourself and summarize your experience with analytical tools, academic coursework, and practical data projects."
+    main_questions:
+      - "What is the difference between an inner join, a left join, and a full outer join in SQL?"
+      - "How do you use XLOOKUP or VLOOKUP with INDEX and MATCH to combine datasets from different sheets in Excel?"
+      - "What steps do you take when cleaning a raw dataset that contains duplicate entries, inconsistent date formats, and missing values?"
+      - "How do you decide whether a bar chart, line graph, or scatter plot best communicates an analytical finding on a dashboard?"
+      - "How do pivot tables and calculated fields help you summarize transactional data to answer basic business performance questions?"
+      - "What is the difference between mean, median, and mode, and when is the median preferred over the mean for skewed data?"
+    closing: "Thank you for explaining these core analytical concepts, SQL operations, and visualization principles. That concludes our interview session today. Best of luck!"
+
+  "1-3 years":
+    warm_up: "Welcome to your data analyst interview. Please introduce yourself and describe your professional experience building SQL queries, executive dashboards, and metrics models."
+    main_questions:
+      - "How do window functions like ROW_NUMBER, RANK, and DENSE_RANK differ, and when would you use them for cohort analysis?"
+      - "Can you walk me through how you use Common Table Expressions and GROUP BY clauses to calculate customer retention or repeat purchase rates?"
+      - "What best practices do you follow when designing an interactive executive dashboard in Power BI or Tableau to prevent visual clutter?"
+      - "How do you identify, validate, and handle statistical outliers in a dataset before sharing analytical conclusions with business stakeholders?"
+      - "How do you define and calculate customer churn rate, and how do you ensure the business logic accounts for seasonal subscription cancellations?"
+      - "Tell me about a time you found an unexpected data anomaly and had to communicate your findings to non-technical stakeholders."
+    closing: "Thank you for your detailed insights on data analytics pipelines, dashboard design, and business metrics modeling. That concludes our interview. Best of luck!"
+
+  senior:
+    warm_up: "Welcome! To begin, please summarize your senior data analytics background, data warehouse modeling, and cross-functional decision-support initiatives."
+    main_questions:
+      - "How do you diagnose and optimize slow-running SQL queries involving large fact tables, unindexed foreign keys, and complex subqueries?"
+      - "What architectural principles do you follow when designing star or snowflake dimensional schemas for business intelligence reporting layers?"
+      - "How do you calculate sample size, define primary metrics, and evaluate statistical significance for an A/B test before recommending a rollout?"
+      - "How do you establish automated data quality monitoring and anomaly detection alerts to catch pipeline errors before they affect executive dashboards?"
+      - "How do you translate vague business objectives from executive leadership into a structured North Star metric with supporting operational input metrics?"
+      - "Describe how you prioritize competing ad-hoc analytics requests from multiple departments while maintaining delivery on long-term core data warehouse projects."
+    closing: "Thank you for sharing your advanced data architecture, experimentation, and strategic analytics leadership experience. That concludes our interview. Best of luck!"

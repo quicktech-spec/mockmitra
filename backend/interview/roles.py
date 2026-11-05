@@ -43,6 +43,22 @@ CANONICAL_ALIASES: Dict[str, List[str]] = {
     ],
     "hr": [
         "hr", "human resources", "hr executive", "hr manager", "hr generalist", "hr associate", "talent acquisition"
+    ],
+    "accountant": [
+        "accountant", "accountant / finance executive", "finance executive", "accounts executive",
+        "senior accountant", "finance", "accounting", "chartered accountant", "cost accountant"
+    ],
+    "data_analyst": [
+        "data analyst", "junior data analyst", "senior data analyst", "bi analyst",
+        "business intelligence analyst", "analytics executive", "data analytics"
+    ],
+    "marketing_executive": [
+        "marketing executive", "digital marketing executive", "marketing specialist",
+        "growth marketer", "digital marketer", "performance marketer", "marketing"
+    ],
+    "fresher_behavioural": [
+        "general / fresher behavioural", "fresher behavioural", "general behavioural",
+        "behavioural", "behavioral", "fresher", "general", "fresher behavioral", "general behavioral"
     ]
 }
 
@@ -92,6 +108,12 @@ def load_role_registry() -> Dict[str, RoleInfo]:
     return registry
 
 _ROLE_REGISTRY: Optional[Dict[str, RoleInfo]] = None
+
+def reload_role_registry() -> Dict[str, RoleInfo]:
+    """Reloads the role registry from disk."""
+    global _ROLE_REGISTRY
+    _ROLE_REGISTRY = load_role_registry()
+    return _ROLE_REGISTRY
 
 def get_role_registry() -> Dict[str, RoleInfo]:
     global _ROLE_REGISTRY
