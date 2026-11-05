@@ -1,4 +1,6 @@
 import os
+import re
+import difflib
 import time
 import json
 import random
@@ -25,6 +27,7 @@ class PlannedQuestion(BaseModel):
         max_length=5,
         description="3 to 5 concise points a strong candidate answer must address"
     )
+    source: str = Field(default="bank", description="'bank' or 'personalised'")
 
     @field_validator("ideal_points")
     @classmethod
@@ -37,6 +40,59 @@ class PlannedQuestion(BaseModel):
         if len(cleaned) > 5:
             cleaned = cleaned[:5]
         return cleaned
+
+def validate_personalised_question(
+    question_text: str,
+    bank_questions: List[str],
+    profile_items: List[str]
+) -> bool:
+    """
+    Validates candidate personalised question according to Prompt O3 rules:
+    - Exactly one sentence ending with '?'
+    - <= 35 words
+    - No acknowledgement prefix (opening 3 words contain no filler/acknowledgements)
+    - Not a duplicate of any bank question (difflib ratio < 0.85)
+    - Grounded in profile item (contains at least one token from profile items)
+    """
+    q = question_text.strip()
+    if not q or not q.endswith("?"):
+        return False
+    words = q.split()
+    if len(words) < 5 or len(words) > 35:
+        return False
+    # Exactly one sentence: no sentence terminators before final char
+    if re.search(r"[.!?]", q[:-1]):
+        return False
+    # No acknowledgement prefix in opening 3 words
+    first_three = " ".join(words[:3]).lower()
+    banned_prefixes = [
+        "sure", "got it", "great", "good", "makes sense", "fair point", "excellent",
+        "perfect", "correct", "wrong", "noted", "okay", "alright", "thanks",
+        "thank you", "i see", "interesting", "nice", "awesome", "wonderful"
+    ]
+    for banned in banned_prefixes:
+        if re.search(rf"\b{re.escape(banned)}\b", first_three):
+            return False
+    # Not a duplicate of any bank question (difflib ratio < 0.85)
+    import difflib
+    for bq in bank_questions:
+        if difflib.SequenceMatcher(None, q.lower(), bq.lower()).ratio() >= 0.85:
+            return False
+    # Grounded in profile item
+    q_lower = q.lower()
+    has_grounding = False
+    for item in profile_items:
+        clean_item = str(item).strip().lower()
+        if len(clean_item) >= 3 and clean_item in q_lower:
+            has_grounding = True
+            break
+        for token in clean_item.split():
+            if len(token) >= 4 and token in q_lower:
+                has_grounding = True
+                break
+        if has_grounding:
+            break
+    return has_grounding
 
 class InterviewPlan(BaseModel):
     role: str = Field(..., description="Target job role")
@@ -163,6 +219,75 @@ class InterviewPlanner:
                 self._gemini_client = genai.Client(api_key=self.settings.gemini_api_key)
         return self._gemini_client
 
+    @property
+    def llm_client(self):
+        if not hasattr(self, "_llm_client") or self._llm_client is None:
+            from backend.llm.client import MultiProviderLLMClient
+            self._llm_client = MultiProviderLLMClient(settings=self.settings)
+        return self._llm_client
+
+    def _generate_personalised_question(
+        self,
+        role: str,
+        profile_item: str,
+        target_diff_val: int,
+        bank_questions: List[str],
+        all_profile_items: List[str]
+    ) -> Optional[PlannedQuestion]:
+        """Generates a personalised question grounded in a profile item with strict validation."""
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are an expert technical interviewer. Generate exactly ONE focused interview question "
+                    f"evaluating the candidate's real-world experience with '{profile_item}' for a '{role}' role.\n\n"
+                    "STRICT MANDATORY RULES:\n"
+                    "1. Exactly ONE sentence ending with '?'.\n"
+                    "2. At most 35 words total.\n"
+                    "3. Absolutely NO opening conversational filler, acknowledgement, or greeting (do NOT say 'Great', 'Thanks', 'Got it', 'I see', etc.).\n"
+                    f"4. Must specifically mention and assess experience with '{profile_item}'.\n"
+                    "5. Output valid JSON: {\"question\": \"<question text>\", \"ideal_points\": [\"<point 1>\", \"<point 2>\", \"<point 3>\"]}"
+                )
+            },
+            {
+                "role": "user",
+                "content": f"Generate a single {role} interview question grounded in: {profile_item}."
+            }
+        ]
+        try:
+            resp = self.llm_client.generate(
+                messages=messages,
+                temperature=0.3,
+                max_tokens=150,
+                call_type="cross_question"
+            )
+            raw = getattr(resp, "content", "") or ""
+            raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+            raw = re.sub(r"\s*```$", "", raw.strip())
+            m = re.search(r"(\{.*\})", raw, re.DOTALL)
+            if m:
+                data = json.loads(m.group(1))
+                q_text = str(data.get("question", "")).strip()
+                ideal_pts = data.get("ideal_points", [
+                    f"Practical implementation experience with {profile_item}",
+                    "Key technical challenges and problem solving",
+                    "Measurable impact and lessons learned"
+                ])
+                if validate_personalised_question(q_text, bank_questions, all_profile_items):
+                    return PlannedQuestion(
+                        text=q_text,
+                        category="role_domain",
+                        difficulty=target_diff_val,
+                        ideal_points=ideal_pts,
+                        source="personalised"
+                    )
+                else:
+                    logger.warning("Personalised question failed validation: %s", q_text)
+        except Exception as e:
+            logger.warning("Personalised question generation failed: %s", e)
+
+        return None
+
     def _get_target_counts(self, length: str) -> tuple[int, int]:
         l = str(length).lower()
         if "5" in l:
@@ -183,7 +308,8 @@ class InterviewPlanner:
         session_id: Optional[str] = None,
         n_main_questions: Optional[int] = None,
         allow_custom_role: bool = False,
-        difficulty_mode: Optional[str] = "adaptive"
+        difficulty_mode: Optional[str] = "adaptive",
+        profile: Optional[Any] = None
     ) -> InterviewPlan:
         """
         Generates a customized interview plan for any supported role using verified question banks,
@@ -222,6 +348,7 @@ class InterviewPlanner:
                     _YAML_BANK_CACHE[yaml_path] = ydata
 
                 diff_clean = str(difficulty_mode or "adaptive").strip().lower()
+                levels_dict = ydata.get("levels", {})
                 if diff_clean in ("easy", "medium", "hard"):
                     if diff_clean == "easy":
                         target_lvl_key = "fresher"
@@ -233,44 +360,147 @@ class InterviewPlanner:
                         target_lvl_key = "senior"
                         target_diff_val = 3
 
-                    levels_dict = ydata.get("levels", {})
                     lvl = levels_dict.get(target_lvl_key) or levels_dict.get("1-3 years") or levels_dict.get("fresher", {})
-
                     warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
                     closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
                     main_qs = list(lvl.get("main_questions", []))
-
-                    chosen_main_qs = list(main_qs[:target_n])
-                    if len(chosen_main_qs) < target_n:
-                        logger.warning(
-                            "Question bank %s has %d questions at level '%s', fewer than requested %d; filling from nearest level.",
-                            role_info.bank_file, len(chosen_main_qs), target_lvl_key, target_n
-                        )
-                        nearest_levels = (["1-3 years", "senior"] if target_lvl_key == "fresher"
-                                          else (["fresher", "senior"] if target_lvl_key == "1-3 years"
-                                          else ["1-3 years", "fresher"]))
-                        for nl in nearest_levels:
-                            nl_qs = levels_dict.get(nl, {}).get("main_questions", [])
-                            for q in nl_qs:
-                                if q not in chosen_main_qs and len(chosen_main_qs) < target_n:
-                                    chosen_main_qs.append(q)
+                    nearest_levels = (["1-3 years", "senior"] if target_lvl_key == "fresher"
+                                      else (["fresher", "senior"] if target_lvl_key == "1-3 years"
+                                      else ["1-3 years", "fresher"]))
                 else:
                     norm_level = level.lower().strip()
-                    lvl = ydata.get("levels", {}).get(norm_level) or ydata.get("levels", {}).get("1-3 years") or ydata.get("levels", {}).get("fresher", {})
-
+                    lvl = levels_dict.get(norm_level) or levels_dict.get("1-3 years") or levels_dict.get("fresher", {})
                     warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
                     closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
                     main_qs = list(lvl.get("main_questions", []))
-
-                    if len(main_qs) < target_n:
+                    target_diff_val = 2
+                    nearest_levels = ["1-3 years", "fresher", "senior"]
+                    if (not cv) and (not job_description) and (profile is None) and len(main_qs) < target_n:
+                        logger.warning(
+                            "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
+                            role_info.bank_file, len(main_qs), target_n, len(main_qs)
+                        )
+                        target_n = len(main_qs)
+                    if (not cv) and (not job_description) and (profile is None) and len(main_qs) < target_n:
                         logger.warning(
                             "Question bank %s has %d questions, fewer than requested %d. Capping N to %d.",
                             role_info.bank_file, len(main_qs), target_n, len(main_qs)
                         )
                         target_n = len(main_qs)
 
-                    chosen_main_qs = main_qs[:target_n]
-                    target_diff_val = 2
+                # Extract profile if resume/JD provided
+                candidate_profile = profile
+                if candidate_profile is None and (cv or job_description):
+                    from backend.interview.profile import extract_profile
+                    candidate_profile = extract_profile(
+                        resume_text=cv,
+                        jd_text=job_description,
+                        role=role_clean,
+                        llm_client=self.llm_client,
+                        settings=self.settings
+                    )
+
+                profile_items = []
+                if candidate_profile is not None:
+                    profile_items = list(getattr(candidate_profile, "skills", [])) + list(getattr(candidate_profile, "tools", [])) + list(getattr(candidate_profile, "domains", []))
+                    for proj in getattr(candidate_profile, "projects", []):
+                        words = [w.strip() for w in re.findall(r"[a-zA-Z]{4,}", str(proj))]
+                        profile_items.extend(words[:3])
+
+                has_profile = bool(profile_items)
+
+                # Prioritize bank questions by keyword overlap (stable tie-break)
+                if has_profile:
+                    def _overlap(q_str: str) -> int:
+                        q_lower = q_str.lower()
+                        return sum(1 for it in profile_items if it.lower() in q_lower)
+                    main_qs = sorted(main_qs, key=_overlap, reverse=True)
+
+                # Generate up to 2 personalised questions (and never more than N/3, min 0)
+                max_p = min(2, target_n // 3) if has_profile else 0
+                personalised_qs: List[PlannedQuestion] = []
+                if max_p > 0:
+                    for it in profile_items:
+                        if len(personalised_qs) >= max_p:
+                            break
+                        pq = self._generate_personalised_question(
+                            role=role_clean,
+                            profile_item=it,
+                            target_diff_val=target_diff_val,
+                            bank_questions=main_qs,
+                            all_profile_items=profile_items
+                        )
+                        if pq is not None:
+                            personalised_qs.append(pq)
+
+                n_p = len(personalised_qs)
+                n_bank_needed = target_n - n_p
+                chosen_bank_qs = list(main_qs[:n_bank_needed])
+
+                if len(chosen_bank_qs) < n_bank_needed:
+                    logger.warning(
+                        "Question bank %s has %d questions, fewer than requested %d; filling from nearest level.",
+                        role_info.bank_file, len(chosen_bank_qs), n_bank_needed
+                    )
+                    for nl in nearest_levels:
+                        nl_qs = levels_dict.get(nl, {}).get("main_questions", [])
+                        for q in nl_qs:
+                            if q not in chosen_bank_qs and len(chosen_bank_qs) < n_bank_needed:
+                                chosen_bank_qs.append(q)
+
+                # Assemble final main questions honoring target_n exactly
+                assembled_main: List[PlannedQuestion] = []
+                if n_p == 0:
+                    for idx, q_text in enumerate(chosen_bank_qs, start=1):
+                        assembled_main.append(PlannedQuestion(
+                            text=q_text,
+                            category="role_domain" if idx % 2 == 1 else "behavioral_star",
+                            difficulty=target_diff_val,
+                            ideal_points=[
+                                "Context framing and structured scenario explanation",
+                                "Concrete methodologies, actions, and tooling employed",
+                                "Quantified positive resolution, business impact, and learnings"
+                            ],
+                            source="bank"
+                        ))
+                elif n_p == 1:
+                    bank_idx = 0
+                    for idx in range(target_n):
+                        if idx == 1 and personalised_qs:
+                            assembled_main.append(personalised_qs[0])
+                        elif bank_idx < len(chosen_bank_qs):
+                            assembled_main.append(PlannedQuestion(
+                                text=chosen_bank_qs[bank_idx],
+                                category="role_domain" if (idx + 1) % 2 == 1 else "behavioral_star",
+                                difficulty=target_diff_val,
+                                ideal_points=[
+                                    "Context framing and structured scenario explanation",
+                                    "Concrete methodologies, actions, and tooling employed",
+                                    "Quantified positive resolution, business impact, and learnings"
+                                ],
+                                source="bank"
+                            ))
+                            bank_idx += 1
+                elif n_p >= 2:
+                    p_indices = {1, min(3, target_n - 1)}
+                    p_queue = list(personalised_qs[:2])
+                    bank_idx = 0
+                    for idx in range(target_n):
+                        if idx in p_indices and p_queue:
+                            assembled_main.append(p_queue.pop(0))
+                        elif bank_idx < len(chosen_bank_qs):
+                            assembled_main.append(PlannedQuestion(
+                                text=chosen_bank_qs[bank_idx],
+                                category="role_domain" if (idx + 1) % 2 == 1 else "behavioral_star",
+                                difficulty=target_diff_val,
+                                ideal_points=[
+                                    "Context framing and structured scenario explanation",
+                                    "Concrete methodologies, actions, and tooling employed",
+                                    "Quantified positive resolution, business impact, and learnings"
+                                ],
+                                source="bank"
+                            ))
+                            bank_idx += 1
 
                 questions = [
                     PlannedQuestion(
@@ -281,30 +511,22 @@ class InterviewPlanner:
                             "Clear introduction of professional background",
                             "Key achievements and skills relevant to the role",
                             "Demonstrated interest and motivation"
-                        ]
+                        ],
+                        source="bank"
+                    ),
+                    *assembled_main,
+                    PlannedQuestion(
+                        text=closing,
+                        category="closing",
+                        difficulty=1,
+                        ideal_points=[
+                            "Concise professional closing reflection",
+                            "Thoughtful inquiry regarding team culture or next steps",
+                            "Polite conclusion"
+                        ],
+                        source="bank"
                     )
                 ]
-                for idx, q_text in enumerate(chosen_main_qs, start=1):
-                    questions.append(PlannedQuestion(
-                        text=q_text,
-                        category="role_domain" if idx % 2 == 1 else "behavioral_star",
-                        difficulty=target_diff_val,
-                        ideal_points=[
-                            "Context framing and structured scenario explanation",
-                            "Concrete methodologies, actions, and tooling employed",
-                            "Quantified positive resolution, business impact, and learnings"
-                        ]
-                    ))
-                questions.append(PlannedQuestion(
-                    text=closing,
-                    category="closing",
-                    difficulty=1,
-                    ideal_points=[
-                        "Concise professional closing reflection",
-                        "Thoughtful inquiry regarding team culture or next steps",
-                        "Polite conclusion"
-                    ]
-                ))
 
                 plan = InterviewPlan(
                     role=role_info.display_name,

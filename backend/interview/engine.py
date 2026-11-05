@@ -41,7 +41,10 @@ class InterviewEngine:
         db_session = None,
         organization_id: str = "default_org",
         user_id: str = "default_user",
-        difficulty_mode: Optional[str] = "adaptive"
+        difficulty_mode: Optional[str] = "adaptive",
+        cv: Optional[str] = "",
+        job_description: Optional[str] = "",
+        profile: Optional[Any] = None
     ):
         self.session_id = session_id
         self.organization_id = organization_id
@@ -95,7 +98,10 @@ class InterviewEngine:
                 length=self.length,
                 session_id=self.session_id,
                 n_main_questions=target_n,
-                difficulty_mode=self.difficulty_mode
+                difficulty_mode=self.difficulty_mode,
+                cv=cv,
+                job_description=job_description,
+                profile=profile
             )
             self.warm_up_text = self.plan.questions[0].text
             self.main_questions = [q.text for q in self.plan.questions[1:-1]]
@@ -307,6 +313,7 @@ class InterviewEngine:
         from backend.interview.evaluator import to_scale_10, likert_1_5_to_0_10
         summary = []
         total_n = len(self.main_questions) if self.main_questions else 6
+        main_plan_qs = [q for q in self.plan.questions if q.category not in ("warm_up", "closing")] if self.plan and self.plan.questions else []
         asked_texts = set()
         t0_summary = time.perf_counter()
         total_cap_s = 8.0
@@ -465,12 +472,15 @@ class InterviewEngine:
                 pr = dims.get("professionalism", res.get("score", 5.0))
                 mean_q_score = round((rel + dep + st + pr) / 4.0, 1)
 
+                plan_q_src = getattr(main_plan_qs[q_idx], "source", "bank") if q_idx < len(main_plan_qs) else "bank"
                 summary.append({
                     "turn_order": idx,
                     "question_number": idx,
                     "question_id": q_id,
                     "question": display_question_text,
                     "question_text": display_question_text,
+                    "source": plan_q_src,
+                    "is_personalised": (plan_q_src == "personalised"),
                     "answer": res.get("main_answer", ""),
                     "evidence_quote": res.get("evidence_quote") or truncate_quote(res.get("main_answer", ""), 150),
                     "score": mean_q_score,
@@ -489,12 +499,15 @@ class InterviewEngine:
                     "had_429_retry": bool(res.get("had_429_retry", False))
                 })
             elif res is not None and str(res.get("status", "")).lower() in ("scoring_unavailable", "failed", "unscored", "answer recorded - scoring unavailable"):
+                plan_q_src = getattr(main_plan_qs[q_idx], "source", "bank") if q_idx < len(main_plan_qs) else "bank"
                 summary.append({
                     "turn_order": idx,
                     "question_number": idx,
                     "question_id": q_id,
                     "question": display_question_text,
                     "question_text": display_question_text,
+                    "source": plan_q_src,
+                    "is_personalised": (plan_q_src == "personalised"),
                     "answer": res.get("main_answer", asked.get("main_answer", "")),
                     "evidence_quote": "Answer recorded - scoring unavailable",
                     "score": 0.0,
@@ -513,12 +526,15 @@ class InterviewEngine:
                     "had_429_retry": bool(res.get("had_429_retry", False))
                 })
             else:
+                plan_q_src = getattr(main_plan_qs[q_idx], "source", "bank") if q_idx < len(main_plan_qs) else "bank"
                 summary.append({
                     "turn_order": idx,
                     "question_number": idx,
                     "question_id": q_id,
                     "question": display_question_text,
                     "question_text": display_question_text,
+                    "source": plan_q_src,
+                    "is_personalised": (plan_q_src == "personalised"),
                     "answer": "",
                     "evidence_quote": "[Not answered]",
                     "score": 0.0,
@@ -539,12 +555,16 @@ class InterviewEngine:
         curr_len = len(summary)
         for i in range(total_n - curr_len):
             unasked_q = unasked_pool[i] if i < len(unasked_pool) else f"Planned Question {curr_len + i + 1}"
+            unasked_idx = curr_len + i
+            plan_q_src = getattr(main_plan_qs[unasked_idx], "source", "bank") if unasked_idx < len(main_plan_qs) else "bank"
             summary.append({
                 "turn_order": curr_len + i + 1,
                 "question_number": curr_len + i + 1,
                 "question_id": f"q_{curr_len + i + 1}",
                 "question": unasked_q,
                 "question_text": unasked_q,
+                "source": plan_q_src,
+                "is_personalised": (plan_q_src == "personalised"),
                 "answer": "",
                 "evidence_quote": "[Not asked]",
                 "score": 0.0,

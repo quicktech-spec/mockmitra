@@ -153,6 +153,9 @@ def format_session_markdown(
     md += "\n---\n\n"
     if bank_src:
         md += f"**Question Bank Source:** `{bank_src}`  \n"
+    has_personalised = any(bool(r.get("is_personalised", False) or r.get("source") == "personalised") for r in summary_rows)
+    if has_personalised:
+        md += "*Note: This interview included personalised questions tailored to your profile.*  \n"
     if is_draft:
         md += "*Note: This interview used a draft question bank (beta) that has not yet undergone human review.*  \n"
     md += f"*Report generated: {now_str}*\n"

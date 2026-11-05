@@ -46,6 +46,8 @@ export default function App() {
   const [difficultyMode, setDifficultyMode] = useState('adaptive');
   const [hasConsented, setHasConsented] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
+  const [resumeText, setResumeText] = useState('');
+  const [isPersonaliseOpen, setIsPersonaliseOpen] = useState(false);
   const [supportedRoles, setSupportedRoles] = useState([
     { name: 'Software Developer', isDraft: false },
     { name: 'Sales Executive', isDraft: false },
@@ -748,6 +750,7 @@ export default function App() {
         difficulty: difficultyMode,
         language,
         length: duration,
+        resume: resumeText,
         jd: jobDescription,
         consent: hasConsented,
         device_id: getDeviceId(),
@@ -1273,17 +1276,81 @@ export default function App() {
               </p>
             </div>
 
-            {/* Optional Job Description */}
-            <div className="form-group" style={{ marginTop: '16px' }}>
-              <label className="form-label" htmlFor="jd-input">Job Description / Requirements (Optional)</label>
-              <textarea
-                id="jd-input"
-                className="textarea-input"
-                rows="3"
-                placeholder="Paste the job description, key responsibilities, or specific topics you want to practice..."
-                value={jobDescription}
-                onChange={(e) => setJobDescription(e.target.value)}
-              />
+            {/* Personalise (optional) Section */}
+            <div className="form-group personalise-section" style={{ marginTop: '16px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  cursor: 'pointer',
+                  padding: '10px 14px',
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderRadius: '8px'
+                }}
+                onClick={() => setIsPersonaliseOpen((prev) => !prev)}
+                data-testid="personalise-toggle"
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '1.0rem' }}>✨</span>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Personalise (optional)</span>
+                  {(resumeText || jobDescription) && (
+                    <span style={{ fontSize: '0.75rem', background: 'var(--accent-teal)', color: '#0F172A', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>Active</span>
+                  )}
+                </div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {isPersonaliseOpen ? '▲ Hide' : '▼ Expand'}
+                </span>
+              </div>
+
+              {isPersonaliseOpen && (
+                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px', padding: '12px 14px', background: 'rgba(0,0,0,0.15)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                  <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--accent-teal)', lineHeight: 1.4 }} data-testid="personalise-privacy-note">
+                    Your text is used once to pick questions; only extracted skills are kept.
+                  </p>
+
+                  {/* Resume text textarea */}
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <label className="form-label" htmlFor="resume-input" style={{ marginBottom: 0, fontSize: '0.85rem' }}>Resume Text (Optional)</label>
+                      <span style={{ fontSize: '0.75rem', color: resumeText.length > 5500 ? 'var(--accent-orange)' : 'var(--text-secondary)' }} data-testid="resume-counter">
+                        {resumeText.length} / 6000
+                      </span>
+                    </div>
+                    <textarea
+                      id="resume-input"
+                      data-testid="resume-input"
+                      className="textarea-input"
+                      rows="3"
+                      maxLength={6000}
+                      placeholder="Paste your resume or CV summary (skills, projects, experience)..."
+                      value={resumeText}
+                      onChange={(e) => setResumeText(e.target.value.slice(0, 6000))}
+                    />
+                  </div>
+
+                  {/* Job description textarea */}
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <label className="form-label" htmlFor="jd-input" style={{ marginBottom: 0, fontSize: '0.85rem' }}>Job Description (Optional)</label>
+                      <span style={{ fontSize: '0.75rem', color: jobDescription.length > 5500 ? 'var(--accent-orange)' : 'var(--text-secondary)' }} data-testid="jd-counter">
+                        {jobDescription.length} / 6000
+                      </span>
+                    </div>
+                    <textarea
+                      id="jd-input"
+                      data-testid="jd-input"
+                      className="textarea-input"
+                      rows="3"
+                      maxLength={6000}
+                      placeholder="Paste the job description, key responsibilities, or target role requirements..."
+                      value={jobDescription}
+                      onChange={(e) => setJobDescription(e.target.value.slice(0, 6000))}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Mic Pre-Check */}
@@ -1794,7 +1861,27 @@ export default function App() {
                         const scoreVal = t.score_10 != null ? Number(t.score_10).toFixed(1) : (t.score != null ? Number(t.score).toFixed(1) : '0.0');
                         return (
                           <tr key={idx}>
-                            <td style={{ fontWeight: 600 }}>Q{t.question_number || idx + 1}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              Q{t.question_number || idx + 1}
+                              {(Boolean(t.is_personalised) || t.source === 'personalised') && (
+                                <span
+                                  className="personalised-tag"
+                                  data-testid="personalised-tag"
+                                  style={{
+                                    marginLeft: '6px',
+                                    fontSize: '0.72rem',
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    background: 'rgba(99, 102, 241, 0.18)',
+                                    color: '#A5B4FC',
+                                    border: '1px solid rgba(99, 102, 241, 0.3)',
+                                    fontWeight: 500
+                                  }}
+                                >
+                                  Personalised
+                                </span>
+                              )}
+                            </td>
                             <td style={{ maxWidth: '260px', color: 'var(--text-primary)' }}>
                               {t.question_text || t.question || `Question ${idx + 1}`}
                             </td>
@@ -1925,6 +2012,13 @@ export default function App() {
               <div className="fairness-disclaimer">
                 <strong>Notice:</strong> AI practice interview score. Scoring evaluates substantive content, reasoning, and domain competence only. Accent, non-standard grammar, Hinglish, and demographic attributes are never judged or penalized.
               </div>
+
+              {/* Personalised Questions Disclaimer */}
+              {turnsSummary && turnsSummary.some((t) => Boolean(t.is_personalised) || t.source === 'personalised') && (
+                <div className="personalised-bank-notice" style={{ marginTop: '10px', fontSize: '0.82rem', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center' }} data-testid="personalised-footer-note">
+                  Note: This interview included personalised questions tailored to your profile.
+                </div>
+              )}
 
               {/* Draft Bank Disclaimer */}
               {(evaluationReport?.is_draft_bank || ['Bank PO', 'Staff Nurse', 'Teacher'].includes(role)) && (

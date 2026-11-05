@@ -268,6 +268,16 @@ class InterviewWebSocketHandler:
                 self.session_voice = "hi-IN-SwaraNeural"
             else:
                 self.session_voice = "en-IN-NeerjaNeural"
+        # Extract optional resume and job description (max 6,000 chars each)
+        raw_resume = str(payload.get("resume") or payload.get("cv") or "").strip()[:6000]
+        raw_jd = str(payload.get("jd") or payload.get("job_description") or "").strip()[:6000]
+
+        # Privacy guarantee: Redact resume and jd from payload before tracer logging
+        safe_payload = dict(payload)
+        for k in ("resume", "cv", "jd", "job_description"):
+            if k in safe_payload:
+                safe_payload[k] = "[REDACTED_FOR_PRIVACY]"
+
         # Initialize session tracer
         self.tracer = SessionTracer(
             session_id=self.session_id,
@@ -275,7 +285,7 @@ class InterviewWebSocketHandler:
             level=self.level,
             voice=self.session_voice
         )
-        self.tracer.log_event("START_SESSION_PAYLOAD", payload)
+        self.tracer.log_event("START_SESSION_PAYLOAD", safe_payload)
 
         # Check input limits
         if len(self.role) > self.settings.max_role_length:
@@ -285,14 +295,37 @@ class InterviewWebSocketHandler:
                 "message": f"Target role exceeds maximum allowed length of {self.settings.max_role_length} characters."
             })
             return
-        jd = payload.get("jd", "")
-        if jd and len(jd) > self.settings.max_jd_length:
+        if raw_jd and len(raw_jd) > 6000:
             await self.send_json({
                 "type": "error",
                 "code": "INVALID_INPUT",
-                "message": f"Job description exceeds maximum allowed length of {self.settings.max_jd_length} characters."
+                "message": "Job description exceeds maximum allowed length of 6000 characters."
             })
             return
+        if raw_resume and len(raw_resume) > 6000:
+            await self.send_json({
+                "type": "error",
+                "code": "INVALID_INPUT",
+                "message": "Resume exceeds maximum allowed length of 6000 characters."
+            })
+            return
+
+        # Extract structured candidate profile if resume or JD provided
+        candidate_profile = None
+        if raw_resume or raw_jd:
+            from backend.interview.profile import extract_profile
+            from backend.llm.client import MultiProviderLLMClient
+            candidate_profile = await asyncio.to_thread(
+                extract_profile,
+                resume_text=raw_resume,
+                jd_text=raw_jd,
+                role=self.role,
+                llm_client=MultiProviderLLMClient(settings=self.settings),
+                settings=self.settings
+            )
+            # DISCARD RAW TEXT IMMEDIATELY
+            del raw_resume
+            del raw_jd
 
         # Daily Cost Cap Check
         from backend.db.call_logger import get_today_cost
@@ -343,7 +376,8 @@ class InterviewWebSocketHandler:
                 settings=self.settings,
                 organization_id=self.organization_id,
                 user_id=self.user_id,
-                difficulty_mode=self.difficulty_mode
+                difficulty_mode=self.difficulty_mode,
+                profile=candidate_profile
             )
         except ValueError as ve:
             logger.error("Session configuration error: %s", ve)

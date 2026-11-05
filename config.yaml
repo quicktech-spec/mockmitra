@@ -29,6 +29,13 @@ routing:
       model: openai/gpt-oss-120b
     - provider: gemini
       model: gemini-3.5-flash-lite
+  profile_extract:
+    - provider: groq
+      model: openai/gpt-oss-120b
+    - provider: groq
+      model: qwen/qwen3.8-27b
+    - provider: gemini
+      model: gemini-3.5-flash-lite
 tts:
   engine: kokoro
   voice: af_heart

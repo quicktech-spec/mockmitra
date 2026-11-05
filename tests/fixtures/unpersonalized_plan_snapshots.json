@@ -1,0 +1,442 @@
+{
+  "Customer Support": {
+    "easy": {
+      "3": [
+        "Welcome to your interview! To begin, please introduce yourself and tell me what motivates you to work in customer support.",
+        "How do you handle an upset or angry customer who is complaining about a delayed delivery or defective product?",
+        "What steps do you take when you do not know the answer to a customer's technical question immediately?",
+        "Can you describe a situation where you had to explain a complex policy or technical issue in simple, friendly terms?",
+        "Thank you for sharing your thoughts on customer care. That concludes our interview today. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your interview! To begin, please introduce yourself and tell me what motivates you to work in customer support.",
+        "How do you handle an upset or angry customer who is complaining about a delayed delivery or defective product?",
+        "What steps do you take when you do not know the answer to a customer's technical question immediately?",
+        "Can you describe a situation where you had to explain a complex policy or technical issue in simple, friendly terms?",
+        "How do you maintain patience, empathy, and professionalism during repetitive or high-volume customer interactions?",
+        "Thank you for sharing your thoughts on customer care. That concludes our interview today. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your interview! To begin, please introduce yourself and tell me what motivates you to work in customer support.",
+        "How do you handle an upset or angry customer who is complaining about a delayed delivery or defective product?",
+        "What steps do you take when you do not know the answer to a customer's technical question immediately?",
+        "Can you describe a situation where you had to explain a complex policy or technical issue in simple, friendly terms?",
+        "How do you maintain patience, empathy, and professionalism during repetitive or high-volume customer interactions?",
+        "Tell me about a time you went above and beyond to solve a problem for someone and make their experience positive.",
+        "If a customer insists on speaking to a manager even after you offered a viable solution, how would you respond?",
+        "Thank you for sharing your thoughts on customer care. That concludes our interview today. Best of luck!"
+      ]
+    },
+    "medium": {
+      "3": [
+        "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+      ],
+      "4": [
+        "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "How do you consistently maintain high Customer Satisfaction (CSAT) and First Contact Resolution (FCR) rates under strict SLA targets?",
+        "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+      ],
+      "6": [
+        "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "How do you consistently maintain high Customer Satisfaction (CSAT) and First Contact Resolution (FCR) rates under strict SLA targets?",
+        "Share an example of a difficult customer conversation where you had to enforce company policy while keeping the customer satisfied.",
+        "When a customer reports an intermittent issue that you cannot replicate on your end, what structured troubleshooting steps do you follow?",
+        "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+      ]
+    },
+    "hard": {
+      "3": [
+        "Welcome! To begin, please summarize your customer support leadership experience, support operations management, and key SLA achievements.",
+        "How do you design omnichannel escalation workflows and SLA monitoring systems for high-volume support operations?",
+        "Tell me about a time you managed customer communication and crisis containment during a critical, multi-hour platform downtime.",
+        "How do you analyze CSAT, Net Promoter Score (NPS), and ticket telemetry to identify systemic customer pain points?",
+        "Thank you for sharing your comprehensive customer support insights. That completes our interview session. Best of luck!"
+      ],
+      "4": [
+        "Welcome! To begin, please summarize your customer support leadership experience, support operations management, and key SLA achievements.",
+        "How do you design omnichannel escalation workflows and SLA monitoring systems for high-volume support operations?",
+        "Tell me about a time you managed customer communication and crisis containment during a critical, multi-hour platform downtime.",
+        "How do you analyze CSAT, Net Promoter Score (NPS), and ticket telemetry to identify systemic customer pain points?",
+        "Describe your approach to implementing self-service help centers, chatbots, or automated workflows to deflect common tier-1 tickets.",
+        "Thank you for sharing your comprehensive customer support insights. That completes our interview session. Best of luck!"
+      ],
+      "6": [
+        "Welcome! To begin, please summarize your customer support leadership experience, support operations management, and key SLA achievements.",
+        "How do you design omnichannel escalation workflows and SLA monitoring systems for high-volume support operations?",
+        "Tell me about a time you managed customer communication and crisis containment during a critical, multi-hour platform downtime.",
+        "How do you analyze CSAT, Net Promoter Score (NPS), and ticket telemetry to identify systemic customer pain points?",
+        "Describe your approach to implementing self-service help centers, chatbots, or automated workflows to deflect common tier-1 tickets.",
+        "How do you handle high-stakes escalations from key enterprise accounts without sacrificing policy integrity?",
+        "What strategies do you use to continuously improve team response quality, reduce burnout, and uphold quality assurance (QA) rubrics?",
+        "Thank you for sharing your comprehensive customer support insights. That completes our interview session. Best of luck!"
+      ]
+    },
+    "adaptive": {
+      "3": [
+        "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+      ],
+      "4": [
+        "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "How do you consistently maintain high Customer Satisfaction (CSAT) and First Contact Resolution (FCR) rates under strict SLA targets?",
+        "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+      ],
+      "6": [
+        "Hello and welcome! Could you please give an overview of your customer support experience, the communication channels you've handled, and your primary metrics?",
+        "Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.",
+        "How do you prioritize and triage urgent support tickets when your queue spikes during a major product outage?",
+        "Describe a time you identified a recurring product bug or documentation gap based on customer tickets and collaborated with the product team to resolve it.",
+        "How do you consistently maintain high Customer Satisfaction (CSAT) and First Contact Resolution (FCR) rates under strict SLA targets?",
+        "Share an example of a difficult customer conversation where you had to enforce company policy while keeping the customer satisfied.",
+        "When a customer reports an intermittent issue that you cannot replicate on your end, what structured troubleshooting steps do you follow?",
+        "Thank you for your detailed responses on customer success and problem resolution. That concludes our interview session today. Best of luck!"
+      ]
+    }
+  },
+  "Software Developer": {
+    "easy": {
+      "3": [
+        "Welcome to your technical interview! To begin, please introduce yourself and tell me about your primary programming languages and academic projects.",
+        "Can you explain the core concepts of Object-Oriented Programming and how you've applied them in a recent project?",
+        "What is the difference between a process and a thread, and when would you use multithreading?",
+        "Walk me through how a web browser resolves an address and displays a page when you type a URL.",
+        "Thank you for answering all the technical questions today. That concludes our interview session. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your technical interview! To begin, please introduce yourself and tell me about your primary programming languages and academic projects.",
+        "Can you explain the core concepts of Object-Oriented Programming and how you've applied them in a recent project?",
+        "What is the difference between a process and a thread, and when would you use multithreading?",
+        "Walk me through how a web browser resolves an address and displays a page when you type a URL.",
+        "Tell me about a challenging bug you encountered in your code and how you methodically debugged it.",
+        "Thank you for answering all the technical questions today. That concludes our interview session. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your technical interview! To begin, please introduce yourself and tell me about your primary programming languages and academic projects.",
+        "Can you explain the core concepts of Object-Oriented Programming and how you've applied them in a recent project?",
+        "What is the difference between a process and a thread, and when would you use multithreading?",
+        "Walk me through how a web browser resolves an address and displays a page when you type a URL.",
+        "Tell me about a challenging bug you encountered in your code and how you methodically debugged it.",
+        "How do you explain the difference between a relational SQL database and a NoSQL database to someone non-technical?",
+        "Describe a team project you worked on. How did you resolve differences in opinion regarding technical implementation?",
+        "Thank you for answering all the technical questions today. That concludes our interview session. Best of luck!"
+      ]
+    },
+    "medium": {
+      "3": [
+        "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities.",
+        "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?",
+        "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?",
+        "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?",
+        "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+      ],
+      "4": [
+        "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities.",
+        "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?",
+        "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?",
+        "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?",
+        "How do you handle ambiguous or rapidly changing requirements from product stakeholders during an active sprint?",
+        "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+      ],
+      "6": [
+        "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities.",
+        "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?",
+        "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?",
+        "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?",
+        "How do you handle ambiguous or rapidly changing requirements from product stakeholders during an active sprint?",
+        "Walk me through how you conduct code reviews and what specific code quality or architectural patterns you look for.",
+        "Can you discuss the architectural tradeoffs between microservices and a well-structured modular monolith in your experience?",
+        "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+      ]
+    },
+    "hard": {
+      "3": [
+        "Welcome! To begin, please summarize your experience in leading engineering initiatives, architectural design, and system scalability.",
+        "How do you approach designing distributed systems for high availability, fault tolerance, and eventual consistency?",
+        "Tell me about a major architectural migration you spearheaded. How did you minimize downtime and manage technical debt?",
+        "How do you establish engineering standards, test automation rigor, and CI/CD pipelines across cross-functional teams?",
+        "Thank you for the deep technical conversation. That completes our senior engineering interview. Best of luck!"
+      ],
+      "4": [
+        "Welcome! To begin, please summarize your experience in leading engineering initiatives, architectural design, and system scalability.",
+        "How do you approach designing distributed systems for high availability, fault tolerance, and eventual consistency?",
+        "Tell me about a major architectural migration you spearheaded. How did you minimize downtime and manage technical debt?",
+        "How do you establish engineering standards, test automation rigor, and CI/CD pipelines across cross-functional teams?",
+        "Describe a scenario where you had to make a tough architectural tradeoff under tight business constraints.",
+        "Thank you for the deep technical conversation. That completes our senior engineering interview. Best of luck!"
+      ],
+      "6": [
+        "Welcome! To begin, please summarize your experience in leading engineering initiatives, architectural design, and system scalability.",
+        "How do you approach designing distributed systems for high availability, fault tolerance, and eventual consistency?",
+        "Tell me about a major architectural migration you spearheaded. How did you minimize downtime and manage technical debt?",
+        "How do you establish engineering standards, test automation rigor, and CI/CD pipelines across cross-functional teams?",
+        "Describe a scenario where you had to make a tough architectural tradeoff under tight business constraints.",
+        "How do you mentor and elevate mid-level engineers while aligning technical roadmaps with executive business objectives?",
+        "What is your philosophy on observability, distributed tracing, and capacity planning for mission-critical services?",
+        "Thank you for the deep technical conversation. That completes our senior engineering interview. Best of luck!"
+      ]
+    },
+    "adaptive": {
+      "3": [
+        "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities.",
+        "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?",
+        "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?",
+        "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?",
+        "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+      ],
+      "4": [
+        "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities.",
+        "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?",
+        "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?",
+        "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?",
+        "How do you handle ambiguous or rapidly changing requirements from product stakeholders during an active sprint?",
+        "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+      ],
+      "6": [
+        "Hello and welcome! Please give me a brief overview of your professional software engineering experience, tech stack, and primary responsibilities.",
+        "How do you design scalable REST APIs, and what best practices do you follow for versioning, error handling, and security?",
+        "Describe a time you noticed a severe database performance issue or slow query. What tools and indexing strategies did you use to optimize it?",
+        "Tell me about a time you handled a critical production incident or memory leak. What was your diagnosis and post-mortem process?",
+        "How do you handle ambiguous or rapidly changing requirements from product stakeholders during an active sprint?",
+        "Walk me through how you conduct code reviews and what specific code quality or architectural patterns you look for.",
+        "Can you discuss the architectural tradeoffs between microservices and a well-structured modular monolith in your experience?",
+        "Thank you for the thorough discussion on your engineering experience. That concludes our technical interview. Best of luck!"
+      ]
+    }
+  },
+  "Sales Executive": {
+    "easy": {
+      "3": [
+        "Welcome to your interview. To start, please introduce yourself and tell me what draws you to a career in sales.",
+        "What approach would you take to pitch our product or service to a potential client who has never heard of us?",
+        "How do you handle rejection when a prospective customer says 'No' immediately after your initial greeting?",
+        "Can you describe a situation where you had to persuade someone to agree with your point of view?",
+        "Thank you for answering all the questions. That concludes our interview session today. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your interview. To start, please introduce yourself and tell me what draws you to a career in sales.",
+        "What approach would you take to pitch our product or service to a potential client who has never heard of us?",
+        "How do you handle rejection when a prospective customer says 'No' immediately after your initial greeting?",
+        "Can you describe a situation where you had to persuade someone to agree with your point of view?",
+        "How do you prioritize your daily tasks when you have multiple leads to follow up on simultaneously?",
+        "Thank you for answering all the questions. That concludes our interview session today. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your interview. To start, please introduce yourself and tell me what draws you to a career in sales.",
+        "What approach would you take to pitch our product or service to a potential client who has never heard of us?",
+        "How do you handle rejection when a prospective customer says 'No' immediately after your initial greeting?",
+        "Can you describe a situation where you had to persuade someone to agree with your point of view?",
+        "How do you prioritize your daily tasks when you have multiple leads to follow up on simultaneously?",
+        "Tell me about a time you worked towards achieving a challenging target, academic or personal.",
+        "If a customer asks about a product feature that we do not currently support, how would you respond?",
+        "Thank you for answering all the questions. That concludes our interview session today. Best of luck!"
+      ]
+    },
+    "medium": {
+      "3": [
+        "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed.",
+        "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?",
+        "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?",
+        "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing.",
+        "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed.",
+        "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?",
+        "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?",
+        "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing.",
+        "How do you manage your pipeline to ensure you consistently meet or exceed your monthly quotas?",
+        "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed.",
+        "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?",
+        "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?",
+        "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing.",
+        "How do you manage your pipeline to ensure you consistently meet or exceed your monthly quotas?",
+        "Share an example where you successfully negotiated terms and closed a deal without giving steep discounts.",
+        "When a high-value lead goes completely cold after a demo, what specific steps do you take to re-engage them?",
+        "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+      ]
+    },
+    "hard": {
+      "3": [
+        "Welcome! To begin, please give an overview of your enterprise sales experience, quota attainment, and the industries you've serviced.",
+        "How do you approach multi-stakeholder enterprise sales cycles where procurement, IT, and executive sponsors have conflicting priorities?",
+        "Tell me about the largest or most complex deal you led. What was your strategy from discovery to contracting?",
+        "How do you mentor junior account executives and establish predictable forecasting across a territory?",
+        "Thank you for sharing your enterprise sales insights. That brings us to the end of our interview. Best of luck!"
+      ],
+      "4": [
+        "Welcome! To begin, please give an overview of your enterprise sales experience, quota attainment, and the industries you've serviced.",
+        "How do you approach multi-stakeholder enterprise sales cycles where procurement, IT, and executive sponsors have conflicting priorities?",
+        "Tell me about the largest or most complex deal you led. What was your strategy from discovery to contracting?",
+        "How do you mentor junior account executives and establish predictable forecasting across a territory?",
+        "Describe a scenario where a major client threatened to churn due to service disruption. How did you turn the situation around?",
+        "Thank you for sharing your enterprise sales insights. That brings us to the end of our interview. Best of luck!"
+      ],
+      "6": [
+        "Welcome! To begin, please give an overview of your enterprise sales experience, quota attainment, and the industries you've serviced.",
+        "How do you approach multi-stakeholder enterprise sales cycles where procurement, IT, and executive sponsors have conflicting priorities?",
+        "Tell me about the largest or most complex deal you led. What was your strategy from discovery to contracting?",
+        "How do you mentor junior account executives and establish predictable forecasting across a territory?",
+        "Describe a scenario where a major client threatened to churn due to service disruption. How did you turn the situation around?",
+        "What methodologies (e.g. MEDDPICC, Challenger) do you actively use to qualify enterprise opportunities early?",
+        "How do you align sales strategy with product and marketing teams to expand market share in competitive segments?",
+        "Thank you for sharing your enterprise sales insights. That brings us to the end of our interview. Best of luck!"
+      ]
+    },
+    "adaptive": {
+      "3": [
+        "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed.",
+        "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?",
+        "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?",
+        "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing.",
+        "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed.",
+        "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?",
+        "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?",
+        "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing.",
+        "How do you manage your pipeline to ensure you consistently meet or exceed your monthly quotas?",
+        "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your sales interview. Please introduce yourself and summarize your sales background and typical deal sizes you've managed.",
+        "Walk me through your typical sales discovery process. How do you uncover a customer's genuine business pain points?",
+        "Describe a challenging deal where the client was strongly inclined towards a competitor. How did you differentiate and close?",
+        "Tell me about a time you handled a difficult customer who was frustrated with delays or pricing.",
+        "How do you manage your pipeline to ensure you consistently meet or exceed your monthly quotas?",
+        "Share an example where you successfully negotiated terms and closed a deal without giving steep discounts.",
+        "When a high-value lead goes completely cold after a demo, what specific steps do you take to re-engage them?",
+        "Thank you for your thoughtful responses. We have completed all the interview questions today. Best of luck!"
+      ]
+    }
+  },
+  "HR": {
+    "easy": {
+      "3": [
+        "Welcome to your Human Resources interview. Please introduce yourself and tell me what motivated you to build a career in HR.",
+        "How do you source and screen candidate resumes on job portals like Naukri or LinkedIn to match job descriptions?",
+        "What are the essential steps you follow during an employee's first week to ensure smooth onboarding and induction?",
+        "Can you explain the basic components of an Indian salary structure, including Basic, HRA, Provident Fund (PF), and ESI deductions?",
+        "Thank you for explaining these foundational human resources practices. That completes our interview session today. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your Human Resources interview. Please introduce yourself and tell me what motivated you to build a career in HR.",
+        "How do you source and screen candidate resumes on job portals like Naukri or LinkedIn to match job descriptions?",
+        "What are the essential steps you follow during an employee's first week to ensure smooth onboarding and induction?",
+        "Can you explain the basic components of an Indian salary structure, including Basic, HRA, Provident Fund (PF), and ESI deductions?",
+        "What is your understanding of the POSH Act, and why is creating a safe, respectful workplace essential for organizations?",
+        "Thank you for explaining these foundational human resources practices. That completes our interview session today. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your Human Resources interview. Please introduce yourself and tell me what motivated you to build a career in HR.",
+        "How do you source and screen candidate resumes on job portals like Naukri or LinkedIn to match job descriptions?",
+        "What are the essential steps you follow during an employee's first week to ensure smooth onboarding and induction?",
+        "Can you explain the basic components of an Indian salary structure, including Basic, HRA, Provident Fund (PF), and ESI deductions?",
+        "What is your understanding of the POSH Act, and why is creating a safe, respectful workplace essential for organizations?",
+        "How would you handle a situation where two team members have a disagreement over leaves or desk allocation?",
+        "How do you track employee attendance, leave balances, and documentation to ensure compliance with company leave policies?",
+        "Thank you for explaining these foundational human resources practices. That completes our interview session today. Best of luck!"
+      ]
+    },
+    "medium": {
+      "3": [
+        "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations.",
+        "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?",
+        "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?",
+        "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?",
+        "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations.",
+        "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?",
+        "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?",
+        "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?",
+        "What statutory compliance checks do you perform each month regarding Provident Fund returns, ESI contributions, and Professional Tax?",
+        "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations.",
+        "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?",
+        "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?",
+        "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?",
+        "What statutory compliance checks do you perform each month regarding Provident Fund returns, ESI contributions, and Professional Tax?",
+        "How do you conduct constructive exit interviews, analyze attrition trends, and propose actionable retention interventions to department heads?",
+        "Describe a situation where you mediated a sensitive grievance between an employee and their manager. What was the outcome?",
+        "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+      ]
+    },
+    "hard": {
+      "3": [
+        "Welcome! To begin, please summarize your strategic HR leadership experience, talent strategy, and compliance oversight across organizational business units.",
+        "How do you design a comprehensive workforce planning strategy to hire critical leadership talent while optimizing cost-per-hire and agency dependency?",
+        "What strategy do you use to ensure strict compliance with Indian labour codes, Industrial Disputes Act, and state Shops and Establishments regulations?",
+        "Tell me about a time you diagnosed high voluntary attrition in a critical business unit. What systemic retention initiatives did you implement?",
+        "Thank you for sharing your strategic human resources leadership and governance insights. That concludes our interview session. Best of luck!"
+      ],
+      "4": [
+        "Welcome! To begin, please summarize your strategic HR leadership experience, talent strategy, and compliance oversight across organizational business units.",
+        "How do you design a comprehensive workforce planning strategy to hire critical leadership talent while optimizing cost-per-hire and agency dependency?",
+        "What strategy do you use to ensure strict compliance with Indian labour codes, Industrial Disputes Act, and state Shops and Establishments regulations?",
+        "Tell me about a time you diagnosed high voluntary attrition in a critical business unit. What systemic retention initiatives did you implement?",
+        "How do you navigate a high-stakes sexual harassment or ethical misconduct investigation involving a senior executive while ensuring confidentiality, fairness, and legal adherence?",
+        "Thank you for sharing your strategic human resources leadership and governance insights. That concludes our interview session. Best of luck!"
+      ],
+      "6": [
+        "Welcome! To begin, please summarize your strategic HR leadership experience, talent strategy, and compliance oversight across organizational business units.",
+        "How do you design a comprehensive workforce planning strategy to hire critical leadership talent while optimizing cost-per-hire and agency dependency?",
+        "What strategy do you use to ensure strict compliance with Indian labour codes, Industrial Disputes Act, and state Shops and Establishments regulations?",
+        "Tell me about a time you diagnosed high voluntary attrition in a critical business unit. What systemic retention initiatives did you implement?",
+        "How do you navigate a high-stakes sexual harassment or ethical misconduct investigation involving a senior executive while ensuring confidentiality, fairness, and legal adherence?",
+        "How do you design and facilitate annual performance calibration and 360-degree appraisal cycles to prevent managerial bias and drive organizational meritocracy?",
+        "How do you manage organizational restructuring or downsizing with empathy, transparent communication, and full statutory compliance under Indian employment law?",
+        "Thank you for sharing your strategic human resources leadership and governance insights. That concludes our interview session. Best of luck!"
+      ]
+    },
+    "adaptive": {
+      "3": [
+        "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations.",
+        "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?",
+        "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?",
+        "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?",
+        "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+      ],
+      "4": [
+        "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations.",
+        "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?",
+        "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?",
+        "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?",
+        "What statutory compliance checks do you perform each month regarding Provident Fund returns, ESI contributions, and Professional Tax?",
+        "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+      ],
+      "6": [
+        "Welcome to your HR interview. Please introduce yourself and summarize your experience across talent acquisition, employee engagement, and HR operations.",
+        "How do you manage end-to-end recruitment pipelines and handle hiring managers who demand candidate profiles on unrealistic timelines?",
+        "What standard procedure must an Internal Complaints Committee (ICC) follow when an employee submits a formal POSH complaint?",
+        "How do you manage a Performance Improvement Plan (PIP) objectively while supporting the employee and consulting the reporting manager?",
+        "What statutory compliance checks do you perform each month regarding Provident Fund returns, ESI contributions, and Professional Tax?",
+        "How do you conduct constructive exit interviews, analyze attrition trends, and propose actionable retention interventions to department heads?",
+        "Describe a situation where you mediated a sensitive grievance between an employee and their manager. What was the outcome?",
+        "Thank you for your comprehensive answers on HR operations and employee relations. That completes our interview. Best of luck!"
+      ]
+    }
+  }
+}
