@@ -7,6 +7,7 @@ import os
 import pytest
 from dotenv import load_dotenv
 from backend.llm.key_pool import reset_global_pools, _GLOBAL_POOLS
+from backend.llm.rate_limiter import reset_rate_limiter
 
 # Preload baseline .env at pytest startup so load_settings() calls do not pollute per-test environment diffs
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +24,8 @@ def guard_global_state(request):
       2. _GLOBAL_POOLS does not leak test/mock pools.
     """
     initial_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    reset_rate_limiter()
+    reset_global_pools()
 
     yield
 
@@ -49,6 +52,7 @@ def guard_global_state(request):
 
     # Always reset global pools on teardown to guarantee complete test isolation
     reset_global_pools()
+    reset_rate_limiter()
 
     if leaked_mock:
         pytest.fail(f"Test '{request.node.nodeid}' leaked mock/test pools into global state: {leaked_details}")

@@ -142,7 +142,7 @@ def main():
     traceability_md = generate_traceability_table(all_records)
     trace_path = os.path.join(DOCS_DIR, "traceability.md")
     with open(trace_path, "w", encoding="utf-8") as f:
-        f.write("# Acceptance Test Traceability Matrix (Requirements R01 - R19)\n\n")
+        f.write("# Acceptance Test Traceability Matrix (Requirements R01 - R21)\n\n")
         f.write(traceability_md + "\n")
 
     # Ranked Backlog

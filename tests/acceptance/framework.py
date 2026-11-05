@@ -167,16 +167,18 @@ REQUIREMENTS_DESCRIPTIONS = {
     "R16": "persistence across restart",
     "R17": "concurrency",
     "R18": "accessibility/mobile layout",
-    "R19": "retention and launcher"
+    "R19": "retention and launcher",
+    "R20": "practice history, persistence and deletion",
+    "R21": "resume / JD personalisation and privacy"
 }
 
 def generate_traceability_table(records: List[TestRecord]) -> str:
-    """Generates traceability markdown matrix mapping R01..R19 to tests."""
+    """Generates traceability markdown matrix mapping R01..R21 to tests."""
     lines = []
     lines.append("| Req ID | Requirement Description | Proving Tests | Status | First Failing Test |")
     lines.append("| :--- | :--- | :--- | :--- | :--- |")
 
-    req_map: Dict[str, List[TestRecord]] = {f"R{i:02d}": [] for i in range(1, 20)}
+    req_map: Dict[str, List[TestRecord]] = {f"R{i:02d}": [] for i in range(1, 22)}
     for r in records:
         req_id = r.requirement_id
         if req_id in req_map:
@@ -210,8 +212,8 @@ def generate_backlog(records: List[TestRecord]) -> List[Dict[str, str]]:
     """Generates ranked backlog items from failed, skipped, not-built or uncovered tests."""
     items = []
 
-    # Check for UNCOVERED requirements across R01..R19
-    req_map: Dict[str, List[TestRecord]] = {f"R{i:02d}": [] for i in range(1, 20)}
+    # Check for UNCOVERED requirements across R01..R21
+    req_map: Dict[str, List[TestRecord]] = {f"R{i:02d}": [] for i in range(1, 22)}
     for r in records:
         req_id = r.requirement_id
         if req_id in req_map:

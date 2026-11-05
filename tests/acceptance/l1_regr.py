@@ -104,8 +104,11 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
         res2 = run_pytest_regression(test_files=all_py_tests, reversed_order=True)
         runs_data.append(res2)
 
-        print("  [L1] Running flakiness check Run 3 (standard order)...")
-        res3 = run_pytest_regression(test_files=all_py_tests, reversed_order=False)
+        print("  [L1] Running flakiness check Run 3 (random order seed 42)...")
+        import random
+        shuffled_py_tests = list(all_py_tests)
+        random.Random(42).shuffle(shuffled_py_tests)
+        res3 = run_pytest_regression(test_files=shuffled_py_tests)
         runs_data.append(res3)
 
         passed_counts = [r["passed"] for r in runs_data]
@@ -119,11 +122,11 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
         actual_flakiness = f"Runs: {passed_counts}; flaky_diff={flaky_count}"
         records.append(TestRecord(
             id="T-L1-REGR-02", requirement_id="R13", component=comp, layer="L1",
-            purpose="Flakiness comparison across 3 full suite runs (including reversed execution order)",
+            purpose="Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42)",
             status="PASS" if is_stable else "FAIL",
             expected="0 flaky tests across 3 runs (all runs yield identical passed count)",
             actual=actual_flakiness,
-            evidence=f"3 iterations completed: run1={passed_counts[0]}, run2={passed_counts[1]}, run3={passed_counts[2]}",
+            evidence=f"3 iterations completed: forward={passed_counts[0]}, reversed={passed_counts[1]}, random={passed_counts[2]}",
             failing_assertion=None if is_stable else f"flaky_count == 0 ({flaky_details})",
             mapped_files=["tests/"]
         ))

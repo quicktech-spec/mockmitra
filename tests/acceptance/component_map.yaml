@@ -90,3 +90,17 @@ quota_accounting:
     - backend/db/database.py
     - backend/db/call_logger.py
   log_source: call_logs
+
+history:
+  files:
+    - backend/db/database.py
+    - backend/db/models.py
+    - backend/server.py
+  log_source: ai_interviewer.server
+
+personalisation:
+  files:
+    - backend/interview/profile.py
+    - backend/interview/planner.py
+    - backend/ws_handler.py
+  log_source: ai_interviewer.planner
