@@ -106,9 +106,16 @@ class MultiProviderLLMClient:
         max_tokens: int = 350,
         allow_long_backoff: Optional[bool] = None,
         max_backoff_s: Optional[float] = None,
-        is_live: bool = True
+        is_live: bool = True,
+        call_type: str = "llm",
+        session_id: Optional[str] = None
     ) -> str:
-        """Calls Groq with key rotation across key pool on 429."""
+        """Calls Groq with key rotation across key pool on 429 and quota enforcement."""
+        # 1. Skip immediately without sleeping if daily budget is exhausted
+        if self.limiter.is_daily_budget_exhausted(model):
+            logger.warning("Daily budget exhausted for Groq model %s. Skipping immediately.", model)
+            raise Exception(f"Rate limit: client daily budget exhausted for {model}")
+
         long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
         max_sleep = self.max_backoff_s if max_backoff_s is None else max_backoff_s
 
@@ -146,6 +153,16 @@ class MultiProviderLLMClient:
 
             client = self._get_groq_client(slot, api_key)
 
+            # Determine request params for reasoning vs standard models
+            extra_kwargs = {}
+            if "gpt-oss" in model.lower():
+                extra_kwargs["reasoning_format"] = "parsed"
+                extra_kwargs["reasoning_effort"] = "low"
+                call_max_tokens = max(150, max_tokens + 50)
+            else:
+                extra_kwargs["reasoning_format"] = "hidden"
+                call_max_tokens = max_tokens
+
             t0 = time.perf_counter()
             try:
                 try:
@@ -153,18 +170,27 @@ class MultiProviderLLMClient:
                         model=model,
                         messages=messages,
                         temperature=temperature,
-                        max_tokens=max_tokens,
-                        reasoning_format="hidden",
+                        max_tokens=call_max_tokens,
+                        **extra_kwargs
                     )
-                except TypeError:
-                    # Fallback if reasoning_format parameter is not accepted by older endpoints
-                    resp = client.chat.completions.create(
-                        model=model,
-                        messages=messages,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                    )
+                except Exception as call_err:
+                    if any(k in str(call_err).lower() for k in ["reasoning", "unexpected", "parameter", "extra"]) or isinstance(call_err, TypeError):
+                        resp = client.chat.completions.create(
+                            model=model,
+                            messages=messages,
+                            temperature=temperature,
+                            max_tokens=call_max_tokens,
+                        )
+                    else:
+                        raise call_err
+
                 content = resp.choices[0].message.content or ""
+                # Fallback to parsed reasoning text if content is empty
+                if not content.strip():
+                    r_text = getattr(resp.choices[0].message, "reasoning", "")
+                    if r_text:
+                        content = r_text
+
                 latency_ms = (time.perf_counter() - t0) * 1000
                 u = getattr(resp, "usage", None)
                 p_tok = getattr(u, "prompt_tokens", 0) or 0
@@ -179,7 +205,7 @@ class MultiProviderLLMClient:
                 if not has_mock_client:
                     self.limiter.record_usage("groq", model, slot, max(0, tot_tok - est_tokens))
                 log_call(
-                    call_type="llm",
+                    call_type=call_type,
                     provider="groq",
                     model=model,
                     input_tokens=p_tok,
@@ -190,7 +216,8 @@ class MultiProviderLLMClient:
                     status="success",
                     key_slot=slot,
                     rotation_count=rotations,
-                    estimated=0
+                    estimated=0,
+                    session_id=session_id
                 )
                 return content
             except Exception as e:
@@ -205,7 +232,7 @@ class MultiProviderLLMClient:
                 else:
                     in_tok, out_tok, is_est = est_tokens, 0, 1
                 log_call(
-                    call_type="llm",
+                    call_type=call_type,
                     provider="groq",
                     model=model,
                     input_tokens=in_tok,
@@ -216,7 +243,8 @@ class MultiProviderLLMClient:
                     error_message=str(e),
                     key_slot=slot,
                     rotation_count=rotations,
-                    estimated=is_est
+                    estimated=is_est,
+                    session_id=session_id
                 )
                 if is_429:
                     wait_time = parse_retry_after(str(e))
@@ -252,9 +280,15 @@ class MultiProviderLLMClient:
         model: str,
         prompt: str,
         allow_long_backoff: Optional[bool] = None,
-        max_backoff_s: Optional[float] = None
+        max_backoff_s: Optional[float] = None,
+        call_type: str = "llm",
+        session_id: Optional[str] = None
     ) -> str:
-        """Calls Google Gemini with key rotation across key pool on 429."""
+        """Calls Google Gemini with key rotation across key pool on 429 and quota enforcement."""
+        if self.limiter.is_daily_budget_exhausted(model):
+            logger.warning("Daily budget exhausted for Gemini model %s. Skipping immediately.", model)
+            raise Exception(f"Rate limit: client daily budget exhausted for {model}")
+
         long_backoff = self.allow_long_backoff if allow_long_backoff is None else allow_long_backoff
         max_sleep = self.max_backoff_s if max_backoff_s is None else max_backoff_s
 
@@ -287,7 +321,7 @@ class MultiProviderLLMClient:
                 p_tok = getattr(getattr(response, "usage_metadata", None), "prompt_token_count", 0) or 0
                 c_tok = getattr(getattr(response, "usage_metadata", None), "candidates_token_count", 0) or 0
                 log_call(
-                    call_type="llm",
+                    call_type=call_type,
                     provider="gemini",
                     model=model,
                     input_tokens=p_tok,
@@ -295,7 +329,8 @@ class MultiProviderLLMClient:
                     latency_ms=latency_ms,
                     status="success",
                     key_slot=slot,
-                    rotation_count=rotations
+                    rotation_count=rotations,
+                    session_id=session_id
                 )
                 return content
             except Exception as e:
@@ -303,14 +338,15 @@ class MultiProviderLLMClient:
                 is_429 = "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)
                 last_error = e
                 log_call(
-                    call_type="llm",
+                    call_type=call_type,
                     provider="gemini",
                     model=model,
                     latency_ms=latency_ms,
                     status="rate_limited" if is_429 else "error",
                     error_message=str(e),
                     key_slot=slot,
-                    rotation_count=rotations
+                    rotation_count=rotations,
+                    session_id=session_id
                 )
                 if is_429:
                     wait_time = parse_retry_after(str(e))
@@ -346,87 +382,88 @@ class MultiProviderLLMClient:
         max_tokens: int = 350,
         allow_long_backoff: Optional[bool] = None,
         max_backoff_s: Optional[float] = None,
-        is_live: bool = True
+        is_live: bool = True,
+        call_type: Optional[str] = None,
+        session_id: Optional[str] = None
     ) -> LLMResponse:
         """
-        Executes non-streaming generation following the fallback chain:
-        1. Primary Groq model (e.g. qwen/qwen3.8-27b)
-        2. Fallback Groq model (e.g. openai/gpt-oss-20b)
-        3. Fallback Gemini model (e.g. gemini-3.8-flash)
+        Executes non-streaming generation following the configured routing chain:
+        - If call_type is provided and in settings.routing: follows routing list for that call_type.
+        - Otherwise follows default chain: live_chat_model -> fallback_chat_model -> gemini_fallback_model.
         """
+        routes = []
+        if call_type and hasattr(self.settings, "routing") and isinstance(self.settings.routing, dict):
+            routes = self.settings.routing.get(call_type, [])
+
+        if not routes:
+            routes = [
+                {"provider": "groq", "model": self.settings.live_chat_model},
+                {"provider": "groq", "model": self.settings.fallback_chat_model},
+                {"provider": "gemini", "model": self.settings.gemini_fallback_model},
+            ]
+
         errors = []
+        for idx, route in enumerate(routes):
+            provider = (route.get("provider") or "groq").lower().strip()
+            model = (route.get("model") or "").strip()
+            if not model:
+                continue
 
-        # 1. Primary Groq Model
-        primary_model = self.settings.live_chat_model
-        t0 = time.perf_counter()
-        try:
-            raw_reply = self._call_groq(
-                primary_model,
-                messages,
-                temperature,
-                max_tokens=max_tokens,
-                allow_long_backoff=allow_long_backoff,
-                max_backoff_s=max_backoff_s,
-                is_live=is_live
-            )
-            clean_reply = strip_reasoning(raw_reply)
-            if not clean_reply.strip():
-                raise ValueError(f"Empty response from {primary_model}")
-            latency = (time.perf_counter() - t0) * 1000
-            logger.info("Answered by primary Groq model: %s (%.1f ms)", primary_model, latency)
-            return LLMResponse(content=clean_reply, provider="Groq", model=primary_model, latency_ms=latency)
-        except Exception as e:
-            err_msg = f"Primary Groq model ({primary_model}) failed: {type(e).__name__} - {e}"
-            logger.warning(err_msg)
-            errors.append(err_msg)
+            # 1. Skip immediately without sleeping if daily budget is exhausted
+            if self.limiter.is_daily_budget_exhausted(model):
+                logger.warning("Daily budget exhausted for %s (%s). Skipping immediately in fallback chain.", model, call_type or "default")
+                errors.append(f"{model}: daily budget exhausted")
+                continue
 
-        # 2. Secondary Groq Model
-        fallback_groq_model = self.settings.fallback_chat_model
-        t0 = time.perf_counter()
-        try:
-            logger.info("Falling back to secondary Groq model: %s", fallback_groq_model)
-            raw_reply = self._call_groq(
-                fallback_groq_model,
-                messages,
-                temperature,
-                max_tokens=max_tokens,
-                allow_long_backoff=allow_long_backoff,
-                max_backoff_s=max_backoff_s,
-                is_live=is_live
-            )
-            clean_reply = strip_reasoning(raw_reply)
-            if not clean_reply.strip():
-                raise ValueError(f"Empty response from {fallback_groq_model}")
-            latency = (time.perf_counter() - t0) * 1000
-            logger.info("Answered by fallback Groq model: %s (%.1f ms)", fallback_groq_model, latency)
-            return LLMResponse(content=clean_reply, provider="Groq (Fallback)", model=fallback_groq_model, latency_ms=latency)
-        except Exception as e:
-            err_msg = f"Secondary Groq model ({fallback_groq_model}) failed: {type(e).__name__} - {e}"
-            logger.warning(err_msg)
-            errors.append(err_msg)
+            # 2. Live path: check rolling headroom; if wait > 1.0s on all keys, skip without sleep
+            t0 = time.perf_counter()
+            try:
+                if provider == "groq":
+                    logger.info("Attempting route (%s, #%d): %s on Groq", call_type or "default", idx, model)
+                    raw_reply = self._call_groq(
+                        model=model,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        allow_long_backoff=allow_long_backoff,
+                        max_backoff_s=max_backoff_s,
+                        is_live=is_live,
+                        call_type=call_type or "llm",
+                        session_id=session_id
+                    )
+                    clean_reply = strip_reasoning(raw_reply)
+                    if not clean_reply.strip():
+                        raise ValueError(f"Empty response from {model}")
+                    latency = (time.perf_counter() - t0) * 1000
+                    provider_name = "Groq (Fallback)" if idx > 0 else "Groq"
+                    logger.info("Answered by Groq model: %s (%.1f ms)", model, latency)
+                    return LLMResponse(content=clean_reply, provider=provider_name, model=model, latency_ms=latency)
 
-        # 3. Gemini Fallback
-        gemini_model = self.settings.gemini_fallback_model
-        t0 = time.perf_counter()
-        try:
-            logger.info("Falling back to Google Gemini model: %s", gemini_model)
-            full_prompt = "\n".join([f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}" for m in messages])
-            raw_reply = self._call_gemini(
-                gemini_model,
-                full_prompt,
-                allow_long_backoff=allow_long_backoff,
-                max_backoff_s=max_backoff_s
-            )
-            clean_reply = strip_reasoning(raw_reply)
-            latency = (time.perf_counter() - t0) * 1000
-            logger.info("Answered by Google Gemini model: %s (%.1f ms)", gemini_model, latency)
-            return LLMResponse(content=clean_reply, provider="Google Gemini", model=gemini_model, latency_ms=latency)
-        except Exception as e:
-            err_msg = f"Gemini fallback model ({gemini_model}) failed: {type(e).__name__} - {e}"
-            logger.warning(err_msg)
-            errors.append(err_msg)
+                elif provider == "gemini":
+                    logger.info("Attempting route (%s, #%d): %s on Gemini", call_type or "default", idx, model)
+                    full_prompt = "\n".join([f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}" for m in messages])
+                    raw_reply = self._call_gemini(
+                        model=model,
+                        prompt=full_prompt,
+                        allow_long_backoff=allow_long_backoff,
+                        max_backoff_s=max_backoff_s,
+                        call_type=call_type or "llm",
+                        session_id=session_id
+                    )
+                    clean_reply = strip_reasoning(raw_reply)
+                    if not clean_reply.strip():
+                        raise ValueError(f"Empty response from {model}")
+                    latency = (time.perf_counter() - t0) * 1000
+                    logger.info("Answered by Gemini model: %s (%.1f ms)", model, latency)
+                    return LLMResponse(content=clean_reply, provider="Google Gemini", model=model, latency_ms=latency)
 
-        raise RuntimeError(f"All LLM providers in fallback chain failed: {'; '.join(errors)}")
+            except Exception as e:
+                err_msg = f"Model {model} ({provider}) failed: {type(e).__name__} - {e}"
+                logger.warning(err_msg)
+                errors.append(err_msg)
+                continue
+
+        raise RuntimeError(f"All LLM providers in fallback chain failed for '{call_type or 'default'}': {'; '.join(errors)}")
 
     async def agenerate(
         self,
@@ -435,7 +472,9 @@ class MultiProviderLLMClient:
         max_tokens: int = 350,
         allow_long_backoff: Optional[bool] = None,
         max_backoff_s: Optional[float] = None,
-        is_live: bool = True
+        is_live: bool = True,
+        call_type: str = "cross_question",
+        session_id: Optional[str] = None
     ) -> LLMResponse:
         """
         Asynchronously executes generation using asyncio.to_thread for synchronous SDK calls,
@@ -448,51 +487,91 @@ class MultiProviderLLMClient:
             max_tokens=max_tokens,
             allow_long_backoff=allow_long_backoff,
             max_backoff_s=max_backoff_s,
-            is_live=is_live
+            is_live=is_live,
+            call_type=call_type,
+            session_id=session_id
         )
 
     def generate_stream(
         self,
         messages: List[Dict[str, str]],
         temperature: float = 0.3,
-        max_tokens: int = 100
+        max_tokens: int = 100,
+        call_type: Optional[str] = None
     ) -> Generator[str, None, None]:
         """
-        Streams token chunks from primary Groq model with reasoning suppressed.
-        Falls back to secondary Groq or Gemini if streaming encounters an error.
+        Streams token chunks following the routing chain for call_type.
+        Suppresses reasoning tokens or uses parsed reasoning format for gpt-oss models.
+        Skips models whose daily budget is exhausted.
+        Falls back to subsequent models in chain if streaming fails.
         """
-        try:
-            stream = self.groq_client.chat.completions.create(
-                model=self.settings.live_chat_model,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=True,
-                reasoning_format="hidden"
-            )
-            for chunk in stream:
-                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
-            return
-        except Exception as e:
-            logger.warning("Streaming from primary %s failed: %s. Trying fallback...", self.settings.live_chat_model, e)
+        routes = []
+        if call_type and hasattr(self.settings, "routing") and isinstance(self.settings.routing, dict):
+            routes = self.settings.routing.get(call_type, [])
 
-        try:
-            stream = self.groq_client.chat.completions.create(
-                model=self.settings.fallback_chat_model,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=True,
-                reasoning_format="hidden"
-            )
-            for chunk in stream:
-                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
-            return
-        except Exception as e:
-            logger.warning("Streaming from secondary %s failed: %s. Falling back to non-streaming.", self.settings.fallback_chat_model, e)
+        if not routes:
+            routes = [
+                {"provider": "groq", "model": self.settings.live_chat_model},
+                {"provider": "groq", "model": self.settings.fallback_chat_model},
+            ]
 
-        # Fallback to non-streaming response if streaming fails
-        resp = self.generate(messages, temperature=temperature)
+        for route in routes:
+            provider = (route.get("provider") or "groq").lower().strip()
+            model = (route.get("model") or "").strip()
+            if not model:
+                continue
+
+            if self.limiter.is_daily_budget_exhausted(model):
+                logger.warning("Daily budget exhausted for %s in stream. Skipping.", model)
+                continue
+
+            if provider == "groq":
+                try:
+                    slot, api_key = self.groq_pool.next_available_key()
+                    client = self._get_groq_client(slot, api_key) if slot else self.groq_client
+
+                    extra_kwargs = {}
+                    if "gpt-oss" in model.lower():
+                        extra_kwargs["reasoning_format"] = "parsed"
+                        extra_kwargs["reasoning_effort"] = "low"
+                        stream_max_tokens = max(150, max_tokens + 50)
+                    else:
+                        extra_kwargs["reasoning_format"] = "hidden"
+                        stream_max_tokens = max_tokens
+
+                    try:
+                        stream = client.chat.completions.create(
+                            model=model,
+                            messages=messages,
+                            temperature=temperature,
+                            max_tokens=stream_max_tokens,
+                            stream=True,
+                            **extra_kwargs
+                        )
+                    except Exception as stream_err:
+                        if any(k in str(stream_err).lower() for k in ["reasoning", "unexpected"]):
+                            stream = client.chat.completions.create(
+                                model=model,
+                                messages=messages,
+                                temperature=temperature,
+                                max_tokens=stream_max_tokens,
+                                stream=True
+                            )
+                        else:
+                            raise stream_err
+
+                    yielded_any = False
+                    for chunk in stream:
+                        if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                            yielded_any = True
+                            yield chunk.choices[0].delta.content
+                    if yielded_any:
+                        return
+                except Exception as e:
+                    logger.warning("Streaming from %s failed: %s. Trying next route...", model, e)
+                    continue
+
+        # Fallback to non-streaming response if all streaming attempts fail
+        logger.warning("All streaming routes failed for %s. Falling back to non-streaming.", call_type)
+        resp = self.generate(messages, temperature=temperature, max_tokens=max_tokens, call_type=call_type)
         yield resp.content

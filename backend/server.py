@@ -74,12 +74,15 @@ class StartSessionRequest(BaseModel):
 @app.get("/health")
 def health_check():
     from backend.llm.key_pool import get_global_pool_health
+    from backend.llm.rate_limiter import get_rate_limiter
+    limiter = get_rate_limiter(settings)
     return {
         "status": "healthy",
         "vad_backend": settings.vad_backend,
         "stt_model": settings.stt_model,
         "live_chat_model": settings.live_chat_model,
-        "key_pools": get_global_pool_health(settings)
+        "key_pools": get_global_pool_health(settings),
+        "daily_budgets": limiter.get_all_daily_budgets()
     }
 
 @app.post("/api/session/start")

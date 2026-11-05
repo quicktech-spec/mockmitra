@@ -1,6 +1,6 @@
 import os
 import yaml
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from dotenv import dotenv_values, load_dotenv
 
@@ -51,6 +51,24 @@ class Settings(BaseModel):
     daily_cost_cap_usd: float = Field(default=5.0, description="Max daily spend limit across all models in USD")
     rate_limit_token_budget_60s: int = Field(default=5000, description="Rolling 60s estimated-token budget per key (default: 5000 for qwen)")
     max_concurrent_evaluators: int = Field(default=2, description="Cap of concurrent background evaluator calls")
+    routing: Dict[str, List[Dict[str, str]]] = Field(
+        default_factory=lambda: {
+            "evaluator": [
+                {"provider": "groq", "model": "qwen/qwen3.8-27b"},
+                {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+            ],
+            "cross_question": [
+                {"provider": "groq", "model": "openai/gpt-oss-20b"},
+                {"provider": "groq", "model": "qwen/qwen3.8-27b"},
+                {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+            ],
+            "report_text": [
+                {"provider": "groq", "model": "openai/gpt-oss-120b"},
+                {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+            ]
+        },
+        description="Per-call-type model routing orders"
+    )
 
     @model_validator(mode="after")
     def validate_speculative_silence(self):
@@ -211,4 +229,19 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         edge_tts_timeout_s=float(limits_cfg.get("edge_tts_timeout_s", 10.0)),
         weights=weights_cfg,
         retention_audio_days=retention_audio_days,
+        routing=yaml_data.get("routing") or {
+            "evaluator": [
+                {"provider": "groq", "model": "qwen/qwen3.8-27b"},
+                {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+            ],
+            "cross_question": [
+                {"provider": "groq", "model": "openai/gpt-oss-20b"},
+                {"provider": "groq", "model": "qwen/qwen3.8-27b"},
+                {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+            ],
+            "report_text": [
+                {"provider": "groq", "model": "openai/gpt-oss-120b"},
+                {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+            ]
+        },
     )

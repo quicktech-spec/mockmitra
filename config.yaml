@@ -11,6 +11,24 @@ models:
   tts_voice_en: en-IN-NeerjaNeural
   tts_voice_hi: hi-IN-SwaraNeural
   gemini_timeout_s: 10.0
+routing:
+  evaluator:
+    - provider: groq
+      model: qwen/qwen3.8-27b
+    - provider: gemini
+      model: gemini-3.5-flash-lite
+  cross_question:
+    - provider: groq
+      model: openai/gpt-oss-20b
+    - provider: groq
+      model: qwen/qwen3.8-27b
+    - provider: gemini
+      model: gemini-3.5-flash-lite
+  report_text:
+    - provider: groq
+      model: openai/gpt-oss-120b
+    - provider: gemini
+      model: gemini-3.5-flash-lite
 tts:
   engine: kokoro
   voice: af_heart
