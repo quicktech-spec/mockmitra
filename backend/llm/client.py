@@ -185,11 +185,7 @@ class MultiProviderLLMClient:
                         raise call_err
 
                 content = resp.choices[0].message.content or ""
-                # Fallback to parsed reasoning text if content is empty
-                if not content.strip():
-                    r_text = getattr(resp.choices[0].message, "reasoning", "")
-                    if r_text:
-                        content = r_text
+                clean_content = strip_reasoning(content).strip()
 
                 latency_ms = (time.perf_counter() - t0) * 1000
                 u = getattr(resp, "usage", None)
@@ -202,6 +198,28 @@ class MultiProviderLLMClient:
                 c_tok = int(c_tok) if isinstance(c_tok, (int, float)) else 0
                 r_tok = int(r_tok) if isinstance(r_tok, (int, float)) else 0
                 tot_tok = int(tot_tok) if isinstance(tot_tok, (int, float)) else (p_tok + c_tok + r_tok)
+
+                if not clean_content:
+                    if not has_mock_client:
+                        self.limiter.record_usage("groq", model, slot, max(0, tot_tok - est_tokens))
+                    log_call(
+                        call_type=call_type,
+                        provider="groq",
+                        model=model,
+                        input_tokens=p_tok,
+                        output_tokens=c_tok,
+                        total_tokens=tot_tok,
+                        reasoning_tokens=r_tok,
+                        latency_ms=latency_ms,
+                        status="error",
+                        error_message="empty content",
+                        key_slot=slot,
+                        rotation_count=rotations,
+                        estimated=0,
+                        session_id=session_id
+                    )
+                    raise ValueError("empty content")
+
                 if not has_mock_client:
                     self.limiter.record_usage("groq", model, slot, max(0, tot_tok - est_tokens))
                 log_call(
@@ -219,8 +237,10 @@ class MultiProviderLLMClient:
                     estimated=0,
                     session_id=session_id
                 )
-                return content
+                return clean_content
             except Exception as e:
+                if "empty content" in str(e):
+                    raise
                 latency_ms = (time.perf_counter() - t0) * 1000
                 is_429 = "429" in str(e) or "rate_limit" in str(e).lower()
                 last_error = e
@@ -317,9 +337,27 @@ class MultiProviderLLMClient:
                     contents=prompt
                 )
                 content = response.text or ""
+                clean_content = strip_reasoning(content).strip()
                 latency_ms = (time.perf_counter() - t0) * 1000
                 p_tok = getattr(getattr(response, "usage_metadata", None), "prompt_token_count", 0) or 0
                 c_tok = getattr(getattr(response, "usage_metadata", None), "candidates_token_count", 0) or 0
+
+                if not clean_content:
+                    log_call(
+                        call_type=call_type,
+                        provider="gemini",
+                        model=model,
+                        input_tokens=p_tok,
+                        output_tokens=c_tok,
+                        latency_ms=latency_ms,
+                        status="error",
+                        error_message="empty content",
+                        key_slot=slot,
+                        rotation_count=rotations,
+                        session_id=session_id
+                    )
+                    raise ValueError("empty content")
+
                 log_call(
                     call_type=call_type,
                     provider="gemini",
@@ -332,8 +370,10 @@ class MultiProviderLLMClient:
                     rotation_count=rotations,
                     session_id=session_id
                 )
-                return content
+                return clean_content
             except Exception as e:
+                if "empty content" in str(e):
+                    raise
                 latency_ms = (time.perf_counter() - t0) * 1000
                 is_429 = "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)
                 last_error = e

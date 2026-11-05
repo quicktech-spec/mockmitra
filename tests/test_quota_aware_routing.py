@@ -54,7 +54,7 @@ def test_limiter_uses_real_per_model_limits():
     limiter = ClientSideRateLimiter()
 
     # Qwen 27B
-    assert limiter.get_budget("qwen/qwen3.8-27b") == 6800
+    assert limiter.get_model_limits("qwen/qwen3.8-27b")["tpm_budget"] == 6800
     assert limiter.get_rpm_budget("qwen/qwen3.8-27b") == 25
     assert limiter.get_daily_token_budget("qwen/qwen3.8-27b") == 170000
     assert limiter.get_daily_requests_budget("qwen/qwen3.8-27b") == 850

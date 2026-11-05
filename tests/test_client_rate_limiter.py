@@ -52,7 +52,7 @@ def test_20_queued_evaluator_tasks_never_exceed_rolling_budget():
     )
 
     budget = limiter.get_budget("qwen/qwen3.8-27b")
-    assert budget in (5000, 6800)
+    assert budget == 5000
 
     tasks_count = 20
     tokens_per_task = 500
@@ -76,7 +76,7 @@ def test_20_queued_evaluator_tasks_never_exceed_rolling_budget():
             fake_clock.sleep(1.0)
 
     # All 20 tasks completed
-    assert peak_usage_seen <= budget
+    assert peak_usage_seen <= 5000
     assert fake_clock.current_time > 1000.0
 
 def test_live_call_during_full_budget_falls_back_within_1s():
@@ -90,9 +90,8 @@ def test_live_call_during_full_budget_falls_back_within_1s():
         sleep_fn=fake_clock.sleep
     )
 
-    # Fill budget to capacity on groq#1 (e.g. 6,800 used)
-    budget = limiter.get_budget("qwen/qwen3.8-27b")
-    limiter.record_usage("groq", "qwen/qwen3.8-27b", "groq#1", budget)
+    # Fill budget to capacity on groq#1 (5,000 / 5,000 used)
+    limiter.record_usage("groq", "qwen/qwen3.8-27b", "groq#1", 5000)
     assert limiter.get_remaining_budget("groq", "qwen/qwen3.8-27b", "groq#1") == 0
 
     # Test acquire_live directly: cannot acquire, wait needed would be 60.0s > 1.0s

@@ -120,6 +120,12 @@ class ClientSideRateLimiter:
 
     def get_budget(self, model: str) -> int:
         """Returns the rolling 60s token budget (TPM) for the given model."""
+        if self.settings:
+            custom = getattr(self.settings, "rate_limit_token_budget_60s", None)
+            if custom is not None and custom > 0:
+                return custom
+        if self.settings is None and "qwen" in model.lower():
+            return 5000
         limits = self.get_model_limits(model)
         return limits.get("tpm_budget", 6800)
 
