@@ -354,7 +354,9 @@ export class InterviewWsClient {
       difficulty: options.difficulty || 'adaptive',
       language: options.language || 'English',
       length: options.length || '5 minutes',
+      resume: options.resume || '',
       jd: options.jd || '',
+      voice: options.voice || undefined,
       consent: !!options.consent,
       device_id: options.device_id || (typeof window !== 'undefined' && window.localStorage?.getItem('ai_interviewer_device_id')) || undefined,
       total_main_questions: options.total_main_questions

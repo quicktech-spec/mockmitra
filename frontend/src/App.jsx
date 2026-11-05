@@ -11,6 +11,13 @@ import { AudioRecorder } from './services/audioRecorder';
 import { AudioPlayer } from './services/audioPlayer';
 import PracticeHistoryView, { getDeviceId } from './PracticeHistoryView';
 
+const AVAILABLE_VOICES = [
+  { id: 'af_heart', label: 'Heart (Default, Kokoro)', engine: 'kokoro' },
+  { id: 'en-IN-NeerjaNeural', label: 'Neerja (Female, Indian English)', engine: 'edge' },
+  { id: 'en-IN-PrabhatNeural', label: 'Prabhat (Male, Indian English)', engine: 'edge' },
+  { id: 'en-IN-NeerjaExpressiveNeural', label: 'Neerja Expressive (Female, Indian English)', engine: 'edge' }
+];
+
 const DIFFICULTY_MODES = [
   {
     id: 'adaptive',
@@ -48,6 +55,42 @@ export default function App() {
   const [jobDescription, setJobDescription] = useState('');
   const [resumeText, setResumeText] = useState('');
   const [isPersonaliseOpen, setIsPersonaliseOpen] = useState(false);
+  const [selectedVoice, setSelectedVoice] = useState(() => {
+    try {
+      return localStorage.getItem('ai_interviewer_selected_voice') || 'af_heart';
+    } catch {
+      return 'af_heart';
+    }
+  });
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const previewAudioRef = useRef(null);
+
+  const handlePreviewVoice = (voiceId) => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+    const targetVoice = voiceId || selectedVoice;
+    const audio = new Audio(`/tts/preview/${targetVoice}`);
+    previewAudioRef.current = audio;
+    setPreviewPlaying(targetVoice);
+    audio.onended = () => setPreviewPlaying(false);
+    audio.onerror = () => {
+      const fallbackAudio = new Audio(`http://localhost:8000/tts/preview/${targetVoice}`);
+      previewAudioRef.current = fallbackAudio;
+      fallbackAudio.onended = () => setPreviewPlaying(false);
+      fallbackAudio.onerror = () => setPreviewPlaying(false);
+      fallbackAudio.play().catch(() => setPreviewPlaying(false));
+    };
+    audio.play().catch(() => setPreviewPlaying(false));
+  };
+
+  const handleSelectVoice = (vId) => {
+    setSelectedVoice(vId);
+    try {
+      localStorage.setItem('ai_interviewer_selected_voice', vId);
+    } catch {}
+  };
   const [supportedRoles, setSupportedRoles] = useState([
     { name: 'Software Developer', isDraft: false },
     { name: 'Sales Executive', isDraft: false },
@@ -802,6 +845,7 @@ export default function App() {
         length: duration,
         resume: resumeText,
         jd: jobDescription,
+        voice: selectedVoice,
         consent: hasConsented,
         device_id: getDeviceId(),
         total_main_questions: params.get('test_questions') ? parseInt(params.get('test_questions'), 10) : undefined
@@ -1401,6 +1445,38 @@ export default function App() {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Voice Picker */}
+            <div className="form-group voice-picker-container" data-testid="voice-picker-panel" style={{ marginTop: '0.8rem', marginBottom: '0.8rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                <label className="form-label" htmlFor="voice-select" style={{ marginBottom: 0, fontWeight: 600 }}>
+                  Interviewer Voice
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary voice-preview-btn"
+                  data-testid="voice-preview-btn"
+                  style={{ padding: '0.25rem 0.65rem', fontSize: '0.8rem', cursor: 'pointer' }}
+                  onClick={() => handlePreviewVoice(selectedVoice)}
+                >
+                  {previewPlaying === selectedVoice ? 'Playing...' : 'Preview Voice'}
+                </button>
+              </div>
+              <select
+                id="voice-select"
+                data-testid="voice-select"
+                className="form-select"
+                value={selectedVoice}
+                onChange={(e) => handleSelectVoice(e.target.value)}
+                style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid var(--border-color, #ccc)' }}
+              >
+                {AVAILABLE_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Mic Pre-Check */}

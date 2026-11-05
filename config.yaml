@@ -39,6 +39,7 @@ routing:
 tts:
   engine: kokoro
   voice: af_heart
+  style_preset: neutral
   speed: 1.0
   model_type: fp32
 scoring_weights:

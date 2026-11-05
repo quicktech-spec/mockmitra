@@ -60,7 +60,8 @@ class InterviewWebSocketHandler:
         # F2 Sync and F4 Voice state tracking
         self.turn_id: int = 0
         self.current_question_id: str = "q_0"
-        self.session_voice: str = "en-IN-NeerjaNeural"
+        self.session_voice: str = getattr(self.settings, "tts_voice", "af_heart")
+        self.session_engine: str = getattr(self.settings, "tts_engine", "kokoro")
         self.tracer: Optional[SessionTracer] = None
         self.turn_latency_records: List[Dict[str, Any]] = []
         self._current_turn_t_done: Optional[float] = None
@@ -119,7 +120,8 @@ class InterviewWebSocketHandler:
                 cancel_event=self.tts_cancel_event,
                 turn_id=self.turn_id,
                 question_id=self.current_question_id,
-                start_sentence_idx=start_sentence_idx
+                start_sentence_idx=start_sentence_idx,
+                tracer=self.tracer
             ):
                 if not first_chunk_recorded:
                     self._last_tts_chunk0_ready = time.perf_counter()
@@ -270,19 +272,41 @@ class InterviewWebSocketHandler:
         self.device_id = payload.get("device_id") or "anonymous_device"
         length = payload.get("length", "5 minutes")
 
-        # Voice consistency: Pin voice for the entire session
-        if payload.get("voice"):
-            self.session_voice = payload.get("voice")
-        elif getattr(self.settings, "tts_engine", "kokoro") == "kokoro":
-            if "hi" in self.language.lower():
-                self.session_voice = "hi-IN-SwaraNeural"
-            else:
-                self.session_voice = getattr(self.settings, "tts_voice", "af_heart")
+        # Voice selection and safe fallback (Prompt X2 Task 4)
+        default_voice = getattr(self.settings, "tts_voice", "af_heart")
+        default_engine = getattr(self.settings, "tts_engine", "kokoro")
+        valid_voices = {
+            "af_heart",
+            "en-IN-NeerjaNeural",
+            "en-IN-PrabhatNeural",
+            "en-IN-NeerjaExpressiveNeural",
+            "hi-IN-SwaraNeural",
+            "hi-IN-MadhurNeural",
+            default_voice
+        }
+
+        req_voice = payload.get("voice")
+        if req_voice and isinstance(req_voice, str) and req_voice.strip() in valid_voices:
+            self.session_voice = req_voice.strip()
         else:
+            if req_voice:
+                logger.warning("Unrecognized voice '%s', safely falling back to default '%s'", req_voice, default_voice)
             if "hi" in self.language.lower():
                 self.session_voice = "hi-IN-SwaraNeural"
             else:
-                self.session_voice = "en-IN-NeerjaNeural"
+                self.session_voice = default_voice
+
+        # Determine appropriate engine for session voice
+        if self.session_voice.startswith("en-IN-") or self.session_voice.startswith("hi-IN-"):
+            self.session_engine = "edge"
+        elif self.session_voice.startswith("af_") or self.session_voice.startswith("am_") or self.session_voice == "af_heart":
+            self.session_engine = "kokoro"
+        else:
+            self.session_engine = default_engine
+
+        # Update tts_manager adapter if needed
+        if hasattr(self.tts_manager, "set_engine_and_voice"):
+            self.tts_manager.set_engine_and_voice(engine=self.session_engine, voice=self.session_voice)
         # Extract optional resume and job description (max 6,000 chars each)
         raw_resume = str(payload.get("resume") or payload.get("cv") or "").strip()[:6000]
         raw_jd = str(payload.get("jd") or payload.get("job_description") or "").strip()[:6000]
@@ -404,7 +428,7 @@ class InterviewWebSocketHandler:
             await self.set_state("error")
             return
         # Prewarm in-memory acknowledgements in background for zero-latency acks
-        asyncio.create_task(self.ack_manager.prewarm(self.tts_manager.adapter, self.session_voice))
+        asyncio.create_task(self.ack_manager.prewarm(self.tts_manager.adapter, self.session_voice, engine=self.session_engine))
 
         # Kick off warm-up question
         self.turn_id = 1

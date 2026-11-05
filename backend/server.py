@@ -5,7 +5,7 @@ from typing import Optional, List
 from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, FileResponse
 from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,9 +33,11 @@ app = FastAPI(
 )
 
 @app.on_event("startup")
-def on_app_startup():
+async def on_app_startup():
     from backend.audio.tts import prewarm_kokoro
+    from backend.audio.acknowledgements import prewarm_active_acks
     prewarm_kokoro(settings=settings)
+    await prewarm_active_acks(settings=settings)
 
 app.add_middleware(
     CORSMiddleware,
@@ -48,6 +50,23 @@ app.add_middleware(
 samples_dir = os.path.join(BASE_DIR, "data", "tts_samples")
 if os.path.exists(samples_dir):
     app.mount("/samples", StaticFiles(directory=samples_dir, html=True), name="samples")
+
+@app.get("/tts/preview/{voice}")
+@app.get("/api/tts/preview/{voice}")
+def get_voice_preview(voice: str):
+    """Serves a pre-generated cached sample for the requested voice (zero live synthesis)."""
+    clean_voice = os.path.basename(voice.strip())
+    previews_dir = os.path.join(BASE_DIR, "data", "tts_samples", "previews")
+    for ext in [".wav", ".mp3"]:
+        target = os.path.join(previews_dir, f"{clean_voice}{ext}")
+        if os.path.isfile(target):
+            media_type = "audio/wav" if ext == ".wav" else "audio/mpeg"
+            return FileResponse(target, media_type=media_type)
+    target_direct = os.path.join(previews_dir, clean_voice)
+    if os.path.isfile(target_direct):
+        media_type = "audio/wav" if clean_voice.endswith(".wav") else "audio/mpeg"
+        return FileResponse(target_direct, media_type=media_type)
+    raise HTTPException(status_code=404, detail=f"Preview sample not found for voice '{voice}'")
 
 @app.get("/listen")
 def redirect_to_listening_sheet():

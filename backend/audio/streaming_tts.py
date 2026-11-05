@@ -23,6 +23,16 @@ class StreamingTTSManager:
             self.adapter = EdgeTTSAdapter(settings=self.settings)
         self._cache: Dict[tuple, List[bytes]] = {}
 
+    def set_engine_and_voice(self, engine: str, voice: Optional[str] = None):
+        """Switches active TTS adapter based on requested engine."""
+        eng = (engine or "kokoro").strip().lower()
+        if eng == "edge":
+            if not isinstance(self.adapter, EdgeTTSAdapter):
+                self.adapter = EdgeTTSAdapter(settings=self.settings)
+        else:
+            if not isinstance(self.adapter, KokoroTTSAdapter):
+                self.adapter = KokoroTTSAdapter(settings=self.settings)
+
     async def prewarm_acks(self, voice: Optional[str] = None):
         """Pre-warms and caches short conversational acknowledgements for zero-overhead streaming."""
         acks = ["Okay.", "Alright.", "Mm-hm.", "Thank you.", "I see.", "Noted.", "Understood.", "Acknowledged."]
@@ -34,7 +44,8 @@ class StreamingTTSManager:
         self,
         s_text: str,
         voice: str,
-        cancel_event: Optional[asyncio.Event] = None
+        cancel_event: Optional[asyncio.Event] = None,
+        tracer: Optional[Any] = None
     ) -> bytes:
         cache_key = (s_text, voice)
         if cache_key in self._cache:
@@ -47,7 +58,8 @@ class StreamingTTSManager:
             res = await self.adapter.synthesize_sentence_bytes(
                 s_text,
                 voice=voice,
-                speed=getattr(self.settings, "tts_speed", 1.0)
+                speed=getattr(self.settings, "tts_speed", 1.0),
+                tracer=tracer
             )
             if cancel_event and cancel_event.is_set():
                 return b""
@@ -65,7 +77,8 @@ class StreamingTTSManager:
         cancel_event: Optional[asyncio.Event] = None,
         turn_id: Optional[int] = None,
         question_id: Optional[str] = None,
-        start_sentence_idx: int = 0
+        start_sentence_idx: int = 0,
+        tracer: Optional[Any] = None
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Splits text into sentences, synthesizes audio with concurrent pre-fetching
@@ -106,7 +119,7 @@ class StreamingTTSManager:
 
         # Launch synthesis tasks concurrently to pipeline delivery to the browser
         sentence_tasks = [
-            asyncio.create_task(self._synthesize_single_sentence(s, selected_voice, cancel_event))
+            asyncio.create_task(self._synthesize_single_sentence(s, selected_voice, cancel_event, tracer=tracer))
             for s in valid_sentences
         ]
 

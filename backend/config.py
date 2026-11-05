@@ -1,7 +1,7 @@
 import os
 import yaml
 from typing import Optional, Dict, Any, List
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, model_validator, field_validator
 from dotenv import dotenv_values, load_dotenv
 
 class Settings(BaseModel):
@@ -25,6 +25,7 @@ class Settings(BaseModel):
     tts_voice_hi: str = Field(default="hi-IN-SwaraNeural", description="Hindi/Hinglish TTS voice")
     tts_engine: str = Field(default="kokoro", description="TTS engine: kokoro or edge")
     tts_voice: str = Field(default="af_heart", description="Default pinned TTS voice")
+    tts_style_preset: str = Field(default="neutral", description="TTS style preset: neutral or warm")
     tts_speed: float = Field(default=1.0, description="TTS playback speed")
     tts_model_type: str = Field(default="fp32", description="Kokoro model type: fp32 or int8")
     gemini_timeout_s: float = Field(default=10.0, description="Gemini call timeout in seconds")
@@ -75,6 +76,22 @@ class Settings(BaseModel):
         if self.speculative_start_s >= self.end_of_speech_silence_s:
             raise ValueError(f"speculative_start_s ({self.speculative_start_s}s) must be less than end_of_speech_silence_s ({self.end_of_speech_silence_s}s)")
         return self
+
+    @field_validator("tts_engine", mode="before")
+    @classmethod
+    def validate_tts_engine(cls, v: str) -> str:
+        clean = (v or "").strip().lower()
+        if clean not in {"kokoro", "edge"}:
+            raise ValueError(f"tts_engine must be either 'kokoro' or 'edge', got '{v}'")
+        return clean
+
+    @field_validator("tts_style_preset", mode="before")
+    @classmethod
+    def validate_tts_style_preset(cls, v: str) -> str:
+        clean = (v or "").strip().lower()
+        if clean not in {"neutral", "warm"}:
+            raise ValueError(f"tts_style_preset must be either 'neutral' or 'warm', got '{v}'")
+        return clean
 
     groq_timeout_s: float = Field(default=12.0, description="Groq API timeout in seconds")
     edge_tts_timeout_s: float = Field(default=10.0, description="Edge-TTS timeout in seconds")
@@ -147,6 +164,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         tts_hi = (env_dict.get("TTS_VOICE_HI") or models_cfg.get("tts_voice_hi") or "hi-IN-SwaraNeural").strip()
         tts_engine = (env_dict.get("TTS_ENGINE") or tts_cfg.get("engine") or "kokoro").strip()
         tts_voice = (env_dict.get("TTS_VOICE") or tts_cfg.get("voice") or "af_heart").strip()
+        tts_style_preset = (env_dict.get("TTS_STYLE_PRESET") or tts_cfg.get("style_preset") or "neutral").strip()
         tts_speed = float(env_dict.get("TTS_SPEED") or tts_cfg.get("speed") or 1.0)
         tts_model_type = (env_dict.get("TTS_MODEL_TYPE") or tts_cfg.get("model_type") or "fp32").strip()
         gemini_timeout = float(env_dict.get("GEMINI_TIMEOUT_S") or models_cfg.get("gemini_timeout_s") or 3.0)
@@ -172,6 +190,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         tts_hi = os.getenv("TTS_VOICE_HI", models_cfg.get("tts_voice_hi") or "hi-IN-SwaraNeural").strip()
         tts_engine = os.getenv("TTS_ENGINE", tts_cfg.get("engine") or "kokoro").strip()
         tts_voice = os.getenv("TTS_VOICE", tts_cfg.get("voice") or "af_heart").strip()
+        tts_style_preset = os.getenv("TTS_STYLE_PRESET", tts_cfg.get("style_preset") or "neutral").strip()
         tts_speed = float(os.getenv("TTS_SPEED", str(tts_cfg.get("speed") or 1.0)).strip())
         tts_model_type = os.getenv("TTS_MODEL_TYPE", tts_cfg.get("model_type") or "fp32").strip()
         gemini_timeout = float(os.getenv("GEMINI_TIMEOUT_S", str(models_cfg.get("gemini_timeout_s") or 3.0)).strip())
@@ -204,6 +223,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         tts_voice_hi=tts_hi,
         tts_engine=tts_engine,
         tts_voice=tts_voice,
+        tts_style_preset=tts_style_preset,
         tts_speed=tts_speed,
         tts_model_type=tts_model_type,
         gemini_timeout_s=gemini_timeout,
