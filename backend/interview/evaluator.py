@@ -10,7 +10,7 @@ from typing import List, Dict, Optional, Any
 from pydantic import BaseModel, Field, model_validator
 from backend.config import Settings, load_settings
 from backend.llm.key_pool import KeyPool, get_key_pool
-from backend.interview.prompts import EVALUATION_SYSTEM_PROMPT
+from backend.interview.prompts import EVALUATION_SYSTEM_PROMPT, LIGHT_PER_ANSWER_SYSTEM_PROMPT
 
 logger = logging.getLogger("ai_interviewer.evaluator")
 
@@ -246,6 +246,10 @@ def classify_turn(text: str) -> str:
 
 def is_valid_candidate_answer(answer_str: Any, status: str = "") -> bool:
     """Checks whether candidate actually provided non-empty spoken words for an answer."""
+    if isinstance(answer_str, dict):
+        d_status = str(answer_str.get("status", "") or status)
+        d_ans = answer_str.get("answer") or answer_str.get("main_answer") or answer_str.get("candidate_answer")
+        return is_valid_candidate_answer(d_ans, d_status)
     st = str(status).lower().strip()
     if st in ("not answered", "not asked", "silent", "skipped"):
         return False
@@ -1829,7 +1833,7 @@ class PerAnswerEvaluator:
                     if not skip_log:
                         try:
                             from backend.db.call_logger import log_call
-                            est_tok = max(1, len(prompt) // 4)
+                            est_tok = max(1, len(prompt_str) // 4)
                             log_id = log_call(
                                 call_type="evaluator",
                                 provider="groq",

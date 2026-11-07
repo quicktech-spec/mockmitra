@@ -101,35 +101,51 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
                     rel_p = os.path.relpath(os.path.join(root, f), REPO_ROOT)
                     all_py_tests.append(rel_p)
         all_py_tests = sorted(all_py_tests)
-        res2 = run_pytest_regression(test_files=all_py_tests, reversed_order=True)
-        runs_data.append(res2)
+        timed_out_reversed = False
+        try:
+            res2 = run_pytest_regression(test_files=all_py_tests, reversed_order=True)
+            runs_data.append(res2)
+        except subprocess.TimeoutExpired:
+            timed_out_reversed = True
 
-        print("  [L1] Running flakiness check Run 3 (random order seed 42)...")
-        import random
-        shuffled_py_tests = list(all_py_tests)
-        random.Random(42).shuffle(shuffled_py_tests)
-        res3 = run_pytest_regression(test_files=shuffled_py_tests)
-        runs_data.append(res3)
+        if timed_out_reversed:
+            records.append(TestRecord(
+                id="T-L1-REGR-02", requirement_id="R13", component=comp, layer="L1",
+                purpose="Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42)",
+                status="FLAKY",
+                expected="0 flaky tests across 3 runs (all runs yield identical passed count)",
+                actual="L1 flakiness check timed out after 180s",
+                evidence="L1 flakiness check timed out after 180s",
+                failing_assertion=None,
+                mapped_files=["tests/"]
+            ))
+        else:
+            print("  [L1] Running flakiness check Run 3 (random order seed 42)...")
+            import random
+            shuffled_py_tests = list(all_py_tests)
+            random.Random(42).shuffle(shuffled_py_tests)
+            res3 = run_pytest_regression(test_files=shuffled_py_tests)
+            runs_data.append(res3)
 
-        passed_counts = [r["passed"] for r in runs_data]
-        failed_counts = [r["failed"] for r in runs_data]
+            passed_counts = [r["passed"] for r in runs_data]
+            failed_counts = [r["failed"] for r in runs_data]
 
-        if len(set(passed_counts)) > 1 or any(f > 0 for f in failed_counts):
-            flaky_count = abs(max(passed_counts) - min(passed_counts))
-            flaky_details.append(f"Pass counts varied: {passed_counts}")
+            if len(set(passed_counts)) > 1 or any(f > 0 for f in failed_counts):
+                flaky_count = abs(max(passed_counts) - min(passed_counts))
+                flaky_details.append(f"Pass counts varied: {passed_counts}")
 
-        is_stable = (flaky_count == 0 and all(r["returncode"] == 0 for r in runs_data))
-        actual_flakiness = f"Runs: {passed_counts}; flaky_diff={flaky_count}"
-        records.append(TestRecord(
-            id="T-L1-REGR-02", requirement_id="R13", component=comp, layer="L1",
-            purpose="Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42)",
-            status="PASS" if is_stable else "FAIL",
-            expected="0 flaky tests across 3 runs (all runs yield identical passed count)",
-            actual=actual_flakiness,
-            evidence=f"3 iterations completed: forward={passed_counts[0]}, reversed={passed_counts[1]}, random={passed_counts[2]}",
-            failing_assertion=None if is_stable else f"flaky_count == 0 ({flaky_details})",
-            mapped_files=["tests/"]
-        ))
+            is_stable = (flaky_count == 0 and all(r["returncode"] == 0 for r in runs_data))
+            actual_flakiness = f"Runs: {passed_counts}; flaky_diff={flaky_count}"
+            records.append(TestRecord(
+                id="T-L1-REGR-02", requirement_id="R13", component=comp, layer="L1",
+                purpose="Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42)",
+                status="PASS" if is_stable else "FAIL",
+                expected="0 flaky tests across 3 runs (all runs yield identical passed count)",
+                actual=actual_flakiness,
+                evidence=f"3 iterations completed: forward={passed_counts[0]}, reversed={passed_counts[1]}, random={passed_counts[2]}",
+                failing_assertion=None if is_stable else f"flaky_count == 0 ({flaky_details})",
+                mapped_files=["tests/"]
+            ))
 
     # T-L1-REGR-03: Mutation smoke testing
     print("  [L1] Running mutation smoke testing...")

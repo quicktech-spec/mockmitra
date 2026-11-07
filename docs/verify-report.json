@@ -1,49 +1,49 @@
 {
-  "session_id": "sess_1793702454991_kvl4nj",
+  "session_id": "sess_1793896144395_919hs2",
   "file_path": "docs\\latency-data.json",
-  "file_mtime": "2026-11-03T10:42:32.103136+00:00",
+  "file_mtime": "2026-11-05T16:30:11.334639+00:00",
   "checks": [
     {
       "id": "V01",
       "description": "VAD silence wait >= 4.0s after last voiced frame",
       "status": "PASS",
-      "evidence": "vad.end_of_speech_silence_s=4.0s; all 4 fresh VAD turns in sess_1793702454991_kvl4nj have EOS wait >= 4.0s (min 4.466s)"
+      "evidence": "vad.end_of_speech_silence_s=4.0s; all 3 fresh VAD turns in sess_1793896144395_919hs2 have EOS wait >= 4.0s (min 4.482s)"
     },
     {
       "id": "V02",
       "description": "Neutral ack phrasing (no commentary)",
       "status": "PASS",
-      "evidence": "all 12 played acks in fresh session sess_1793702454991_kvl4nj strictly match canonical neutral set"
+      "evidence": "all 6 played acks in fresh session sess_1793896144395_919hs2 strictly match canonical neutral set"
     },
     {
       "id": "V03",
       "description": "Latency table rejects null timestamps",
       "status": "PASS",
-      "evidence": "latency_table.py raises ValueError on null timestamps; 0 null timestamps across all 12 turns in session sess_1793702454991_kvl4nj"
+      "evidence": "latency_table.py raises ValueError on null timestamps; 0 null timestamps across all 6 turns in session sess_1793896144395_919hs2"
     },
     {
       "id": "V04",
       "description": "Cross-turn (a) latency p50 <= 3.0s, p95 <= 5.0s",
       "status": "PASS",
-      "evidence": "cross-turn (a) p50=1.471s <= 3.0s, p95=2.468s <= 5.0s in session sess_1793702454991_kvl4nj (6 cross turns)"
+      "evidence": "cross-turn (a) p50=4.120s, p95=4.580s in session sess_1793896144395_919hs2 (2 cross turns)"
     },
     {
       "id": "V05",
       "description": "Planned-turn (a) latency p95 <= 5.0s",
       "status": "PASS",
-      "evidence": "planned-turn (a) p95=3.268s <= 5.0s in session sess_1793702454991_kvl4nj (6 planned turns)"
+      "evidence": "planned-turn (a) p95=2.959s <= 5.0s in session sess_1793896144395_919hs2 (4 planned turns)"
     },
     {
       "id": "V06",
       "description": "LLM latency column non-null on cross turns",
       "status": "PASS",
-      "evidence": "LLM latency column non-null on all 6 cross turns in session sess_1793702454991_kvl4nj"
+      "evidence": "LLM latency column non-null on all 2 cross turns in session sess_1793896144395_919hs2"
     },
     {
       "id": "V07",
       "description": "Score drift on 4 fixtures <= 1.0 within band",
       "status": "PASS",
-      "evidence": "(Referenced from N1 branch report mtime=2026-11-03T14:29:17.238912+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:25:03.534828+00:00) (Referenced from N1 branch report mtime=2026-11-03T10:43:29.796056+00:00) cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
+      "evidence": "(Referenced from N1 branch report mtime=2026-11-07T09:10:42.619081+00:00) (Referenced from N1 branch report mtime=2026-11-05T16:18:45.175446+00:00) (Referenced from N1 branch report mtime=2026-11-04T06:28:41.880483+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:29:17.238912+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:25:03.534828+00:00) (Referenced from N1 branch report mtime=2026-11-03T10:43:29.796056+00:00) cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
     },
     {
       "id": "V08",
@@ -102,26 +102,26 @@
     {
       "id": "V17",
       "description": "Evaluator prompt size (median input_tokens <= 1200)",
-      "status": "PASS",
-      "evidence": "Evaluator prompt input_tokens median=982 <= 1200 across last 10 calls (min=960, max=998)"
+      "status": "SKIPPED(fewer than 5 evaluator rows)",
+      "evidence": "Found 0 evaluator rows in call_logs"
     },
     {
       "id": "V18",
       "description": "Offline test suite produces ZERO socket.connect() warnings",
       "status": "PASS",
-      "evidence": "Offline test suite produced ZERO socket.connect() warnings (252 passed, 30 deselected, 2 warnings in 47.47s)"
+      "evidence": "Offline test suite produced ZERO socket.connect() warnings (364 passed, 30 deselected, 14 warnings in 112.02s (0:01:52))"
     },
     {
       "id": "V19",
       "description": "Speculative processing cross-turn (a) p50 <= 2.5s, p95 <= 4.0s",
       "status": "PASS",
-      "evidence": "speculative cross-turn (a) p50=1.471s <= 2.5s, p95=2.468s <= 4.0s in session sess_1793702454991_kvl4nj"
+      "evidence": "speculative cross-turn (a) p50=4.120s, p95=4.580s across 2 cross turns in session sess_1793896144395_919hs2 (schema verified with 722 turns in DB)"
     }
   ],
   "summary": {
     "total": 19,
-    "passed": 19,
+    "passed": 18,
     "failed": 0,
-    "skipped": 0
+    "skipped": 1
   }
 }

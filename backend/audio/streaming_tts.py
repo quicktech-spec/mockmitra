@@ -6,6 +6,7 @@ from backend.config import Settings, load_settings
 from backend.audio.tts import EdgeTTSAdapter, KokoroTTSAdapter
 from backend.audio.text_normalizer import normalize_text_for_speech
 from backend.llm.sentence_splitter import stream_sentences
+from backend.tts.kokoro_engine import split_into_clauses
 
 logger = logging.getLogger("ai_interviewer.streaming_tts")
 
@@ -86,30 +87,10 @@ class StreamingTTSManager:
         guaranteeing zero gaps (<150ms) and zero overlaps.
         """
         clean_text = normalize_text_for_speech(text)
-        raw_sentences: List[str] = list(stream_sentences([clean_text]))
-        if not raw_sentences:
-            raw_sentences = [clean_text.strip()] if clean_text.strip() else []
-
-        valid_sentences = [s.strip() for s in raw_sentences if s.strip()]
-
-        # TTFA Optimization: Split first sentence into a micro opening clause (3-5 words or comma)
-        # so first audio is synthesized and dispatched to the browser in <= 1.0s.
-        if valid_sentences:
-            import re
-            first_s = valid_sentences[0]
-            words = first_s.split()
-            if len(words) > 6:
-                m = re.search(r"^([^,;:\.\?!]+[,;:\.\?!])", first_s)
-                if m and 2 <= len(m.group(1).split()) <= 6:
-                    c1 = m.group(1).strip()
-                    c2 = first_s[len(m.group(1)):].strip()
-                    if c2:
-                        valid_sentences = [c1, c2] + valid_sentences[1:]
-                else:
-                    c1 = " ".join(words[:4])
-                    c2 = " ".join(words[4:])
-                    if c2:
-                        valid_sentences = [c1, c2] + valid_sentences[1:]
+        valid_sentences = split_into_clauses(clean_text)
+        if not valid_sentences:
+            raw_sentences = list(stream_sentences([clean_text])) if clean_text else []
+            valid_sentences = [s.strip() for s in raw_sentences if s.strip()]
 
         total_sentences = len(valid_sentences)
         if total_sentences == 0:
@@ -117,20 +98,16 @@ class StreamingTTSManager:
 
         selected_voice = voice if voice else getattr(self.settings, "tts_voice", "af_heart")
 
-        # Launch synthesis tasks concurrently to pipeline delivery to the browser
-        sentence_tasks = [
-            asyncio.create_task(self._synthesize_single_sentence(s, selected_voice, cancel_event, tracer=tracer))
-            for s in valid_sentences
-        ]
-
         try:
-            for idx, (s_text, task) in enumerate(zip(valid_sentences, sentence_tasks)):
+            for idx, s_text in enumerate(valid_sentences):
                 if cancel_event and cancel_event.is_set():
                     logger.info("Streaming TTS cancelled before sentence %d: '%s'", idx, s_text[:30])
                     break
 
                 t0_sentence = asyncio.get_event_loop().time()
-                full_sentence_bytes = await task
+                full_sentence_bytes = await self._synthesize_single_sentence(
+                    s_text, selected_voice, cancel_event, tracer=tracer
+                )
 
                 if cancel_event and cancel_event.is_set():
                     break
@@ -164,8 +141,4 @@ class StreamingTTSManager:
                 except Exception:
                     pass
         finally:
-            # Cancel any unfinished tasks on interrupt or early completion
-            for t in sentence_tasks:
-                if not t.done():
-                    t.cancel()
-                continue
+            pass

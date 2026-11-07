@@ -73,6 +73,12 @@ def test_data_deletion_purges_db_and_disk_files():
     # 1. Populate test data in DB
     db = SessionLocal()
     try:
+        db.query(QuestionHistory).filter(QuestionHistory.session_id == sess_id).delete()
+        db.query(InterviewEvaluation).filter(InterviewEvaluation.session_id == sess_id).delete()
+        db.query(InterviewTurn).filter(InterviewTurn.session_id == sess_id).delete()
+        db.query(InterviewSession).filter(InterviewSession.id == sess_id).delete()
+        db.commit()
+
         sess = InterviewSession(
             id=sess_id,
             role="Software Developer",

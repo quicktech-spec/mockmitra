@@ -1,10 +1,10 @@
 # Final Full-System Acceptance Test Report (N10)
-- **Execution Timestamp (UTC)**: `2026-11-05T06:11:50.510848+00:00`
+- **Execution Timestamp (UTC)**: `2026-11-07T09:07:04.633787+00:00`
 - **Git Branch**: `overnight`
-- **Git Commit Hash**: `58400a39782915537a4dadd724a09b42e22549c7`
+- **Git Commit Hash**: `936f1ed6d5791004343e6b3186b1da3e19890c3f`
 - **Models & Providers Evaluated**: Groq Whisper Turbo (STT), Qwen 2.5 32B / 70B (LLM & Evaluator), Kokoro ONNX (TTS), Edge-TTS (Fallback)
-- **Total Live Tokens Recorded**: `23257` (Budget limit: 60,000)
-- **Total Duration**: `432.81s`
+- **Total Live Tokens Recorded**: `6846` (Budget limit: 60,000)
+- **Total Duration**: `630.87s`
 
 ## 1. Layer-by-Layer Summary
 | Layer | Description | PASS | FAIL | SKIPPED | NOT BUILT | Total |
@@ -27,14 +27,14 @@
 | `T-L0-ENV-05` | `R06` | **PASS** | eos_silence == 4.0 and spec_start < eos_silence | eos_silence=4.0s, no_speech=10.0s, max_ans=180.0s, spec_start=1.5s | Loaded settings from backend.config: eos_silence=4.0s, no_speech=10.0s, max_ans= |
 | `T-L0-ENV-06` | `R08` | **PASS** | Kokoro ONNX (>50MB), voices-v1.0.bin (>10MB), Silero VAD loadable | kokoro=found, voices=found, silero=loaded | Model verification: kokoro=found, voices=found, silero=loaded |
 | `T-L0-ENV-07` | `R14` | **PASS** | GROQ_API_KEY or GROQ_API_KEYS configured | Found key names: ['EVALUATION_MODEL', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'LIVE_CHAT_MODEL', 'STT_MODEL', 'TTS_VOICE_EN', 'TTS_VOICE_HI'] (values omitted) | 7 key entries defined; zero secrets leaked |
-| `T-L0-ENV-08` | `R19` | **PASS** | Disk free space >= 2.0 GB | 99.96 GB free | shutil.disk_usage reports 99.96 GB free on target drive |
-| `T-L0-ENV-09` | `R19` | **PASS** | git branch and commit resolvable | branch='overnight', commit='58400a3' | Git revision: overnight@58400a3 |
+| `T-L0-ENV-08` | `R19` | **PASS** | Disk free space >= 2.0 GB | 96.70 GB free | shutil.disk_usage reports 96.70 GB free on target drive |
+| `T-L0-ENV-09` | `R19` | **PASS** | git branch and commit resolvable | branch='overnight', commit='936f1ed' | Git revision: overnight@936f1ed |
 | `T-L0-ENV-10` | `R16` | **PASS** | Tables sessions/interview_sessions, turns/interview_turns, call_logs exist | Found tables: ['interview_sessions', 'interview_turns', 'interview_evaluations', 'question_history', 'call_logs', 'practice_history'] | SQLite database at C:\Users\shubh\Documents\ai-interviewer\data\interviews.db ve |
-| `T-L0-ENV-11` | `R09` | **PASS** | 7 banks verified with 0 violations found | Total Banks Scanned : 7, Total Violations    : 0 | ================================================================================ |
-| `T-L0-ENV-12` | `R09` | **PASS** | >= 7 roles registered and 'hr' present | Registered roles (7): ['bank_po', 'customer_support', 'hr', 'sales_executive', 'software_developer', 'staff_nurse', 'teacher']; hr_draft=True | Role registry loaded 7 roles; HR status: is_draft=True |
-| `T-L1-REGR-01` | `R13` | **PASS** | >= 250 passed, 0 failed, returncode 0 | 303 passed, 0 failed in 71.52s | Offline suite finished in 71.52s with 303 tests passing |
-| `T-L1-REGR-02` | `R13` | **PASS** | 0 flaky tests across 3 runs (all runs yield identical passed count) | Runs: [303, 303, 303]; flaky_diff=0 | 3 iterations completed: forward=303, reversed=303, random=303 |
-| `T-L1-REGR-03` | `R13` | **PASS** | All 6 mutations (M1-M6) caught cleanly | All 6 caught | mutation_smoke.py completed in 9.00s: > test (2) fails  PASS: All 6 mutations su |
+| `T-L0-ENV-11` | `R09` | **PASS** | 7 banks verified with 0 violations found | Total Banks Scanned : 11, Baseline Total Banks Scanned : 7, Total Violations    : 0, Total Cross-Bank Near-Duplicates Flagged: 0 (flagged only, non-fatal) | ================================================================================ |
+| `T-L0-ENV-12` | `R09` | **PASS** | >= 7 roles registered and 'hr' present | Registered roles (11): ['accountant', 'bank_po', 'customer_support', 'data_analyst', 'fresher_behavioural', 'hr', 'marketing_executive', 'sales_executive', 'software_developer', 'staff_nurse', 'teacher']; hr_draft=True | Role registry loaded 11 roles; HR status: is_draft=True |
+| `T-L1-REGR-01` | `R13` | **PASS** | >= 250 passed, 0 failed, returncode 0 | 364 passed, 0 failed in 174.62s | Offline suite finished in 174.62s with 364 tests passing |
+| `T-L1-REGR-02` | `R13` | **PASS** | 0 flaky tests across 3 runs (all runs yield identical passed count) | Runs: [364, 364, 364]; flaky_diff=0 | 3 iterations completed: forward=364, reversed=364, random=364 |
+| `T-L1-REGR-03` | `R13` | **PASS** | All 6 mutations (M1-M6) caught cleanly | All 6 caught | mutation_smoke.py completed in 9.42s: > test (2) fails  PASS: All 6 mutations su |
 | `T-L2-VAD-01` | `R06` | **PASS** | end_detected == True and delay >= 4.0s | ended=True, delay=4.020s | Detection delay 4.020s with configured silence 4.0s |
 | `T-L2-VAD-02` | `R06` | **PASS** | cut_during_mid_pause == False | cut_mid_pause=False | Pause tolerance verified under 4.0s silence threshold |
 | `T-L2-VAD-03` | `R06` | **PASS** | triggered_end == False and speech_duration < 0.3s | triggered_end=False, speech_duration=0.000s | Detector state stayed 'idle' on room noise fixture |
@@ -42,7 +42,7 @@
 | `T-L2-VAD-05` | `R06` | **PASS** | end_detected == True and state == 'max_duration' | end_detected=True, state='max_duration' | Detector capped at max duration: state='max_duration' |
 | `T-L2-STT-01` | `R07` | **FAIL** | Valid transcript | 'GroqSTTAdapter' object has no attribute 'transcribe_pcm' | 'GroqSTTAdapter' object has no attribute 'transcribe_pcm' |
 | `T-L2-STT-02` | `R13` | **PASS** | STTResult with empty transcript and is_speech_detected=False | transcript='', is_speech=False | Empty PCM bytes gracefully handled without throwing exception |
-| `T-L2-TTS-01` | `R08` | **PASS** | duration in [2,12]s, peak < -1.0 dBFS, RTF < 1.0 | dur=9.66s, peak=-1.36 dBFS, RTF=0.66 | Synthesized 463882 bytes in 6.37s (audio_len=9.66s, RTF=0.66) |
+| `T-L2-TTS-01` | `R08` | **PASS** | duration in [2,12]s, peak < -1.0 dBFS, RTF < 1.0 | dur=9.66s, peak=-1.36 dBFS, RTF=0.69 | Synthesized 463882 bytes in 6.70s (audio_len=9.66s, RTF=0.69) |
 | `T-L2-TTS-02` | `R08` | **PASS** | 8 neutral acks defined and prewarmable | 8 neutral phrases registered and prewarmed | Phrases: ['Acknowledged.', 'Alright.', 'I see.', 'Mm-hm.', 'Noted.', 'Okay.', 'T |
 | `T-L2-LLM-01` | `R05` | **PASS** | 1 question, <= 35 words, no ack prefix, contains content word | words=21, no_ack=True, content_rel=True, latency=0.00s: 'Walk me through how you de-escalate a deeply frustrated customer who threatens to cancel their account or leave a negative review.' | Generated cross-question: 'Walk me through how you de-escalate a deeply frustrat |
 | `T-L2-EVAL-01` | `R11` | **FAIL** | Banded evaluation scores | 'InterviewEvaluator' object has no attribute 'evaluate_single_turn' | 'InterviewEvaluator' object has no attribute 'evaluate_single_turn' |
@@ -51,10 +51,10 @@
 | `T-L2-MATH-01` | `R01` | **PASS** | 1->0, 2->2.5, 3->5, 4->7.5, 5->10 and 5.0 unscaled stays 5.0 | likert_ok=True, 5.0_stays_5.0=True | Anchors verified: 1.0->0.0, 3.0->5.0, 5.0->10.0; 0..10 passthrough confirmed |
 | `T-L2-MATH-02` | `R03` | **PASS** | All headline test cases match independent arithmetic (e.g. 14.1 for 6Q with 2 answered) | all_cases_ok=True | Verified independent formula against 7 edge-case combinations |
 | `T-L2-PLAN-01` | `R02` | **PASS** | N main questions for each N in {1,3,6,12,18} | Actual counts: {1: 1, 3: 3, 6: 6, 12: 12, 18: 18} | Planner produced exact counts: {1: 1, 3: 3, 6: 6, 12: 12, 18: 18} |
-| `T-L2-PLAN-02` | `R09` | **PASS** | Excessive N capped, unknown role rejected, HR loads 4 questions | capped_to=6, unknown_rejected=True, hr_ok=True | HR bank loaded 4 questions; unknown role rejected=True |
+| `T-L2-PLAN-02` | `R09` | **PASS** | Excessive N capped, unknown role rejected, HR loads 4 questions | capped_to=18, unknown_rejected=True, hr_ok=True | HR bank loaded 4 questions; unknown role rejected=True |
 | `T-L2-PLAN-03` | `R10` | **PASS** | easy->1, medium->2, hard->3 | Modes mapped: {'easy': 1, 'medium': 2, 'hard': 3} | Engine respected fixed difficulty mode configuration: {'easy': 1, 'medium': 2, ' |
 | `T-L2-DB-01` | `R17` | **PASS** | 8 threads complete 80 total writes cleanly | Completed 8/8 threads without locking errors | Concurrent SQLite WAL writes completed with 0 errors across 8 threads |
-| `T-L2-DB-02` | `R16` | **PASS** | Session persisted and retrieved on fresh DB connection | Found: test_persist_1793859358 | Session test_persist_1793859358 verified intact on new session context |
+| `T-L2-DB-02` | `R16` | **PASS** | Session persisted and retrieved on fresh DB connection | Found: test_persist_1794042863 | Session test_persist_1794042863 verified intact on new session context |
 | `T-L3-PIPE-S1` | `R01` | **PASS** | cross_count=6, headline=80.8 | cross_count=6, main_count=6, headline=80.8 | Order of events: 13 steps; headline match 80.8 == 80.8 |
 | `T-L3-PIPE-S2` | `R03` | **PASS** | headline=35.0 and Provisional/Not asked noted in report | headline=35.0, provisional_found=True | Headline calculated as 35.0 / 100.0 with 2 unreached/unanswered questions counte |
 | `T-L3-PIPE-S3` | `R06` | **PASS** | premature_cut == False and final_ended == True and silence >= 4.0s | premature_cut=False, final_ended=True, silence=10.02s | Thinking pause of 3.0s safely tolerated; final completion after 10.02s silence |
@@ -70,15 +70,15 @@
 | `T-L3-PIPE-S13` | `R20` | **PASS** | Strict isolation between device IDs, cross-device queries and deletions return 404 | dev_a isolated, dev_b isolated, cross-access returned 404 | Device A and B history lists isolated; cross-device GET and DELETE returned 404  |
 | `T-L3-PIPE-S14` | `R21` | **PASS** | Schema adheres to standard model, candidate injection score <= 3.5 | profile_valid=True, injection_score=1.0 <= 3.5 | Untrusted text sanitized; prompt injection does not pollute schema or inflate ca |
 | `T-L4-E2E-01` | `R07` | **FAIL** | cross p50 <= 2.5s, p95 <= 4.0s; planned p95 <= 5.0s | code=1; ================================================================================
-PROMPT 8D REAL E2E VERIFICATION: CUSTOM | e2e_real.js completed in 168.48s |
+PROMPT 8D REAL E2E VERIFICATION: CUSTOM | e2e_real.js completed in 168.44s |
 | `T-L4-E2E-02` | `R14` | **PASS** | Zero API keys in console or network telemetry | keys_leaked=False | Inspected browser traffic and console outputs for credentials |
-| `T-L5-NONFUNC-01` | `R17` | **PASS** | OVERALL SOAK STATUS: PASS (0 locks, lag < 250ms, memory < 80MB) | PASS | Soak completed 30 sessions in 6.36s with 0 SQLite lock errors |
-| `T-L5-NONFUNC-02` | `R18` | **PASS** | >= 20 state screenshots across phone (390px) and laptop (1366px) | 26 state screenshots captured (10 phone, 10 laptop) | Verified 20 responsive layout states in C:\Users\shubh\Documents\ai-interviewer\ |
+| `T-L5-NONFUNC-01` | `R17` | **PASS** | OVERALL SOAK STATUS: PASS (0 locks, lag < 250ms, memory < 80MB) | PASS | Soak completed 30 sessions in 8.22s with 0 SQLite lock errors |
+| `T-L5-NONFUNC-02` | `R18` | **PASS** | >= 20 state screenshots across phone (390px) and laptop (1366px) | 27 state screenshots captured (10 phone, 10 laptop) | Verified 20 responsive layout states in C:\Users\shubh\Documents\ai-interviewer\ |
 | `T-L5-NONFUNC-03` | `R14` | **PASS** | All redaction unit tests pass (returncode 0) | test_redaction.py: returncode=0 | Sanitization and redaction engine passed all security test cases |
 | `T-L5-NONFUNC-04` | `R19` | **PASS** | test_launcher_syntax.py passes (returncode 0) | returncode=0 | Validated start.ps1, run.bat, and run.sh startup scripts for Windows and Linux/m |
 | `T-L5-NONFUNC-05` | `R19` | **PASS** | Execution Mode: DRY-RUN and returncode 0 | returncode=0, dry_run_mode=verified | Purge utility confirmed default dry-run execution without accidental data deleti |
 | `T-L5-PRINT-01` | `R15` | **PASS** | @media print present, break-inside: avoid, display: none for buttons, 6 markdown sections | media_print=True, break_inside=True, hide_buttons=True, md_sections=True | Validated print stylesheet declarations and full 6-section markdown report gener |
-| `T-L6-QUOTA-01` | `R13` | **PASS** | Total tokens for this run <= 60000 | 23257 tokens for this run (today cumulative: 23257 across models: {'af_heart': 1701, 'en-IN-NeerjaNeural': 470, 'gemini-3.5-flash-lite': 18, 'llama-3.3-70b-versatile': 0, 'openai/gpt-oss-20b': 9264, 'qwen/qwen3.8-27b': 10438, 'test_model': 1200, 'whisper-large-v3': 0, 'whisper-large-v3-turbo': 166}) | call_logs recorded 23257 tokens this run; today cumulative 23257; estimated Groq |
+| `T-L6-QUOTA-01` | `R13` | **PASS** | Total tokens for this run <= 60000 | 6846 tokens for this run (today cumulative: 6846 across models: {'af_heart': 2011, 'en-IN-NeerjaNeural': 360, 'gemini-3.5-flash-lite': 18, 'llama-3.3-70b-versatile': 0, 'openai/gpt-oss-20b': 728, 'qwen/qwen3.8-27b': 2331, 'test_model': 1200, 'whisper-large-v3': 0, 'whisper-large-v3-turbo': 198}) | call_logs recorded 6846 tokens this run; today cumulative 6846; estimated Groq d |
 | `T-L6-QUOTA-02` | `R09` | **PASS** | 5 prioritized human verification items listed | 5 items compiled | Compiled complete human verification checklist for physical microphone, golden s |
 
 ## 3. First-Failing-Layer Localisation Analysis
@@ -87,7 +87,7 @@ PROMPT 8D REAL E2E VERIFICATION: CUSTOM | e2e_real.js completed in 168.48s |
 - Test T-L4-E2E-01 (browser_e2e) fails at L4, but earlier L0 contracts for 'browser_e2e' PASSED => problem is in integration glue/timing/orchestration, not in isolated component contract. Look at: frontend/src/, backend/server.py
 
 ## 4. Flakiness Verification Result
-- **Status**: `Runs: [303, 303, 303]; flaky_diff=0`
+- **Status**: `Runs: [364, 364, 364]; flaky_diff=0`
 
 ## 5. Traceability Matrix
 | Req ID | Requirement Description | Proving Tests | Status | First Failing Test |

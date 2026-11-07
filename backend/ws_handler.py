@@ -33,6 +33,7 @@ class InterviewWebSocketHandler:
         tts_manager: Optional[Any] = None,
     ):
         self.ws = websocket
+        self.websocket = websocket
         self.session_id = session_id
         self.settings = settings or load_settings()
         
@@ -307,7 +308,11 @@ class InterviewWebSocketHandler:
         # Update tts_manager adapter if needed
         if hasattr(self.tts_manager, "set_engine_and_voice"):
             self.tts_manager.set_engine_and_voice(engine=self.session_engine, voice=self.session_voice)
-        device_key = payload.get("device_id") or "anonymous_device"
+        ws_headers = getattr(self.websocket, "headers", None)
+        header_dev = None
+        if ws_headers is not None and hasattr(ws_headers, "get"):
+            header_dev = ws_headers.get("x-device-id") or ws_headers.get("X-Device-ID")
+        device_key = payload.get("device_id") or header_dev or "anonymous_device"
         self.device_id = device_key
         from backend.session_tracker import get_active_sessions_count, register_active_session, unregister_active_session, _ACTIVE_DEVICE_SESSIONS
         existing_sessions = _ACTIVE_DEVICE_SESSIONS.get(device_key, set())

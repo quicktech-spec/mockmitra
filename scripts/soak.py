@@ -23,7 +23,7 @@ import tracemalloc
 import sqlite3
 import ssl
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from unittest.mock import patch
 
 # Ensure UTF-8 output on Windows consoles
@@ -55,7 +55,8 @@ init_db()
 
 class SoakWebSocket:
     """Mock WebSocket for soak testing with async message queue."""
-    def __init__(self):
+    def __init__(self, headers: Optional[Dict[str, str]] = None):
+        self.headers = headers or {}
         self.incoming = asyncio.Queue()
         self.sent_messages = []
         self.client_state = type("State", (), {"name": "CONNECTED"})()
@@ -103,11 +104,11 @@ class FakeTTSManager:
     async def prewarm_acks(self, voice=None):
         pass
 
-    async def _synth(self, text, voice, speed=1.0):
+    async def _synth(self, text, voice, speed=1.0, *args, **kwargs):
         await asyncio.sleep(random.uniform(0.002, 0.005))
         return b"fake_wav_audio"
 
-    async def stream_audio_for_text(self, text, voice=None, cancel_event=None, turn_id=None, question_id=None, start_sentence_idx=0):
+    async def stream_audio_for_text(self, text, voice=None, cancel_event=None, turn_id=None, question_id=None, start_sentence_idx=0, tracer=None):
         await asyncio.sleep(random.uniform(0.002, 0.005))
         yield {
             "type": "tts_audio_chunk",
@@ -181,7 +182,8 @@ def _fake_report_evaluate(self, session_id, role, level, language, history, db_s
 async def run_single_soak_session(session_idx: int, metrics: Dict[str, Any], settings: Any):
     session_id = f"soak_sess_{int(time.time()*1000)}_{session_idx:02d}"
 
-    ws = SoakWebSocket()
+    device_id = f"soak_device_{session_idx}"
+    ws = SoakWebSocket(headers={"X-Device-ID": device_id, "x-device-id": device_id})
     fake_stt = FakeSTTAdapter()
     fake_tts = FakeTTSManager(settings)
     handler = InterviewWebSocketHandler(
@@ -213,7 +215,8 @@ async def run_single_soak_session(session_idx: int, metrics: Dict[str, Any], set
                 "language": "English",
                 "duration": "10 minutes",
                 "total_main_questions": 6,
-                "consent": True
+                "consent": True,
+                "device_id": device_id
             })
         })
 
