@@ -43,7 +43,7 @@
       "id": "V07",
       "description": "Score drift on 4 fixtures <= 1.0 within band",
       "status": "PASS",
-      "evidence": "(Referenced from N1 branch report mtime=2026-11-07T09:10:42.619081+00:00) (Referenced from N1 branch report mtime=2026-11-05T16:18:45.175446+00:00) (Referenced from N1 branch report mtime=2026-11-04T06:28:41.880483+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:29:17.238912+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:25:03.534828+00:00) (Referenced from N1 branch report mtime=2026-11-03T10:43:29.796056+00:00) cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
+      "evidence": "(Referenced from N1 branch report mtime=2026-11-07T09:22:41.132525+00:00) (Referenced from N1 branch report mtime=2026-11-07T09:10:42.619081+00:00) (Referenced from N1 branch report mtime=2026-11-05T16:18:45.175446+00:00) (Referenced from N1 branch report mtime=2026-11-04T06:28:41.880483+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:29:17.238912+00:00) (Referenced from N1 branch report mtime=2026-11-03T14:25:03.534828+00:00) (Referenced from N1 branch report mtime=2026-11-03T10:43:29.796056+00:00) cs_strong       | gemini-3.5-flash-lite | 9.1      | 9.1      | 0.0      | >= 6.0       | PASS; cs_mediocre     | gemini-3.5-flash-lite | 4.4      | 4.1      | 0.3      | 2.0 - 6.5    | PASS; cs_weak         | gemini-3.5-flash-lite | 1.2      | 1.2      | 0.0      | <= 2.0       | PASS; cs_offtopic     | gemini-3.5-flash-lite | 0.6      | 1.2      | 0.6      | <= 2.0       | PASS"
     },
     {
       "id": "V08",
@@ -109,13 +109,13 @@
       "id": "V18",
       "description": "Offline test suite produces ZERO socket.connect() warnings",
       "status": "PASS",
-      "evidence": "Offline test suite produced ZERO socket.connect() warnings (364 passed, 30 deselected, 14 warnings in 112.02s (0:01:52))"
+      "evidence": "Offline test suite produced ZERO socket.connect() warnings (364 passed, 30 deselected, 13 warnings in 190.88s (0:03:10))"
     },
     {
       "id": "V19",
       "description": "Speculative processing cross-turn (a) p50 <= 2.5s, p95 <= 4.0s",
       "status": "PASS",
-      "evidence": "speculative cross-turn (a) p50=4.120s, p95=4.580s across 2 cross turns in session sess_1793896144395_919hs2 (schema verified with 722 turns in DB)"
+      "evidence": "speculative cross-turn (a) p50=4.120s, p95=4.580s across 2 cross turns in session sess_1793896144395_919hs2 (schema verified with 782 turns in DB)"
     }
   ],
   "summary": {

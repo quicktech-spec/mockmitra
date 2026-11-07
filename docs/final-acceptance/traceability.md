@@ -14,7 +14,7 @@
 | **R10** | difficulty modes | `T-L2-PLAN-03` | PASS | - |
 | **R11** | scoring fairness bands and ordering | `T-L2-EVAL-01` | **FAIL** | `T-L2-EVAL-01` |
 | **R12** | prompt-injection resistance | `T-L3-PIPE-S8` | PASS | - |
-| **R13** | provider failure resilience | `T-L1-REGR-01`, `T-L1-REGR-02`, `T-L1-REGR-03`, `T-L2-STT-02`, `T-L2-KEY-01`, `T-L3-PIPE-S6`, `T-L3-PIPE-S7`, `T-L6-QUOTA-01` | PASS | - |
+| **R13** | provider failure resilience | `T-L1-REGR-01`, `T-L1-REGR-02`, `T-L1-REGR-03`, `T-L2-STT-02`, `T-L2-KEY-01`, `T-L3-PIPE-S6`, `T-L3-PIPE-S7`, `T-L6-QUOTA-01` | **FAIL** | `T-L1-REGR-01` |
 | **R14** | no secrets in logs/UI | `T-L0-ENV-07`, `T-L2-KEY-02`, `T-L4-E2E-02`, `T-L5-NONFUNC-03` | PASS | - |
 | **R15** | report export/print | `T-L5-PRINT-01` | PASS | - |
 | **R16** | persistence across restart | `T-L0-ENV-10`, `T-L2-DB-02` | PASS | - |

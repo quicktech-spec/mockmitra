@@ -1,10 +1,10 @@
 {
   "metadata": {
-    "timestamp_utc": "2026-11-07T09:07:04.633787+00:00",
+    "timestamp_utc": "2026-11-07T10:07:09.872280+00:00",
     "branch": "overnight",
     "commit": "936f1ed6d5791004343e6b3186b1da3e19890c3f",
-    "duration_s": 630.87,
-    "total_tokens_used": 6846,
+    "duration_s": 530.09,
+    "total_tokens_used": 66330,
     "live_mode": true,
     "quick_mode": false
   },
@@ -16,9 +16,9 @@
       "NOT BUILT": 0
     },
     "L1": {
-      "PASS": 3,
-      "FAIL": 0,
-      "SKIPPED": 0,
+      "PASS": 1,
+      "FAIL": 1,
+      "SKIPPED": 1,
       "NOT BUILT": 0
     },
     "L2": {
@@ -46,8 +46,8 @@
       "NOT BUILT": 0
     },
     "L6": {
-      "PASS": 2,
-      "FAIL": 0,
+      "PASS": 1,
+      "FAIL": 1,
       "SKIPPED": 0,
       "NOT BUILT": 0
     }
@@ -200,8 +200,8 @@
       "purpose": "Verify host filesystem has > 2 GB available free disk space",
       "status": "PASS",
       "expected": "Disk free space >= 2.0 GB",
-      "actual": "96.70 GB free",
-      "evidence": "shutil.disk_usage reports 96.70 GB free on target drive",
+      "actual": "96.54 GB free",
+      "evidence": "shutil.disk_usage reports 96.54 GB free on target drive",
       "failing_assertion": null,
       "mapped_files": [],
       "recent_logs": [],
@@ -294,18 +294,18 @@
       "component": "regression",
       "layer": "L1",
       "purpose": "Run full offline regression suite with per-file durations and zero socket connections",
-      "status": "PASS",
+      "status": "FAIL",
       "expected": ">= 250 passed, 0 failed, returncode 0",
-      "actual": "364 passed, 0 failed in 174.62s",
-      "evidence": "Offline suite finished in 174.62s with 364 tests passing",
-      "failing_assertion": null,
+      "actual": "363 passed, 1 failed in 123.59s",
+      "evidence": "Offline suite finished in 123.59s with 363 tests passing",
+      "failing_assertion": "passed >= 250 (got 363) and failed == 0 (got 1)",
       "mapped_files": [
         "tests/"
       ],
       "recent_logs": [],
       "session_call_logs": [],
       "tokens_used": 0,
-      "duration_s": 174.62
+      "duration_s": 123.59
     },
     {
       "id": "T-L1-REGR-02",
@@ -313,10 +313,10 @@
       "component": "regression",
       "layer": "L1",
       "purpose": "Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42)",
-      "status": "PASS",
+      "status": "FLAKY",
       "expected": "0 flaky tests across 3 runs (all runs yield identical passed count)",
-      "actual": "Runs: [364, 364, 364]; flaky_diff=0",
-      "evidence": "3 iterations completed: forward=364, reversed=364, random=364",
+      "actual": "L1 flakiness check timed out after 180s",
+      "evidence": "L1 flakiness check timed out after 180s",
       "failing_assertion": null,
       "mapped_files": [
         "tests/"
@@ -335,7 +335,7 @@
       "status": "PASS",
       "expected": "All 6 mutations (M1-M6) caught cleanly",
       "actual": "All 6 caught",
-      "evidence": "mutation_smoke.py completed in 9.42s: > test (2) fails\n\nPASS: All 6 mutations successfully caught!",
+      "evidence": "mutation_smoke.py completed in 11.11s: > test (2) fails\n\nPASS: All 6 mutations successfully caught!",
       "failing_assertion": null,
       "mapped_files": [
         "scripts/audit/mutation_smoke.py",
@@ -345,7 +345,7 @@
       "recent_logs": [],
       "session_call_logs": [],
       "tokens_used": 0,
-      "duration_s": 9.42
+      "duration_s": 11.11
     },
     {
       "id": "T-L2-VAD-01",
@@ -488,8 +488,8 @@
       "purpose": "Kokoro TTS speaks 20-word line: duration plausible (2-12s), peak < -1 dBFS, RTF < 1.0",
       "status": "PASS",
       "expected": "duration in [2,12]s, peak < -1.0 dBFS, RTF < 1.0",
-      "actual": "dur=9.66s, peak=-1.36 dBFS, RTF=0.69",
-      "evidence": "Synthesized 463882 bytes in 6.70s (audio_len=9.66s, RTF=0.69)",
+      "actual": "dur=9.66s, peak=-1.36 dBFS, RTF=0.70",
+      "evidence": "Synthesized 463882 bytes in 6.75s (audio_len=9.66s, RTF=0.70)",
       "failing_assertion": null,
       "mapped_files": [
         "backend/audio/tts.py"
@@ -497,7 +497,7 @@
       "recent_logs": [],
       "session_call_logs": [],
       "tokens_used": 0,
-      "duration_s": 6.7
+      "duration_s": 6.75
     },
     {
       "id": "T-L2-TTS-02",
@@ -726,8 +726,8 @@
       "purpose": "Verify interview session data persists across DB connection restart and reloads cleanly",
       "status": "PASS",
       "expected": "Session persisted and retrieved on fresh DB connection",
-      "actual": "Found: test_persist_1794042863",
-      "evidence": "Session test_persist_1794042863 verified intact on new session context",
+      "actual": "Found: test_persist_1794046369",
+      "evidence": "Session test_persist_1794046369 verified intact on new session context",
       "failing_assertion": null,
       "mapped_files": [
         "backend/db/database.py",
@@ -1040,7 +1040,7 @@
       "status": "FAIL",
       "expected": "cross p50 <= 2.5s, p95 <= 4.0s; planned p95 <= 5.0s",
       "actual": "code=1; ================================================================================\nPROMPT 8D REAL E2E VERIFICATION: CUSTOM",
-      "evidence": "e2e_real.js completed in 168.44s",
+      "evidence": "e2e_real.js completed in 170.54s",
       "failing_assertion": "e2e_real.js returncode == 0",
       "mapped_files": [
         "frontend/src/",
@@ -1049,7 +1049,7 @@
       "recent_logs": [],
       "session_call_logs": [],
       "tokens_used": 0,
-      "duration_s": 168.44
+      "duration_s": 170.54
     },
     {
       "id": "T-L4-E2E-02",
@@ -1080,7 +1080,7 @@
       "status": "PASS",
       "expected": "OVERALL SOAK STATUS: PASS (0 locks, lag < 250ms, memory < 80MB)",
       "actual": "PASS",
-      "evidence": "Soak completed 30 sessions in 8.22s with 0 SQLite lock errors",
+      "evidence": "Soak completed 30 sessions in 5.23s with 0 SQLite lock errors",
       "failing_assertion": null,
       "mapped_files": [
         "scripts/soak.py"
@@ -1088,7 +1088,7 @@
       "recent_logs": [],
       "session_call_logs": [],
       "tokens_used": 0,
-      "duration_s": 8.22
+      "duration_s": 5.23
     },
     {
       "id": "T-L5-NONFUNC-02",
@@ -1197,18 +1197,18 @@
       "component": "quota_accounting",
       "layer": "L6",
       "purpose": "Query call_logs for token usage, compare against 60,000 token live budget, and estimate headroom",
-      "status": "PASS",
+      "status": "FAIL",
       "expected": "Total tokens for this run <= 60000",
-      "actual": "6846 tokens for this run (today cumulative: 6846 across models: {'af_heart': 2011, 'en-IN-NeerjaNeural': 360, 'gemini-3.5-flash-lite': 18, 'llama-3.3-70b-versatile': 0, 'openai/gpt-oss-20b': 728, 'qwen/qwen3.8-27b': 2331, 'test_model': 1200, 'whisper-large-v3': 0, 'whisper-large-v3-turbo': 198})",
-      "evidence": "call_logs recorded 6846 tokens this run; today cumulative 6846; estimated Groq daily headroom: ~193154 tokens",
-      "failing_assertion": null,
+      "actual": "66330 tokens for this run (today cumulative: 66330 across models: {'af_heart': 2464, 'gemini-3.5-flash-lite': 54, 'llama-3.3-70b-versatile': 0, 'openai/gpt-oss-20b': 27820, 'qwen/qwen3.8-27b': 34603, 'test_model': 1200, 'whisper-large-v3': 0, 'whisper-large-v3-turbo': 189})",
+      "evidence": "call_logs recorded 66330 tokens this run; today cumulative 66330; estimated Groq daily headroom: ~133670 tokens",
+      "failing_assertion": "total_tokens_run <= 60000",
       "mapped_files": [
         "backend/db/database.py",
         "backend/db/call_logger.py"
       ],
       "recent_logs": [],
       "session_call_logs": [],
-      "tokens_used": 6846,
+      "tokens_used": 66330,
       "duration_s": 0.0
     },
     {
@@ -1233,11 +1233,29 @@
     }
   ],
   "localisation": [
+    "Test T-L1-REGR-01 fails at L1 (no lower layer contract for 'regression'). Inspect: tests/",
     "Test T-L2-STT-01 fails at L2 (no lower layer contract for 'stt'). Inspect: backend/audio/stt.py",
     "Test T-L2-EVAL-01 fails at L2 (no lower layer contract for 'evaluator'). Inspect: backend/evaluation/evaluator.py, backend/evaluation/models.py",
-    "Test T-L4-E2E-01 (browser_e2e) fails at L4, but earlier L0 contracts for 'browser_e2e' PASSED => problem is in integration glue/timing/orchestration, not in isolated component contract. Look at: frontend/src/, backend/server.py"
+    "Test T-L4-E2E-01 (browser_e2e) fails at L4, but earlier L0 contracts for 'browser_e2e' PASSED => problem is in integration glue/timing/orchestration, not in isolated component contract. Look at: frontend/src/, backend/server.py",
+    "Test T-L6-QUOTA-01 fails at L6 (no lower layer contract for 'quota_accounting'). Inspect: backend/db/database.py, backend/db/call_logger.py"
   ],
   "backlog": [
+    {
+      "test_id": "T-L1-REGR-01",
+      "severity": "blocker",
+      "component": "regression",
+      "files": "tests/",
+      "summary": "Run full offline regression suite with per-file durations and zero socket connections (Actual: 363 passed, 1 failed in 123.59s; Expected: >= 250 passed, 0 failed, returncode 0)",
+      "suggested_prompt": "Diagnose and fix regression failure in T-L1-REGR-01"
+    },
+    {
+      "test_id": "T-L1-REGR-02",
+      "severity": "major",
+      "component": "regression",
+      "files": "tests/",
+      "summary": "Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42) (Actual: L1 flakiness check timed out after 180s; Expected: 0 flaky tests across 3 runs (all runs yield identical passed count))",
+      "suggested_prompt": "Run live verification for regression contract (T-L1-REGR-02)"
+    },
     {
       "test_id": "T-L2-STT-01",
       "severity": "major",
@@ -1261,6 +1279,14 @@
       "files": "frontend/src/, backend/server.py",
       "summary": "Real browser end-to-end full session (customer_support, N=4) with Playwright & live providers (Actual: code=1; ================================================================================\nPROMPT 8D REAL E2E VERIFICATION: CUSTOM; Expected: cross p50 <= 2.5s, p95 <= 4.0s; planned p95 <= 5.0s)",
       "suggested_prompt": "Diagnose and fix browser_e2e failure in T-L4-E2E-01"
+    },
+    {
+      "test_id": "T-L6-QUOTA-01",
+      "severity": "minor",
+      "component": "quota_accounting",
+      "files": "backend/db/database.py, backend/db/call_logger.py",
+      "summary": "Query call_logs for token usage, compare against 60,000 token live budget, and estimate headroom (Actual: 66330 tokens for this run (today cumulative: 66330 across models: {'af_heart': 2464, 'gemini-3.5-flash-lite': 54, 'llama-3.3-70b-versatile': 0, 'openai/gpt-oss-20b': 27820, 'qwen/qwen3.8-27b': 34603, 'test_model': 1200, 'whisper-large-v3': 0, 'whisper-large-v3-turbo': 189}); Expected: Total tokens for this run <= 60000)",
+      "suggested_prompt": "Diagnose and fix quota_accounting failure in T-L6-QUOTA-01"
     }
   ]
 }
