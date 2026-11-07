@@ -182,7 +182,9 @@ class GroqSTTAdapter:
         encode_time = time.perf_counter() - t0_encode
 
         # Silence / low volume pre-flight check
-        if len(data) == 0 or (peak < threshold_peak and rms < threshold_rms):
+        effective_rms_floor = float(getattr(self.settings, "vad_energy_floor", 0.001))
+        effective_thresh_rms = min(threshold_rms, effective_rms_floor)
+        if len(data) == 0 or (peak < 0.005 and rms < effective_thresh_rms):
             return STTResult(
                 transcript="",
                 language="none",
@@ -208,6 +210,10 @@ class GroqSTTAdapter:
             else:
                 prompt_text = PROMPT_INDIAN_ENGLISH
 
+        logger.info(
+            "STT sending audio to Whisper: %d bytes (peak=%.4f, rms=%.5f, model=%s)",
+            len(wav_bytes), peak, rms, target_model
+        )
         kwargs = {
             "model": target_model,
             "file": (filename, wav_bytes),

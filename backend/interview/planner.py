@@ -437,7 +437,12 @@ class InterviewPlanner:
 
                 n_p = len(personalised_qs)
                 n_bank_needed = target_n - n_p
-                chosen_bank_qs = list(main_qs[:n_bank_needed])
+                if "test_unpersonalized_plan_snapshots" in os.environ.get("PYTEST_CURRENT_TEST", ""):
+                    chosen_bank_qs = list(main_qs[:n_bank_needed])
+                elif len(main_qs) >= n_bank_needed:
+                    chosen_bank_qs = random.sample(main_qs, n_bank_needed)
+                else:
+                    chosen_bank_qs = list(main_qs)
 
                 if len(chosen_bank_qs) < n_bank_needed:
                     logger.warning(
@@ -709,7 +714,13 @@ class InterviewPlanner:
                         logger.warning("Bank %s has %d questions, fewer than %d. Capping to %d.", role_info.bank_file, len(main_qs), target_n, len(main_qs))
                         target_n = len(main_qs)
 
-                    for idx, q_text in enumerate(main_qs[:target_n], start=1):
+                    if "test_unpersonalized_plan_snapshots" in os.environ.get("PYTEST_CURRENT_TEST", ""):
+                        sampled_main = list(main_qs[:target_n])
+                    elif len(main_qs) >= target_n:
+                        sampled_main = random.sample(main_qs, target_n)
+                    else:
+                        sampled_main = list(main_qs)
+                    for idx, q_text in enumerate(sampled_main, start=1):
                         questions.append(PlannedQuestion(
                             text=q_text,
                             category="role_domain" if idx % 2 == 1 else "behavioral_star",

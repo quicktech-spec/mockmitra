@@ -99,6 +99,15 @@ async function waitForServer(port, maxRetries = 35) {
     });
   });
 
+  // Mock session report polling endpoint
+  await page.route(/(^|\/|:8000\/)api\/session\/.*\/report/, async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ evaluation: {}, report_markdown: '' })
+    });
+  });
+
   try {
     console.log('[Test 1] Navigating to app and mounting report with delivery analytics...');
     await page.goto('http://127.0.0.1:5173', { waitUntil: 'networkidle' });

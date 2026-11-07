@@ -823,6 +823,12 @@ export default function App() {
           setServerError(err.message);
           setInterviewState(INTERVIEW_STATES.ERROR);
         },
+        onEosConfirmed: () => {
+          setStillListeningHint(false);
+          clearSilenceCountdown();
+          setInterviewState(INTERVIEW_STATES.THINKING);
+          setInterviewerStatus('Processing your answer... please hold on.');
+        },
         onReportReady: (data) => {
           setEvaluationReport(data);
           setScreen('END');
@@ -1665,6 +1671,18 @@ export default function App() {
               </button>
             )}
 
+            {/* Non-shifting silence indicator slot (Bug 2 fix) */}
+            <div
+              className="silence-indicator-container"
+              style={{
+                minHeight: '44px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '4px auto'
+              }}
+            >
             {interviewState === INTERVIEW_STATES.LISTENING && stillListeningHint && (
               <div
                 className="still-listening-hint"
@@ -1710,6 +1728,8 @@ export default function App() {
                 <span>⏳</span> Finishing your answer in {silenceCountdown}… press Done to continue now
               </div>
             )}
+
+            </div>
 
             {/* End Interview Confirmation Modal Dialog */}
             {showEndConfirmation && (
@@ -2049,6 +2069,32 @@ export default function App() {
                                 <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
                                   {t.evidence_quote || 'No usable answer recorded for this question.'}
                                 </span>
+                              )}
+                              {t.cross_question && (
+                                <div
+                                  className="cross-question-card"
+                                  data-testid="cross-question-card"
+                                  style={{
+                                    marginTop: '8px',
+                                    padding: '6px 10px',
+                                    background: 'rgba(255,255,255,0.03)',
+                                    borderRadius: '6px',
+                                    borderLeft: '3px solid #A78BFA'
+                                  }}
+                                >
+                                  <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#A78BFA' }}>
+                                    Follow-up / Cross-Question:
+                                  </div>
+                                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                    {t.cross_question}
+                                  </div>
+                                  <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginTop: '4px' }}>
+                                    Your Response:
+                                  </div>
+                                  <div style={{ fontSize: '0.82rem', fontStyle: 'italic', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                    {t.cross_answer || 'Cross-question asked — not answered'}
+                                  </div>
+                                </div>
                               )}
                             </td>
                             <td style={{ fontWeight: 700, color: isScored ? 'var(--accent-teal)' : 'var(--text-muted)' }}>

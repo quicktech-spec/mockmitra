@@ -27,7 +27,11 @@ data/*.db
 data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
+data/*.db-wal
+data/*.db-shm
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

@@ -220,6 +220,11 @@ class InterviewWebSocketHandler:
         self.vad_detector.reset()
         self.is_processing_turn = True
         self.turn_id += 1
+        await self.send_json({
+            "type": "eos_confirmed",
+            "turn_id": self.turn_id,
+            "state": "thinking"
+        })
         await self.set_state("thinking")
 
         # 1. Fire early conversational acknowledgement immediately off cache (< 150ms)

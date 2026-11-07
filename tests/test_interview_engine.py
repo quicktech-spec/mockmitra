@@ -154,3 +154,147 @@ def test_silence_handling_ask_once_then_advance(mock_settings):
     assert "moving on" in reply2.lower()
     assert engine.current_question_idx == 1
     assert engine.silence_count == 0
+
+def test_empty_q1_advances_to_q2_and_completes_all_4(mock_settings):
+    """
+    Bug 4: Empty or silent answers must NEVER abort the interview early.
+    Simulate a 4-question session where candidate provides empty/silence answers to all turns.
+    Verify engine advances through Q1, Q2, Q3, Q4 and finishes normally with report having all 4 questions.
+    """
+    engine = InterviewEngine(
+        session_id="test-session-bug4",
+        role="Sales Executive",
+        level="fresher",
+        language="en",
+        total_main_questions=4,
+        settings=mock_settings
+    )
+    engine.start_interview()
+    # Warmup answer
+    reply, fin = engine.process_candidate_turn("I am candidate.")
+    assert fin is False
+    assert engine.state == "main_question"
+    assert engine.current_question_idx == 0
+
+    # For each of the 4 main questions, candidate stays silent twice
+    for q_expected in range(4):
+        assert engine.current_question_idx == q_expected
+        assert engine.state == "main_question"
+        # Silence 1: ask to repeat
+        r1, fin1 = engine.process_candidate_turn("")
+        assert fin1 is False
+        assert engine.silence_count == 1
+        # Silence 2: advance
+        r2, fin2 = engine.process_candidate_turn("[No speech detected]")
+        if q_expected < 3:
+            assert fin2 is False
+            assert engine.current_question_idx == q_expected + 1
+        else:
+            # Reached end of interview after Q4
+            assert fin2 is True
+            assert engine.state == "completed"
+
+    summary = engine.get_evaluated_turns_summary()
+    assert len(summary) == 4
+    for idx, row in enumerate(summary, start=1):
+        assert row["question_number"] == idx
+        assert row["status"] == "Not answered"
+        assert row["score_10"] == 0.0
+
+    # Ensure no unasked questions (never an early exit)
+    assert not any(str(r.get("status", "")).lower() == "not asked" for r in summary)
+
+def test_cross_questions_recorded_in_summary_and_report(mock_settings):
+    """
+    Bug 5: Cross-questions and candidate responses must be persisted in turns_summary and markdown report.
+    """
+    from backend.interview.evaluator import EvaluationReport, ScoreBreakdown
+    from backend.interview.reporter import format_session_markdown
+
+    engine = InterviewEngine(
+        session_id="test-session-bug5",
+        role="Sales Executive",
+        level="fresher",
+        language="en",
+        total_main_questions=2,
+        settings=mock_settings
+    )
+    engine.start_interview()
+    # Warmup -> Q1
+    engine.process_candidate_turn("Hello, I am ready for the interview.")
+
+    # Q1 Main Answer
+    reply_fu, fin = engine.process_candidate_turn("I increased client conversions by 25% through structured discovery calls.")
+    assert fin is False
+    assert engine.state == "follow_up"
+    assert engine.last_cross_question != ""
+    q1_cross_text = engine.last_cross_question
+
+    # Q1 Cross Answer
+    reply_q2, fin = engine.process_candidate_turn("I mapped customer pain points into a matrix and aligned features to ROI.")
+    assert fin is False
+    assert engine.state == "main_question"
+    assert engine.current_question_idx == 1
+
+    # Q2 Main Answer
+    reply_fu2, fin = engine.process_candidate_turn("I manage objections by validating customer concerns before providing pricing justification.")
+    assert fin is False
+    assert engine.state == "follow_up"
+    assert engine.last_cross_question != ""
+    q2_cross_text = engine.last_cross_question
+
+    # Q2 Cross Answer - Candidate stays silent (consecutive silences to advance)
+    engine.process_candidate_turn("")
+    reply_done, fin = engine.process_candidate_turn("[No speech detected]")
+    assert fin is True
+    assert engine.state == "completed"
+
+    summary = engine.get_evaluated_turns_summary()
+    assert len(summary) == 2
+
+    # Q1: Cross-question was asked and answered
+    assert summary[0]["cross_question"] is not None
+    assert summary[0]["cross_answer"] == "I mapped customer pain points into a matrix and aligned features to ROI."
+    assert summary[0]["cross_question_status"] == "Answered"
+
+    # Q2: Cross-question was asked but candidate gave no answer
+    assert summary[1]["cross_question"] is not None
+    assert summary[1]["cross_answer"] == "Cross-question asked — not answered"
+
+    # Verify Markdown report formatting
+    mock_rep = EvaluationReport(
+        scores=ScoreBreakdown(overall=70.0),
+        status="completed",
+        strengths=["Clear discovery process."],
+        improvements=["Provide more metrics."],
+        weakest_question="",
+        candidate_original_answer="",
+        rewritten_better_answer="",
+        turns_summary=summary
+    )
+    md = format_session_markdown("sess_test_bug5", "Sales Executive", "1-3 years", "English", mock_rep, summary)
+    assert "Follow-up / Cross-Question:" in md
+    assert "Your Response to Follow-up:" in md
+    assert "Cross-question asked — not answered" in md
+
+def test_planner_and_engine_question_randomness(mock_settings):
+    """
+    Bug 3: Confirm question sequence randomness across repeated runs.
+    """
+    from backend.interview.planner import InterviewPlanner
+    planner = InterviewPlanner()
+
+    seen_plans = set()
+    for _ in range(5):
+        plan = planner.plan_interview(
+            role="Sales Executive",
+            level="1-3 years",
+            language="English",
+            n_main_questions=4
+        )
+        q_texts = tuple(q.text for q in plan.questions[1:-1])
+        seen_plans.add(q_texts)
+
+    # Across 5 runs of an 8-question pool, there should be multiple distinct question plans
+    assert len(seen_plans) >= 2, f"Expected at least 2 distinct question sequences, got {len(seen_plans)}"
+

@@ -174,6 +174,7 @@ class StreamingVADDetector:
 
         # 200ms speech hangover to prevent inter-word phoneme jitter
         self.hangover_s = 0.20
+        self.vad_energy_floor = float(getattr(self.settings, "vad_energy_floor", 0.001))
         self.reset()
 
     def reset(self):
@@ -227,7 +228,17 @@ class StreamingVADDetector:
         self.total_chunks_count += 1
         total_time_s = self.total_chunks_count * self.chunk_duration_s
 
+        chunk_rms = 0.0
+        if chunk_bytes_len > 0:
+            pcm_f64 = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float64) / 32768.0
+            chunk_rms = float(np.sqrt(np.mean(pcm_f64 ** 2)))
+
         is_speech, speech_prob = self.vad.is_speech(raw_bytes, sample_rate=self.sample_rate)
+
+        logger.debug(
+            "VAD audio chunk: RMS=%.5f (floor=%.5f), speech_prob=%.3f, is_speech=%s, state=%s",
+            chunk_rms, self.vad_energy_floor, speech_prob, is_speech, self.state
+        )
 
         if is_speech:
             self.speech_chunks_count += 1

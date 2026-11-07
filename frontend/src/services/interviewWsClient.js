@@ -41,6 +41,7 @@ export class InterviewWsClient {
     this.onCandidateCaption = options.onCandidateCaption || (() => {});
     this.onTTSAudioChunk = options.onTTSAudioChunk || (() => {});
     this.onReportReady = options.onReportReady || (() => {});
+    this.onEosConfirmed = options.onEosConfirmed || (() => {});
     this.onDataDeleted = options.onDataDeleted || (() => {});
     this.onError = options.onError || (() => {});
     this.onWaitNotice = options.onWaitNotice || (() => {});
@@ -280,6 +281,12 @@ export class InterviewWsClient {
           improvements: payload.improvements || [],
           languageCoaching: payload.language_coaching || []
         });
+        break;
+      }
+      case 'eos_confirmed': {
+        if (this.onEosConfirmed) {
+          this.onEosConfirmed(payload);
+        }
         break;
       }
       case 'data_deleted': {

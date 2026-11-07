@@ -140,6 +140,32 @@ def format_session_markdown(
                 score_str = f"{sc:.1f}/10"
             md += f"| Q{q_num} | {q_txt} | {st} | {score_str} |\n"
 
+        md += "\n### Detailed Question Exchanges\n\n"
+        for row in summary_rows:
+            q_num = row.get("question_number", "-")
+            q_txt = row.get("question_text") or row.get("question", "")
+            ans = row.get("answer") or row.get("main_answer") or "[Not answered]"
+            st = row.get("status", "Not answered")
+            sc = row.get("score_10", 0.0)
+            score_str = f"{sc:.1f}/10" if "scoring unavailable" not in st.lower() else "Scoring unavailable"
+
+            pts_cov = row.get("ideal_points_covered") or []
+            pts_miss = row.get("ideal_points_missed") or []
+            fb_parts = [st]
+            if pts_cov:
+                fb_parts.append("Covered: " + "; ".join(pts_cov))
+            if pts_miss:
+                fb_parts.append("Areas to improve: " + "; ".join(pts_miss))
+            fb_str = " | ".join(fb_parts)
+
+            md += f"#### Question {q_num}: {q_txt}\n"
+            md += f"- **Your Answer:** {ans}\n"
+            if row.get("cross_question"):
+                cross_ans = row.get("cross_answer") or "Cross-question asked — not answered"
+                md += f"- **Follow-up / Cross-Question:** {row['cross_question']}\n"
+                md += f"- **Your Response to Follow-up:** {cross_ans}\n"
+            md += f"- **Score & Feedback:** {score_str} ({fb_str})\n\n"
+
         if fallback_notes:
             md += "\n### Scoring Model Disclosures\n"
             for fn in fallback_notes:

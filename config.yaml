@@ -68,6 +68,7 @@ vad:
   max_answer_duration_s: 180.0
   sample_rate: 16000
   speech_threshold: 0.5
+  vad_energy_floor: 0.001
   speculative_start_s: 1.5
 duration_questions:
   5 minutes:
