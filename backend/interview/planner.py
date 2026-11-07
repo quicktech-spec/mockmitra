@@ -28,6 +28,10 @@ class PlannedQuestion(BaseModel):
         description="3 to 5 concise points a strong candidate answer must address"
     )
     source: str = Field(default="bank", description="'bank' or 'personalised'")
+    id: Optional[str] = Field(default=None, description="Canonical question identifier")
+
+    def __getitem__(self, key: str) -> Any:
+        return getattr(self, key)
 
     @field_validator("ideal_points")
     @classmethod
@@ -103,6 +107,9 @@ class InterviewPlan(BaseModel):
     vague_role_notice: Optional[str] = Field(default=None, description="Notice message if vague role was detected")
     bank_source: str = Field(default="generated", description="Question bank filename or 'generated'")
     questions: List[PlannedQuestion] = Field(..., min_length=3, description="Structured interview questions")
+
+    def __getitem__(self, key: str) -> Any:
+        return getattr(self, key)
 
     @property
     def main_questions(self) -> List[PlannedQuestion]:
@@ -794,3 +801,94 @@ class InterviewPlanner:
                 difficulty=q.difficulty,
                 session_id=session_id
             )
+
+
+class PlanQuestionItem(dict):
+    """Dictionary representing a single planned question with attribute and item access."""
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self[name] = value
+
+
+class PlanResult(dict):
+    """Dictionary representing an interview plan with attribute and item access."""
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self[name] = value
+
+
+class Planner(InterviewPlanner):
+    """
+    Convenience Planner class providing a dictionary-friendly `.plan()` interface
+    with canonical question IDs.
+    """
+    def plan(
+        self,
+        role: str,
+        n_questions: int = 4,
+        level: str = "1-3 years",
+        language: str = "English",
+        **kwargs
+    ) -> PlanResult:
+        from backend.interview.roles import resolve_role
+        role_info = resolve_role(role)
+        role_name = role_info.display_name if role_info else role.replace("_", " ").title()
+
+        plan = self.plan_interview(
+            role=role_name,
+            level=level,
+            language=language,
+            n_main_questions=n_questions,
+            **kwargs
+        )
+
+        bank_id_map = {}
+        if role_info and role_info.bank_file:
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            yaml_path = os.path.join(base_dir, "data", "questions", role_info.bank_file)
+            bank_id = os.path.splitext(role_info.bank_file)[0]
+            if os.path.exists(yaml_path):
+                import yaml
+                with open(yaml_path, "r", encoding="utf-8") as f:
+                    ydata = yaml.safe_load(f) or {}
+                for diff, lvl_data in ydata.get("levels", {}).items():
+                    diff_label = "fresher" if diff == "fresher" else ("1_3" if diff == "1-3 years" else "senior")
+                    for q_idx, item in enumerate(lvl_data.get("main_questions", []), start=1):
+                        q_text = item.strip() if isinstance(item, str) else str(item.get("text", "")).strip()
+                        qid = f"{bank_id}_{diff_label}_{q_idx}"
+                        bank_id_map[q_text] = qid
+
+        questions_list = []
+        for idx, q in enumerate(plan.main_questions, start=1):
+            qid = getattr(q, "id", None) or bank_id_map.get(q.text) or f"q_{idx}"
+            questions_list.append(PlanQuestionItem({
+                "id": qid,
+                "text": q.text,
+                "category": q.category,
+                "difficulty": q.difficulty,
+                "ideal_points": q.ideal_points,
+                "source": q.source
+            }))
+
+        return PlanResult({
+            "role": plan.role,
+            "level": plan.level,
+            "bank_source": plan.bank_source,
+            "questions": questions_list,
+            "all_questions": plan.questions,
+            "plan": plan
+        })
+
+
+# Bind .plan on InterviewPlanner as well
+InterviewPlanner.plan = Planner.plan
