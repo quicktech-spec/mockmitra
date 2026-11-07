@@ -172,6 +172,8 @@ export default function App() {
   const [stillListeningHint, setStillListeningHint] = useState(false);
   const [silenceCountdown, setSilenceCountdown] = useState(null);
   const countdownIntervalRef = useRef(null);
+  const isFollowupRef = useRef(false);
+  const crossQuestionGraceUntilRef = useRef(0);
 
   const startSilenceCountdown = useCallback((initialSeconds = 3) => {
     if (countdownIntervalRef.current) {
@@ -758,15 +760,30 @@ export default function App() {
           if (newState === INTERVIEW_STATES.SPEAKING) {
             setCandidateTranscript('');
           }
+          if (newState === INTERVIEW_STATES.LISTENING && isFollowupRef.current) {
+            if (crossQuestionGraceUntilRef.current < Date.now() + 4500) {
+              crossQuestionGraceUntilRef.current = Date.now() + 5000;
+            }
+            clearSilenceCountdown();
+            setStillListeningHint(false);
+          }
           setInterviewState(newState);
         },
-        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff, isFollowup: isFu }) => {
+        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff, isFollowup: isFu, gracePeriodS }) => {
           if (turnId && turnId > activeTurnIdRef.current) {
             activeTurnIdRef.current = turnId;
             audioPlayerRef.current?.setActiveTurn(turnId);
           }
           setQuestionIndex(questionNo);
-          setIsFollowup(Boolean(isFu));
+          const isFollowupBool = Boolean(isFu);
+          setIsFollowup(isFollowupBool);
+          isFollowupRef.current = isFollowupBool;
+          if (isFollowupBool) {
+            const graceMs = (gracePeriodS || 5.0) * 1000;
+            crossQuestionGraceUntilRef.current = Date.now() + graceMs;
+            clearSilenceCountdown();
+            setStillListeningHint(false);
+          }
           if (totalQ) setServerTotalQuestions(totalQ);
           if (diff) setDifficulty(diff);
           setCandidateTranscript('');
@@ -792,6 +809,10 @@ export default function App() {
           setCandidateTranscript(text);
         },
         onVadPause: (payload) => {
+          if (isFollowupRef.current && Date.now() < crossQuestionGraceUntilRef.current) {
+            console.log('[UI] Suppressing silence countdown during cross-question grace period');
+            return;
+          }
           setStillListeningHint(true);
           startSilenceCountdown(payload?.remainingSeconds || 3);
         },

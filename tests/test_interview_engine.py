@@ -298,3 +298,17 @@ def test_planner_and_engine_question_randomness(mock_settings):
     # Across 5 runs of an 8-question pool, there should be multiple distinct question plans
     assert len(seen_plans) >= 2, f"Expected at least 2 distinct question sequences, got {len(seen_plans)}"
 
+
+
+def test_cross_question_grace_period_configured(mock_settings):
+    """Confirm cross_question_grace_s is present on Settings and InterviewEngine."""
+    assert mock_settings.cross_question_grace_s == 5.0
+    engine = InterviewEngine(
+        session_id="test-session-cross-grace",
+        role="Sales Executive",
+        level="fresher",
+        language="en",
+        total_main_questions=2,
+        settings=mock_settings
+    )
+    assert engine.cross_question_grace_s == 5.0

@@ -46,6 +46,7 @@ class Settings(BaseModel):
     vad_min_speech_duration_s: float = Field(default=0.3, description="Minimum speech duration to count as an utterance")
     vad_speech_threshold: float = Field(default=0.5, description="Silero speech probability threshold")
     vad_energy_floor: float = Field(default=0.001, description="RMS energy floor above which audio chunk triggers candidate speech start")
+    cross_question_grace_s: float = Field(default=5.0, description="Mandatory pre-speech grace period for cross-questions in seconds")
     max_role_length: int = Field(default=100, description="Max allowed characters for target role")
     max_jd_length: int = Field(default=6000, description="Max allowed characters for job description")
     max_resume_length: int = Field(default=6000, description="Max allowed characters for candidate resume")
@@ -259,6 +260,7 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         vad_min_speech_duration_s=float(vad_cfg.get("min_speech_duration_s", 0.3)),
         vad_speech_threshold=float(vad_cfg.get("speech_threshold", 0.5)),
         vad_energy_floor=float(vad_cfg.get("vad_energy_floor", 0.001)),
+        cross_question_grace_s=float(yaml_data.get("cross_question_grace_s", vad_cfg.get("cross_question_grace_s", 5.0))),
         max_role_length=int(limits_cfg.get("max_role_length", 100)),
         max_jd_length=int(limits_cfg.get("max_jd_length", 6000)),
         max_resume_length=int(limits_cfg.get("max_resume_length", 6000)),

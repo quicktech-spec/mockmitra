@@ -229,6 +229,7 @@ export class InterviewWsClient {
           totalQuestions: payload.total_questions,
           difficulty: payload.difficulty,
           isFollowup: !!payload.is_followup,
+          gracePeriodS: payload.grace_period_s || (payload.is_followup ? 5.0 : 0.0),
           bankSource: payload.bank_source || 'generated'
         });
         break;

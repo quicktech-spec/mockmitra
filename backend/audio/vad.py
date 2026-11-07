@@ -175,9 +175,12 @@ class StreamingVADDetector:
         # 200ms speech hangover to prevent inter-word phoneme jitter
         self.hangover_s = 0.20
         self.vad_energy_floor = float(getattr(self.settings, "vad_energy_floor", 0.001))
+        self.cross_question_grace_s = float(getattr(self.settings, "cross_question_grace_s", 5.0))
+        self.grace_period_s = 0.0
+        self.grace_period_until = 0.0
         self.reset()
 
-    def reset(self):
+    def reset(self, grace_period_s: float = 0.0):
         """Resets detector state and buffers for a new answer turn."""
         self.state = "idle"
         self.accumulated_pcm: bytearray = bytearray()
@@ -188,6 +191,8 @@ class StreamingVADDetector:
         self.first_speech_time_s: Optional[float] = None
         self.last_speech_time_s: Optional[float] = None
         self.session_start_time = time.perf_counter()
+        self.grace_period_s = float(grace_period_s)
+        self.grace_period_until = time.perf_counter() + self.grace_period_s
         self.segments: list[tuple[float, float]] = []
         self._current_segment_start: Optional[float] = None
 
@@ -240,6 +245,9 @@ class StreamingVADDetector:
             chunk_rms, self.vad_energy_floor, speech_prob, is_speech, self.state
         )
 
+        now = time.perf_counter()
+        in_grace = (self.grace_period_s > 0) and (total_time_s < self.grace_period_s)
+
         if is_speech:
             self.speech_chunks_count += 1
             self.consecutive_silence_chunks = 0
@@ -256,17 +264,23 @@ class StreamingVADDetector:
             else:
                 self.state = "idle"
         else:
-            self.consecutive_silence_chunks += 1
-            silence_duration = self.consecutive_silence_chunks * self.chunk_duration_s
+            if in_grace:
+                # During grace period, do NOT count silence toward end-of-speech timeout or pause
+                self.consecutive_silence_chunks = 0
+                if self.state != "speech_active":
+                    self.state = "idle"
+            else:
+                self.consecutive_silence_chunks += 1
+                silence_duration = self.consecutive_silence_chunks * self.chunk_duration_s
 
-            if self.state in ("speech_active", "pause"):
-                # Transition to pause only after hangover window (200ms)
-                if silence_duration > self.hangover_s:
-                    self.state = "pause"
-                    if self._current_segment_start is not None and self.last_speech_time_s is not None:
-                        if self.last_speech_time_s >= self._current_segment_start:
-                            self.segments.append((round(self._current_segment_start, 3), round(self.last_speech_time_s, 3)))
-                        self._current_segment_start = None
+                if self.state in ("speech_active", "pause"):
+                    # Transition to pause only after hangover window (200ms)
+                    if silence_duration > self.hangover_s:
+                        self.state = "pause"
+                        if self._current_segment_start is not None and self.last_speech_time_s is not None:
+                            if self.last_speech_time_s >= self._current_segment_start:
+                                self.segments.append((round(self._current_segment_start, 3), round(self.last_speech_time_s, 3)))
+                            self._current_segment_start = None
 
         speech_duration = self.speech_chunks_count * self.chunk_duration_s
         silence_duration = self.consecutive_silence_chunks * self.chunk_duration_s
@@ -280,12 +294,12 @@ class StreamingVADDetector:
             end_detected = True
             detection_delay = silence_duration
         # Check for Silence before speech has started (no_speech_timeout_s default 10.0s)
-        elif self.first_speech_time_s is None and total_time_s >= self.no_speech_timeout_s:
+        elif not in_grace and self.first_speech_time_s is None and total_time_s >= (self.grace_period_s + self.no_speech_timeout_s):
             self.state = "no_speech_timeout"
             end_detected = True
             detection_delay = 0.0
         # Check for End of Speech (continuous silence >= silence_after_speech_s after valid speech)
-        elif self.state == "pause" and silence_duration >= self.silence_after_speech_s:
+        elif not in_grace and self.state == "pause" and silence_duration >= self.silence_after_speech_s:
             self.state = "completed"
             end_detected = True
             detection_delay = silence_duration

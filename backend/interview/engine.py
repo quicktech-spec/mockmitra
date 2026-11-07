@@ -118,6 +118,7 @@ class InterviewEngine:
         self.current_question_idx = 0
         self.current_difficulty = self.fixed_difficulty if self.fixed_difficulty is not None else 2
         self.current_followup_count = 0
+        self.cross_question_grace_s = float(getattr(self.settings, "cross_question_grace_s", 5.0))
         self.silence_count = 0
         self.turn_order = 0
         self.last_interviewer_question = ""

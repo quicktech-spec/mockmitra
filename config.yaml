@@ -70,6 +70,8 @@ vad:
   speech_threshold: 0.5
   vad_energy_floor: 0.001
   speculative_start_s: 1.5
+  cross_question_grace_s: 5.0
+cross_question_grace_s: 5.0
 duration_questions:
   5 minutes:
     min: 4

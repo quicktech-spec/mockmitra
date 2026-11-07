@@ -106,7 +106,7 @@ class InterviewWebSocketHandler:
                 "question_id": self.current_question_id
             })
 
-    async def speak_text(self, text: str, voice: Optional[str] = None, start_sentence_idx: int = 0):
+    async def speak_text(self, text: str, voice: Optional[str] = None, start_sentence_idx: int = 0, is_followup: Optional[bool] = None):
         """Streams TTS sentence-by-sentence with cancellation support and turn sync."""
         if self.current_state != "speaking":
             await self.set_state("speaking")
@@ -145,8 +145,10 @@ class InterviewWebSocketHandler:
         finally:
             if not self.tts_cancel_event.is_set():
                 # Once finished speaking, return to listening for candidate
+                is_fu = is_followup if is_followup is not None else (bool(self.engine and self.engine.state == "follow_up"))
+                grace_s = float(getattr(self.settings, "cross_question_grace_s", 5.0)) if is_fu else 0.0
                 await self.set_state("listening")
-                self.vad_detector.reset()
+                self.vad_detector.reset(grace_period_s=grace_s)
 
     async def send_early_ack(self):
         """Sends an immediate cached conversational acknowledgement within < 300ms of Done."""
@@ -662,6 +664,7 @@ class InterviewWebSocketHandler:
                 else:
                     self.current_question_id = f"q_{self.engine.current_question_idx + 1}{'_fu' if is_fu else ''}"
 
+                grace_s = float(getattr(self.settings, "cross_question_grace_s", 5.0)) if is_fu else 0.0
                 await self.send_json({
                     "type": "question_meta",
                     "turn_id": self.turn_id,
@@ -669,6 +672,7 @@ class InterviewWebSocketHandler:
                     "question_no": current_q_num,
                     "total_questions": total_planned,
                     "is_followup": is_fu,
+                    "grace_period_s": grace_s,
                     "difficulty": self.engine.current_difficulty,
                     "bank_source": getattr(self.engine, "bank_source", "generated")
                 })
@@ -703,8 +707,9 @@ class InterviewWebSocketHandler:
                 for chunk in spec["pre_chunks"]:
                     await self.send_json(chunk)
                 t_ws_sent = time.perf_counter()
+                grace_s = float(getattr(self.settings, "cross_question_grace_s", 5.0)) if is_fu else 0.0
                 await self.set_state("listening")
-                self.vad_detector.reset()
+                self.vad_detector.reset(grace_period_s=grace_s)
 
             else:
                 # Standard critical path execution
@@ -800,6 +805,7 @@ class InterviewWebSocketHandler:
                 else:
                     self.current_question_id = f"q_{self.engine.current_question_idx + 1}{'_fu' if is_fu else ''}"
 
+                grace_s = float(getattr(self.settings, "cross_question_grace_s", 5.0)) if is_fu else 0.0
                 await self.send_json({
                     "type": "question_meta",
                     "turn_id": self.turn_id,
@@ -807,6 +813,7 @@ class InterviewWebSocketHandler:
                     "question_no": current_q_num,
                     "total_questions": total_planned,
                     "is_followup": is_fu,
+                    "grace_period_s": grace_s,
                     "difficulty": self.engine.current_difficulty,
                     "bank_source": getattr(self.engine, "bank_source", "generated")
                 })
@@ -845,7 +852,7 @@ class InterviewWebSocketHandler:
                 t0_tts = time.perf_counter()
                 self._last_tts_chunk0_ready = None
                 self._last_tts_chunk0_sent = None
-                await self.speak_text(display_text, voice=self.session_voice, start_sentence_idx=1)
+                await self.speak_text(display_text, voice=self.session_voice, start_sentence_idx=1, is_followup=is_fu)
 
                 t_tts_ready = self._last_tts_chunk0_ready or time.perf_counter()
                 t_ws_sent = self._last_tts_chunk0_sent or time.perf_counter()

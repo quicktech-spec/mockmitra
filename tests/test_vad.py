@@ -212,3 +212,23 @@ def test_long_answer_continuous():
     assert speech_frames > 150, f"Expected > 150 speech frames in long answer, got {speech_frames}"
     assert detector.speech_duration_s > 5.0
     assert len(detector.get_audio_bytes()) == len(audio) * 2
+
+
+def test_cross_question_grace_period_suppresses_early_silence():
+    """During the 5s grace period on cross-questions, 3s of silence must not end turn or enter pause."""
+    settings = load_settings()
+    detector = StreamingVADDetector(
+        settings=settings,
+        min_speech_duration_s=0.3,
+        vad_backend="silero_onnx"
+    )
+    detector.reset(grace_period_s=5.0)
+    silence, sr = load_fixture("silence.wav")
+    chunk_size = 480  # 30ms
+
+    # Feed 3.0s of silence (100 chunks of 30ms = 3.0s)
+    for _ in range(100):
+        res = detector.process_chunk(silence[:chunk_size])
+        assert not res.end_detected, "Silence within grace period triggered end_detected!"
+        assert res.state == "idle", f"Expected state to stay idle in grace period, got {res.state}"
+        assert res.silence_duration_s == 0.0, f"Expected 0 silence duration in grace, got {res.silence_duration_s}"
