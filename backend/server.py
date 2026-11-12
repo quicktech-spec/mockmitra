@@ -28,6 +28,16 @@ from backend.db.database import (
     engine
 )
 from backend.ws_handler import InterviewWebSocketHandler
+from backend.auth import (
+    RequestOtpPayload,
+    VerifyOtpPayload,
+    request_otp,
+    verify_otp,
+    decode_access_token,
+    get_user_dashboard_data
+)
+from backend.db.models import User
+from backend.db.database import SessionLocal
 from backend.session_tracker import (
     check_ip_rate_limit,
     get_active_sessions_count,
@@ -484,6 +494,122 @@ def delete_practice_history_item(
         "message": f"Practice session '{session_id}' completely purged.",
         "details": res
     }
+
+
+# --------------------------------------------------------------------------
+# Auth & User Dashboard (FEATURE-1)
+# --------------------------------------------------------------------------
+@app.middleware("http")
+async def optional_auth_middleware(request: Request, call_next):
+    request.state.user = None
+    request.state.user_id = None
+    auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        decoded = decode_access_token(token, secret=settings.jwt_secret)
+        if decoded and ("user_id" in decoded or "sub" in decoded):
+            uid = decoded.get("user_id") or decoded.get("sub")
+            request.state.user_id = uid
+            db = SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == uid).first()
+                if user:
+                    db.expunge(user)
+                    request.state.user = user
+            except Exception:
+                pass
+            finally:
+                db.close()
+    return await call_next(request)
+
+
+def get_authenticated_user(request: Request) -> User:
+    user = getattr(request.state, "user", None)
+    if user:
+        return user
+    auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        decoded = decode_access_token(token, secret=settings.jwt_secret)
+        if decoded and ("user_id" in decoded or "sub" in decoded):
+            uid = decoded.get("user_id") or decoded.get("sub")
+            db = SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == uid).first()
+                if user:
+                    db.expunge(user)
+                    return user
+            finally:
+                db.close()
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required"
+    )
+
+
+@app.post("/auth/request-otp")
+@app.post("/api/auth/request-otp")
+def api_request_otp(payload: RequestOtpPayload):
+    db = SessionLocal()
+    try:
+        res, code = request_otp(payload.phone, db)
+        if code != 200:
+            raise HTTPException(status_code=code, detail=res.get("detail", "Failed to send OTP"))
+        return res
+    finally:
+        db.close()
+
+
+@app.post("/auth/verify-otp")
+@app.post("/api/auth/verify-otp")
+def api_verify_otp(payload: VerifyOtpPayload):
+    db = SessionLocal()
+    try:
+        res, code = verify_otp(
+            phone=payload.phone,
+            otp=payload.otp,
+            db=db,
+            settings=settings,
+            name=payload.name,
+            device_id=payload.device_id
+        )
+        if code != 200:
+            raise HTTPException(status_code=code, detail=res.get("detail", "Failed to verify OTP"))
+        return res
+    finally:
+        db.close()
+
+
+@app.get("/auth/me")
+@app.get("/api/auth/me")
+def api_get_me(request: Request):
+    user = get_authenticated_user(request)
+    return {
+        "id": user.id,
+        "user_id": user.id,
+        "phone": user.phone,
+        "name": user.name,
+        "email": user.email,
+        "created_at": user.created_at,
+        "last_login": user.last_login
+    }
+
+
+@app.post("/auth/logout")
+@app.post("/api/auth/logout")
+def api_logout():
+    return {"status": "success", "message": "Logged out successfully"}
+
+
+@app.get("/dashboard")
+@app.get("/api/dashboard")
+def api_dashboard(request: Request):
+    user = get_authenticated_user(request)
+    db = SessionLocal()
+    try:
+        return get_user_dashboard_data(user, db)
+    finally:
+        db.close()
 
 @app.websocket("/ws/interview/{session_id}")
 async def websocket_interview_endpoint(websocket: WebSocket, session_id: str):

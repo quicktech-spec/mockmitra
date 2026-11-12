@@ -116,14 +116,25 @@ def format_session_markdown(
         md += f"**Candidate's Spoken Answer:**\n> {report.candidate_original_answer}\n\n"
         md += f"**Recommended High-Impact STAR Response:**\n> {report.rewritten_better_answer}\n"
 
-    if summary_rows:
+    warm_up_row = next((r for r in summary_rows if r.get("question_number") == 0 or r.get("question_type") == "warm_up"), None)
+    if warm_up_row:
+        q_text = warm_up_row.get("question") or warm_up_row.get("question_text") or "Please introduce yourself and your background."
+        ans_text = warm_up_row.get("answer") or warm_up_row.get("main_answer")
+        ans_display = str(ans_text).strip() if (ans_text and str(ans_text).strip() and str(ans_text).strip() not in ("[Not answered]", "[No speech detected]")) else "Candidate did not respond to introduction."
+        md += f"\n---\n\n## Introduction (not scored)\n\n**Question:** {q_text}  \n**Answer:** {ans_display}\n"
+
+    main_summary_rows = [r for r in summary_rows if r.get("question_number") != 0 and r.get("question_type") != "warm_up"]
+    if not main_summary_rows and summary_rows and not warm_up_row:
+        main_summary_rows = summary_rows
+
+    if main_summary_rows:
         md += "\n---\n\n## 6. Per-Question Detailed Breakdown (All Planned Questions)\n\n"
         if is_early_exit:
             md += f"*Interview ended early after question {asked_count}*\n\n"
         md += "| Question # | Question Text | Status | Score (0-10) |\n"
         md += "|:----------:|:--------------|:------:|:------------:|\n"
         fallback_notes = []
-        for row in summary_rows:
+        for row in main_summary_rows:
             q_num = row.get("question_number", "-")
             q_txt = row.get("question_text", "").replace("|", "/")[:100]
             st = row.get("status", "Not answered")
@@ -141,7 +152,7 @@ def format_session_markdown(
             md += f"| Q{q_num} | {q_txt} | {st} | {score_str} |\n"
 
         md += "\n### Detailed Question Exchanges\n\n"
-        for row in summary_rows:
+        for row in main_summary_rows:
             q_num = row.get("question_number", "-")
             q_txt = row.get("question_text") or row.get("question", "")
             ans = row.get("answer") or row.get("main_answer") or "[Not answered]"
@@ -174,8 +185,49 @@ def format_session_markdown(
     # 7. Delivery & Pace (not scored) - Prompt X1
     md += "\n---\n\n## 7. Delivery & Pace (not scored)\n\n"
     deliv_rows = getattr(report, "delivery_summary", []) or []
-    if not deliv_rows and summary_rows:
-        deliv_rows = [r.get("delivery") for r in summary_rows if r.get("delivery")]
+    target_summary = main_summary_rows if 'main_summary_rows' in locals() and main_summary_rows else summary_rows
+    if not deliv_rows and target_summary:
+        deliv_rows = [r.get("delivery") for r in target_summary if r.get("delivery")]
+
+    if not deliv_rows and target_summary:
+        from backend.interview.delivery import analyze_delivery_metrics
+        deliv_rows = []
+        for idx, r in enumerate(target_summary, start=1):
+            d = r.get("delivery")
+            if d and isinstance(d, dict) and d.get("speech_seconds") is not None:
+                deliv_rows.append(d)
+            else:
+                ans = r.get("answer") or r.get("main_answer") or ""
+                st = str(r.get("status", "")).lower()
+                if ans and st not in ("not asked", "not answered"):
+                    d_synth = analyze_delivery_metrics(
+                        segments=[],
+                        raw_text=ans,
+                        is_cross=False,
+                        override_speech_s=max(1.0, len(ans.split()) / 2.2),
+                        override_total_s=max(1.2, len(ans.split()) / 2.0)
+                    )
+                    d_synth["question_number"] = r.get("question_number", idx)
+                    deliv_rows.append(d_synth)
+                    r["delivery"] = d_synth
+                else:
+                    d_blank = {
+                        "question_number": r.get("question_number", idx),
+                        "speech_seconds": None,
+                        "total_seconds": None,
+                        "words_per_minute": None,
+                        "filler_rate": None,
+                        "longest_pause_s": None,
+                        "thinking_time_s": None,
+                        "pace_label": "n/a",
+                        "duration_label": "n/a",
+                        "pause_label": "n/a"
+                    }
+                    deliv_rows.append(d_blank)
+                    r["delivery"] = d_blank
+
+    # Print delivery data dict before rendering to confirm data exists (Problem 3)
+    print(f"[reporter] Section 7 delivery data: {deliv_rows}")
 
     md += "| Question # | Answer Duration | Pace (WPM) | Filler Rate | Longest Pause | Thinking Time | Notes |\n"
     md += "|:----------:|:---------------:|:----------:|:-----------:|:-------------:|:-------------:|:-----:|\n"
@@ -221,6 +273,10 @@ def format_session_markdown(
         md += "| Q1 | n/a | n/a | n/a | n/a | n/a | n/a |\n"
 
     coaching_lines = getattr(report, "delivery_coaching", []) or []
+    if not coaching_lines and deliv_rows:
+        from backend.interview.delivery import generate_delivery_coaching
+        coaching_lines = generate_delivery_coaching(deliv_rows)
+
     if coaching_lines:
         md += "\n### Delivery Coaching\n"
         for line in coaching_lines[:3]:

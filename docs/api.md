@@ -186,6 +186,34 @@ Permanently purges practice record, audio, transcript turns, and report for `ses
 
 ---
 
+### 1.5 User Authentication & Dashboard (FEATURE-1)
+
+#### `POST /auth/request-otp` and `POST /api/auth/request-otp`
+Requests a 6-digit OTP for phone-based India-first authentication.
+- **Request Body**: `{"phone": "+91XXXXXXXXXX"}`
+- **Response**: `200 OK` on success, `400 Bad Request` on invalid format.
+
+#### `POST /auth/verify-otp` and `POST /api/auth/verify-otp`
+Verifies candidate's 6-digit OTP and generates a 30-day JWT access token.
+- **Request Body**: `{"phone": "+91XXXXXXXXXX", "otp": "123456", "name": "Optional Name"}`
+- **Response**: `200 OK` with `{token: JWT, user_id, name, phone}`, `401 Unauthorized` if invalid or expired.
+
+#### `GET /auth/me` and `GET /api/auth/me`
+Retrieves authenticated candidate profile.
+- **Headers**: `Authorization: Bearer <token>`
+- **Response**: `200 OK` with `{id, user_id, phone, name, email, created_at, last_login}`, `401 Unauthorized` if token missing or invalid.
+
+#### `POST /auth/logout` and `POST /api/auth/logout`
+Logs out candidate and invalidates session.
+- **Response**: `200 OK` with status `"success"`.
+
+#### `GET /dashboard` and `GET /api/dashboard`
+Returns comprehensive dashboard data for authenticated user: user stats, recent 5 sessions with score badges, chronological score trend, and role breakdown.
+- **Headers**: `Authorization: Bearer <token>`
+- **Response**: `200 OK` with `{user: {name, phone, total_interviews, avg_score}, recent_sessions: [...], score_trend: [...], role_breakdown: [...]}`, `401 Unauthorized` if unauthenticated.
+
+---
+
 ## 2. WebSocket Protocol (`/ws/interview/{session_id}`)
 
 ### 2.1 Connection Constraints & Limits

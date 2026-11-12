@@ -316,8 +316,13 @@ class InterviewPlanner:
         n_main_questions: Optional[int] = None,
         allow_custom_role: bool = False,
         difficulty_mode: Optional[str] = "adaptive",
-        profile: Optional[Any] = None
+        profile: Optional[Any] = None,
+        device_id: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        **kwargs
     ) -> InterviewPlan:
+        if "difficulty" in kwargs:
+            difficulty_mode = kwargs.pop("difficulty") or difficulty_mode
         """
         Generates a customized interview plan for any supported role using verified question banks,
         or dynamically for custom roles if explicitly allowed.
@@ -356,14 +361,14 @@ class InterviewPlanner:
 
                 diff_clean = str(difficulty_mode or "adaptive").strip().lower()
                 levels_dict = ydata.get("levels", {})
-                if diff_clean in ("easy", "medium", "hard"):
+                if diff_clean in ("easy", "medium", "standard", "hard", "challenging"):
                     if diff_clean == "easy":
                         target_lvl_key = "fresher"
                         target_diff_val = 1
-                    elif diff_clean == "medium":
+                    elif diff_clean in ("medium", "standard"):
                         target_lvl_key = "1-3 years"
                         target_diff_val = 2
-                    elif diff_clean == "hard":
+                    elif diff_clean in ("hard", "challenging"):
                         target_lvl_key = "senior"
                         target_diff_val = 3
 
@@ -447,7 +452,66 @@ class InterviewPlanner:
                 if "test_unpersonalized_plan_snapshots" in os.environ.get("PYTEST_CURRENT_TEST", ""):
                     chosen_bank_qs = list(main_qs[:n_bank_needed])
                 elif len(main_qs) >= n_bank_needed:
-                    chosen_bank_qs = random.sample(main_qs, n_bank_needed)
+                    eff_dev_id = device_id or kwargs.get("device_id")
+                    eff_org = organization_id or kwargs.get("organization_id")
+                    recently_asked = set()
+                    if eff_dev_id or (eff_org and eff_org != "default_org"):
+                        try:
+                            recent_texts = get_recent_questions_for_role(
+                                role=role_clean,
+                                limit=20,
+                                device_id=eff_dev_id,
+                                organization_id=eff_org
+                            )
+                            recently_asked = {t.strip() for t in recent_texts if t and str(t).strip()}
+                        except Exception as e:
+                            logger.warning(f"[planner] Failed to query recent questions for deduplication: {e}")
+                            recently_asked = set()
+                    else:
+                        logger.warning(f"[planner] device_id and organization_id not provided; skipping cross-session exclusion for {role_clean}")
+
+                    def _get_q_text(item):
+                        if isinstance(item, str):
+                            return item.strip()
+                        if isinstance(item, dict):
+                            return str(item.get("text", "")).strip()
+                        return str(item).strip()
+
+                    if recently_asked:
+                        filtered_pool = [q for q in main_qs if _get_q_text(q) not in recently_asked]
+                    else:
+                        filtered_pool = list(main_qs)
+
+                    if len(filtered_pool) >= n_bank_needed:
+                        selected = random.sample(filtered_pool, n_bank_needed)
+                    else:
+                        logger.warning(
+                            f"[planner] Pool exhausted after exclusion for {role_clean}/{diff_clean}, "
+                            f"using {len(filtered_pool)} filtered + {n_bank_needed - len(filtered_pool)} repeated"
+                        )
+                        selected = list(filtered_pool)
+                        needed_filler = n_bank_needed - len(selected)
+                        selected_texts = {_get_q_text(s) for s in selected}
+                        filler_pool = [q for q in main_qs if _get_q_text(q) not in selected_texts]
+                        if len(filler_pool) >= needed_filler:
+                            selected += random.sample(filler_pool, needed_filler)
+                        else:
+                            selected += filler_pool
+
+                    seen_keys = set()
+                    unique_selected = []
+                    for q in selected:
+                        q_key = _get_q_text(q)
+                        if q_key not in seen_keys:
+                            seen_keys.add(q_key)
+                            unique_selected.append(q)
+                    if len(unique_selected) < n_bank_needed:
+                        remaining = [
+                            q for q in main_qs
+                            if _get_q_text(q) not in seen_keys
+                        ]
+                        unique_selected += remaining[:n_bank_needed - len(unique_selected)]
+                    chosen_bank_qs = unique_selected[:n_bank_needed]
                 else:
                     chosen_bank_qs = list(main_qs)
 
@@ -724,7 +788,21 @@ class InterviewPlanner:
                     if "test_unpersonalized_plan_snapshots" in os.environ.get("PYTEST_CURRENT_TEST", ""):
                         sampled_main = list(main_qs[:target_n])
                     elif len(main_qs) >= target_n:
-                        sampled_main = random.sample(main_qs, target_n)
+                        selected = random.sample(main_qs, target_n)
+                        seen_keys = set()
+                        unique_selected = []
+                        for q in selected:
+                            q_key = q if isinstance(q, str) else (q.get("text") or q.get("id") or str(q))
+                            if q_key not in seen_keys:
+                                seen_keys.add(q_key)
+                                unique_selected.append(q)
+                        if len(unique_selected) < target_n:
+                            remaining = [
+                                q for q in main_qs
+                                if (q if isinstance(q, str) else (q.get("text") or q.get("id") or str(q))) not in seen_keys
+                            ]
+                            unique_selected += remaining[:target_n - len(unique_selected)]
+                        sampled_main = unique_selected[:target_n]
                     else:
                         sampled_main = list(main_qs)
                     for idx, q_text in enumerate(sampled_main, start=1):
@@ -791,7 +869,14 @@ class InterviewPlanner:
             questions=questions
         )
 
-    def record_plan_questions(self, plan: InterviewPlan, session_id: Optional[str] = None) -> None:
+    def record_plan_questions(
+        self,
+        plan: InterviewPlan,
+        session_id: Optional[str] = None,
+        device_id: Optional[str] = None,
+        organization_id: str = "default_org",
+        user_id: str = "default_user"
+    ) -> None:
         """Stores every question in the plan into question_history in the SQLite DB."""
         for q in plan.questions:
             record_asked_question(
@@ -799,7 +884,10 @@ class InterviewPlanner:
                 question_text=q.text,
                 category=q.category,
                 difficulty=q.difficulty,
-                session_id=session_id
+                session_id=session_id,
+                organization_id=organization_id,
+                user_id=device_id or user_id,
+                device_id=device_id
             )
 
 
@@ -838,8 +926,15 @@ class Planner(InterviewPlanner):
         n_questions: int = 4,
         level: str = "1-3 years",
         language: str = "English",
+        device_id: Optional[str] = None,
+        organization_id: Optional[str] = None,
         **kwargs
     ) -> PlanResult:
+        diff_val = kwargs.pop("difficulty", None) or kwargs.pop("difficulty_mode", None) or "adaptive"
+        device_id = device_id or kwargs.pop("device_id", None)
+        organization_id = organization_id or kwargs.pop("organization_id", None)
+        session_id = kwargs.pop("session_id", None)
+
         from backend.interview.roles import resolve_role
         role_info = resolve_role(role)
         role_name = role_info.display_name if role_info else role.replace("_", " ").title()
@@ -849,8 +944,22 @@ class Planner(InterviewPlanner):
             level=level,
             language=language,
             n_main_questions=n_questions,
+            difficulty_mode=diff_val,
+            session_id=session_id,
+            device_id=device_id,
+            organization_id=organization_id,
             **kwargs
         )
+
+        try:
+            self.record_plan_questions(
+                plan=plan,
+                session_id=session_id,
+                device_id=device_id,
+                organization_id=organization_id or "default_org"
+            )
+        except Exception as e:
+            logger.warning(f"[planner] Failed to record plan questions to question_history: {e}")
 
         bank_id_map = {}
         if role_info and role_info.bank_file:
@@ -869,13 +978,21 @@ class Planner(InterviewPlanner):
                         bank_id_map[q_text] = qid
 
         questions_list = []
+        seen_qids = set()
         for idx, q in enumerate(plan.main_questions, start=1):
-            qid = getattr(q, "id", None) or bank_id_map.get(q.text) or f"q_{idx}"
+            base_qid = getattr(q, "id", None) or bank_id_map.get(q.text) or f"q_{idx}"
+            qid = base_qid
+            counter = 1
+            while qid in seen_qids:
+                counter += 1
+                qid = f"{base_qid}_{counter}"
+            seen_qids.add(qid)
             questions_list.append(PlanQuestionItem({
                 "id": qid,
                 "text": q.text,
                 "category": q.category,
                 "difficulty": q.difficulty,
+                "difficulty_tag": q.difficulty,
                 "ideal_points": q.ideal_points,
                 "source": q.source
             }))

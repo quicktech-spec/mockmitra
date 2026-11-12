@@ -24,3 +24,4 @@ onnxruntime==1.31.0
 webrtcvad-wheels==2.0.14.post1
 tabulate==0.10.0
 pathvalidate==3.3.1
+pyjwt==2.15.1

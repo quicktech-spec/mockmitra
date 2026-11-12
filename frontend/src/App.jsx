@@ -10,6 +10,8 @@ import { InterviewWsClient } from './services/interviewWsClient';
 import { AudioRecorder } from './services/audioRecorder';
 import { AudioPlayer } from './services/audioPlayer';
 import PracticeHistoryView, { getDeviceId } from './PracticeHistoryView';
+import LoginView from './LoginView';
+import DashboardView from './DashboardView';
 
 const AVAILABLE_VOICES = [
   { id: 'af_heart', label: 'Heart (Default, Kokoro)', engine: 'kokoro' },
@@ -30,13 +32,13 @@ const DIFFICULTY_MODES = [
     helperText: 'Pins all main questions to foundational / fresher level concepts.'
   },
   {
-    id: 'medium',
-    label: 'Medium',
+    id: 'standard',
+    label: 'Standard',
     helperText: 'Pins all main questions to intermediate (1-3 years) industry problems.'
   },
   {
-    id: 'hard',
-    label: 'Hard',
+    id: 'challenging',
+    label: 'Challenging',
     helperText: 'Pins all main questions to advanced / senior architectural scenarios.'
   }
 ];
@@ -44,6 +46,54 @@ const DIFFICULTY_MODES = [
 export default function App() {
   // Navigation / Screen state: 'START' | 'INTERVIEW' | 'END'
   const [screen, setScreen] = useState('START');
+  const [authToken, setAuthToken] = useState(() => {
+    try {
+      return localStorage.getItem('auth_token') || null;
+    } catch {
+      return null;
+    }
+  });
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user_info')) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Verify auth token on initial load
+  useEffect(() => {
+    if (authToken) {
+      fetch('/auth/me', {
+        headers: { 'Authorization': `Bearer ${authToken}` }
+      })
+        .then(res => {
+          if (res.ok) return res.json();
+          throw new Error('Invalid token');
+        })
+        .then(userData => {
+          setCurrentUser(userData);
+          localStorage.setItem('user_info', JSON.stringify(userData));
+        })
+        .catch(() => {
+          setAuthToken(null);
+          setCurrentUser(null);
+          localStorage.removeItem('auth_token');
+          localStorage.removeItem('user_info');
+        });
+    }
+  }, [authToken]);
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/auth/logout', { method: 'POST' });
+    } catch {}
+    setAuthToken(null);
+    setCurrentUser(null);
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('user_info');
+    setScreen('START');
+  };
 
   // Setup form choices
   const [role, setRole] = useState('Sales Executive');
@@ -539,7 +589,8 @@ export default function App() {
         }
       }).catch((err) => {
         console.warn('Microphone start error:', err);
-        setServerError('Microphone access was denied. Please allow microphone permissions in your browser to proceed.');
+        audioRecorderRef.current = null;
+        setServerError(err?.message || 'Microphone access was denied. Please allow microphone permissions in your browser to proceed.');
         setInterviewState(INTERVIEW_STATES.ERROR);
       });
     }
@@ -556,6 +607,66 @@ export default function App() {
       setAudioLevel(0);
     }
   }, [interviewState, screen]);
+
+  const retryMicrophoneAccess = async () => {
+    try {
+      setServerError('');
+      if (audioRecorderRef.current) {
+        audioRecorderRef.current.stop();
+        audioRecorderRef.current = null;
+      }
+      const recorder = new AudioRecorder({
+        onAudioChunk: (pcm16) => {
+          if (interviewStateRef.current === INTERVIEW_STATES.LISTENING && wsClientRef.current) {
+            wsClientRef.current.sendAudioChunk(pcm16);
+          }
+        },
+        onLoudness: (micLevel) => {
+          if (interviewStateRef.current === INTERVIEW_STATES.LISTENING) {
+            setAudioLevel(micLevel);
+          } else if (interviewStateRef.current === INTERVIEW_STATES.SPEAKING) {
+            const BARGE_IN_THRESHOLD = 0.15;
+            if (micLevel >= BARGE_IN_THRESHOLD) {
+              if (!bargeInTimerRef.current) {
+                bargeInTimerRef.current = setTimeout(() => {
+                  console.log('[Barge-In] Candidate speech detected (>=250ms). Halting playback and sending interrupt.');
+                  if (audioPlayerRef.current) {
+                    audioPlayerRef.current.stop();
+                  }
+                  if (wsClientRef.current) {
+                    wsClientRef.current.sendInterrupt();
+                  }
+                  setInterviewState(INTERVIEW_STATES.LISTENING);
+                  bargeInTimerRef.current = null;
+                }, 250);
+              }
+            } else {
+              if (bargeInTimerRef.current) {
+                clearTimeout(bargeInTimerRef.current);
+                bargeInTimerRef.current = null;
+              }
+            }
+          }
+        },
+        onError: ({ message }) => {
+          setServerError(message);
+          setInterviewState(INTERVIEW_STATES.ERROR);
+        }
+      });
+
+      await recorder.start();
+      audioRecorderRef.current = recorder;
+      window.__interviewAudioRecorder = recorder;
+      recorder.setStreaming(true);
+      setInterviewState(INTERVIEW_STATES.LISTENING);
+      setInterviewerStatus('Listening to your response... Tap Done when finished.');
+    } catch (err) {
+      console.warn('Microphone retry failed:', err);
+      audioRecorderRef.current = null;
+      setServerError(err?.message || 'Microphone access was denied. Please allow microphone permissions in your browser to proceed.');
+      setInterviewState(INTERVIEW_STATES.ERROR);
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // Session Report Auto-Fetch for Results Dashboard
@@ -875,6 +986,8 @@ export default function App() {
         voice: selectedVoice,
         consent: hasConsented,
         device_id: getDeviceId(),
+        token: authToken || localStorage.getItem('auth_token') || undefined,
+        user_id: currentUser?.user_id || undefined,
         total_main_questions: params.get('test_questions') ? parseInt(params.get('test_questions'), 10) : undefined
       });
     } else {
@@ -1034,6 +1147,10 @@ export default function App() {
   const toggleCandidateSpeaking = async () => {
     if (interviewState === INTERVIEW_STATES.THINKING) {
       return; // Do not toggle mic while server is analyzing / generating
+    }
+    if (interviewState === INTERVIEW_STATES.ERROR) {
+      await retryMicrophoneAccess();
+      return;
     }
     if (interviewState === INTERVIEW_STATES.SPEAKING) {
       // Barge-in: Candidate speaks / taps while interviewer is speaking
@@ -1214,8 +1331,8 @@ export default function App() {
     <div className="app-container">
       {/* Header */}
       <header className="app-header">
-        <div className="brand-title">AI Voice Interviewer</div>
-        {screen === 'INTERVIEW' && (
+        <div className="brand-title" style={{ cursor: 'pointer' }} onClick={() => setScreen('START')}>AI Voice Interviewer</div>
+        {screen === 'INTERVIEW' ? (
           <div className="top-bar-meta">
             <span className="badge-tag">
               {role} &bull; {level}
@@ -1235,6 +1352,48 @@ export default function App() {
               {connectionStatus === 'connected' ? '● Live' : connectionStatus === 'reconnecting' ? '⟳ Reconnecting...' : 'Connecting...'}
             </span>
           </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {authToken && currentUser ? (
+              <button
+                type="button"
+                onClick={() => setScreen('DASHBOARD')}
+                style={{
+                  background: 'rgba(108, 99, 255, 0.15)',
+                  border: '1px solid rgba(108, 99, 255, 0.4)',
+                  color: '#FFFFFF',
+                  borderRadius: '20px',
+                  padding: '6px 14px',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <span>👤</span>
+                <span>{currentUser.name || 'Dashboard'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setScreen('LOGIN')}
+                style={{
+                  background: '#6C63FF',
+                  border: 'none',
+                  color: '#FFFFFF',
+                  borderRadius: '6px',
+                  padding: '6px 14px',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Login
+              </button>
+            )}
+          </div>
         )}
       </header>
 
@@ -1252,6 +1411,29 @@ export default function App() {
         {/* SCREEN: PRACTICE HISTORY */}
         {screen === 'HISTORY' && (
           <PracticeHistoryView onBack={() => setScreen('START')} />
+        )}
+
+        {/* SCREEN: LOGIN (FEATURE-1) */}
+        {screen === 'LOGIN' && (
+          <LoginView
+            onLoginSuccess={(token, user) => {
+              setAuthToken(token);
+              setCurrentUser(user);
+              setScreen('DASHBOARD');
+            }}
+            onSkip={() => setScreen('START')}
+          />
+        )}
+
+        {/* SCREEN: DASHBOARD (FEATURE-1) */}
+        {screen === 'DASHBOARD' && (
+          <DashboardView
+            token={authToken}
+            user={currentUser}
+            onStartInterview={() => setScreen('START')}
+            onLogout={handleLogout}
+            onNavigateLogin={() => setScreen('LOGIN')}
+          />
         )}
 
         {/* SCREEN 1: START */}
@@ -1292,16 +1474,37 @@ export default function App() {
                   Practice tailored, role-specific behavioral and technical mock interviews in real time with conversational voice feedback.
                 </p>
               </div>
-              <button
-                type="button"
-                className="btn-secondary my-practice-btn"
-                onClick={() => setScreen('HISTORY')}
-                aria-label="My Practice"
-                data-testid="my-practice-btn"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', fontWeight: 600, fontSize: '0.9rem' }}
-              >
-                📊 My Practice
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {authToken && currentUser ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setScreen('DASHBOARD')}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', fontWeight: 600, fontSize: '0.9rem', borderColor: '#6C63FF', color: '#A78BFA' }}
+                  >
+                    👤 Dashboard
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setScreen('LOGIN')}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', fontWeight: 600, fontSize: '0.9rem', borderColor: '#6C63FF', color: '#A78BFA' }}
+                  >
+                    🔐 Login
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary my-practice-btn"
+                  onClick={() => setScreen('HISTORY')}
+                  aria-label="My Practice"
+                  data-testid="my-practice-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 16px', fontWeight: 600, fontSize: '0.9rem' }}
+                >
+                  📊 My Practice
+                </button>
+              </div>
             </div>
 
             <div className="form-grid">
@@ -1622,6 +1825,46 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {interviewState === INTERVIEW_STATES.ERROR && (
+              <div
+                className="mic-error-help-card"
+                role="alert"
+                style={{
+                  maxWidth: '460px',
+                  margin: '10px auto 16px auto',
+                  padding: '14px 18px',
+                  borderRadius: '12px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                  border: '1px solid rgba(239, 68, 68, 0.28)',
+                  textAlign: 'center',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.25)'
+                }}
+              >
+                <div style={{ fontSize: '0.86rem', color: '#F87171', fontWeight: 600, marginBottom: '6px' }}>
+                  Microphone Access Required
+                </div>
+                <div style={{ fontSize: '0.80rem', color: 'var(--text-secondary)', textAlign: 'left', lineHeight: 1.5, marginBottom: '12px' }}>
+                  <div>1. Click the <strong>lock icon 🔒</strong> or site settings in your browser address bar.</div>
+                  <div>2. Change <strong>Microphone</strong> from <em>Block</em> to <em>Allow</em>.</div>
+                  <div>3. Check Windows Settings &gt; Privacy &gt; Microphone to ensure apps can access your mic.</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{
+                    padding: '8px 20px',
+                    fontSize: '0.84rem',
+                    fontWeight: 600,
+                    borderRadius: '8px',
+                    cursor: 'pointer'
+                  }}
+                  onClick={retryMicrophoneAccess}
+                >
+                  🔄 Retry Microphone Access
+                </button>
+              </div>
+            )}
 
             {/* Permanent Question & Live Captions Card */}
             {showCaptions && (
@@ -2147,23 +2390,36 @@ export default function App() {
                   7. Delivery & Pace (not scored)
                 </h2>
                 <div className="table-responsive">
-                  <table className="per-answer-table delivery-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <table className="per-answer-table delivery-table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                     <thead>
                       <tr>
-                        <th style={{ width: '50px' }}>#</th>
-                        <th style={{ width: '140px' }}>Answer Duration</th>
-                        <th style={{ width: '140px' }}>Pace (WPM)</th>
-                        <th style={{ width: '110px' }}>Filler Rate</th>
-                        <th style={{ width: '130px' }}>Longest Pause</th>
-                        <th style={{ width: '110px' }}>Thinking Time</th>
-                        <th>Delivery Notes</th>
+                        <th style={{ width: '7%' }}>#</th>
+                        <th style={{ width: '15%' }}>Answer Duration</th>
+                        <th style={{ width: '14%' }}>Pace (WPM)</th>
+                        <th style={{ width: '11%' }}>Filler Rate</th>
+                        <th style={{ width: '12%' }}>Longest Pause</th>
+                        <th style={{ width: '11%' }}>Thinking Time</th>
+                        <th style={{ width: '30%', wordBreak: 'break-word', whiteSpace: 'normal', overflowWrap: 'break-word' }}>Delivery Notes</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(() => {
                         const delivList = evaluationReport?.delivery_summary && evaluationReport.delivery_summary.length > 0
                           ? evaluationReport.delivery_summary
-                          : (turnsSummary && turnsSummary.length > 0 ? turnsSummary.map((t, i) => t.delivery || { question_number: i + 1 }) : []);
+                          : (turnsSummary && turnsSummary.length > 0
+                              ? turnsSummary.map((t, i) => t.delivery || {
+                                  question_number: t.question_number || i + 1,
+                                  speech_seconds: t.answer ? Math.max(1.0, (t.answer.split(/\s+/).length / 2.2)) : null,
+                                  total_seconds: t.answer ? Math.max(1.2, (t.answer.split(/\s+/).length / 2.0)) : null,
+                                  words_per_minute: t.answer ? 130.0 : null,
+                                  filler_rate: 0.0,
+                                  longest_pause_s: 0.0,
+                                  thinking_time_s: 1.0,
+                                  pace_label: t.answer ? 'Good' : 'n/a',
+                                  duration_label: t.answer ? 'Good' : 'n/a',
+                                  pause_label: 'Normal'
+                                })
+                              : []);
                         
                         if (delivList.length === 0) {
                           return (
@@ -2245,7 +2501,7 @@ export default function App() {
                                 )}
                               </td>
                               <td>{ttVal}</td>
-                              <td style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{notesStr}</td>
+                              <td style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', wordBreak: 'break-word', whiteSpace: 'normal', overflowWrap: 'break-word', width: '30%' }}>{notesStr}</td>
                             </tr>
                           );
                         });

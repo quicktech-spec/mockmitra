@@ -105,6 +105,7 @@ class PracticeHistory(Base):
 
     session_id = Column(String(36), primary_key=True)
     device_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(50), nullable=True, index=True)
     date_utc = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
     role = Column(String(100), nullable=False)
     difficulty_mode = Column(String(30), nullable=False, default="adaptive")
@@ -140,3 +141,25 @@ class PracticeHistory(Base):
             "per_question_scores": self.per_question_scores or [],
             "report_markdown": self.report_markdown or ""
         }
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    phone = Column(String(20), unique=True, nullable=True, index=True)
+    email = Column(String(100), unique=True, nullable=True, index=True)
+    name = Column(String(100), nullable=True)
+    created_at = Column(String(40), default=lambda: datetime.now(timezone.utc).isoformat())
+    last_login = Column(String(40), nullable=True)
+    device_id = Column(String(64), nullable=True, index=True)
+
+
+class OtpSession(Base):
+    __tablename__ = "otp_sessions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    phone = Column(String(20), nullable=False, index=True)
+    otp_code = Column(String(10), nullable=False)
+    expires_at = Column(String(40), nullable=False)
+    used = Column(Integer, default=0)
+    created_at = Column(String(40), default=lambda: datetime.now(timezone.utc).isoformat())

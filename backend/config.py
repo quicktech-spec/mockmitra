@@ -56,6 +56,7 @@ class Settings(BaseModel):
     max_audio_chunk_bytes: int = Field(default=512 * 1024, description="Max audio chunk size in bytes")
     max_concurrent_sessions_per_device: int = Field(default=3, description="Max concurrent sessions per device_id or IP")
     max_session_starts_per_ip_per_minute: int = Field(default=10, description="Max session starts per IP per minute")
+    jwt_secret: str = Field(default="dev-secret-change-in-prod", description="JWT secret key for auth tokens")
     cors_origins: List[str] = Field(
         default_factory=lambda: [
             "http://localhost:5173",

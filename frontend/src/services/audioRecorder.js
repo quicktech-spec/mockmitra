@@ -31,6 +31,14 @@ export class AudioRecorder {
     if (this.isActive) return;
 
     try {
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        const notSupportedErr = new Error(
+          'Microphone API is not available. If you opened the site via a local IP address (e.g. 192.168.x.x), please use http://localhost:5173/ or HTTPS.'
+        );
+        notSupportedErr.name = 'NotSupportedError';
+        throw notSupportedErr;
+      }
+
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -106,6 +114,9 @@ export class AudioRecorder {
       } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
         errCode = 'NO_MICROPHONE';
         errMsg = 'No microphone device was detected on your system. Please connect a microphone.';
+      } else if (err.name === 'NotSupportedError') {
+        errCode = 'NOT_SUPPORTED';
+        errMsg = err.message;
       }
 
       this.onError({ code: errCode, message: errMsg, error: err });

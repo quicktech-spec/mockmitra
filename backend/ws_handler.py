@@ -278,6 +278,14 @@ class InterviewWebSocketHandler:
         self.organization_id = payload.get("organization_id", "default_org")
         self.user_id = payload.get("user_id", "default_user")
         self.device_id = payload.get("device_id") or "anonymous_device"
+
+        # Check for auth token in payload or query/headers (FEATURE-1)
+        token = payload.get("token")
+        if token:
+            from backend.auth import decode_access_token
+            decoded = decode_access_token(token, secret=self.settings.jwt_secret)
+            if decoded and ("user_id" in decoded or "sub" in decoded):
+                self.user_id = decoded.get("user_id") or decoded.get("sub")
         length = payload.get("length", "5 minutes")
 
         # Voice selection and safe fallback (Prompt X2 Task 4)
@@ -445,7 +453,8 @@ class InterviewWebSocketHandler:
                 organization_id=self.organization_id,
                 user_id=self.user_id,
                 difficulty_mode=self.difficulty_mode,
-                profile=candidate_profile
+                profile=candidate_profile,
+                device_id=self.device_id
             )
         except ValueError as ve:
             logger.error("Session configuration error: %s", ve)
@@ -1016,7 +1025,8 @@ class InterviewWebSocketHandler:
                     structure_and_clarity=float(scores_10.get("structure_and_clarity", 0.0)),
                     professionalism=float(scores_10.get("professionalism", 0.0)),
                     per_question_scores=per_q,
-                    report_markdown=rep_md
+                    report_markdown=rep_md,
+                    user_id=getattr(self, "user_id", None)
                 )
                 logger.info("Saved practice history summary for session %s (device_id=%s)", self.session_id, getattr(self, "device_id", "anonymous_device"))
             except Exception as e:
@@ -1039,7 +1049,9 @@ class InterviewWebSocketHandler:
             "turns_summary": getattr(report, "turns_summary", []),
             "strengths": getattr(report, "strengths", []),
             "improvements": getattr(report, "improvements", []),
-            "language_coaching": getattr(report, "language_coaching", [])
+            "language_coaching": getattr(report, "language_coaching", []),
+            "delivery_summary": getattr(report, "delivery_summary", []),
+            "delivery_coaching": getattr(report, "delivery_coaching", [])
         })
         await self.set_state("idle")
 

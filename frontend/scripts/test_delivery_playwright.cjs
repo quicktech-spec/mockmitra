@@ -287,6 +287,20 @@ async function waitForServer(port, maxRetries = 35) {
     }
     console.log('  PASS: Mandatory delivery caveat strictly present.');
 
+    // Save PDF report (Bug-Fix-2 Verification)
+    const reportsDir = path.join(projectRoot, 'reports');
+    if (!fs.existsSync(reportsDir)) {
+      fs.mkdirSync(reportsDir, { recursive: true });
+    }
+    const pdfPath = path.join(reportsDir, 'test_delivery_section7_report.pdf');
+    await page.pdf({
+      path: pdfPath,
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '12mm', bottom: '12mm', left: '15mm', right: '15mm' }
+    });
+    console.log(`  PASS: PDF successfully generated: ${pdfPath} (${fs.statSync(pdfPath).size} bytes)`);
+
     // Save screenshot
     const screenPath = path.join(screensDir, 'delivery_report_screen.png');
     await page.screenshot({ path: screenPath });

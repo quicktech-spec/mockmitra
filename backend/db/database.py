@@ -47,15 +47,17 @@ def record_asked_question(
     difficulty: int = 1,
     session_id: str = None,
     organization_id: str = "default_org",
-    user_id: str = "default_user"
+    user_id: str = "default_user",
+    device_id: Optional[str] = None
 ) -> None:
-    """Stores an asked question into question_history scoped by organization_id."""
+    """Stores an asked question into question_history scoped by organization_id / device_id."""
     from backend.db.models import QuestionHistory
     db = SessionLocal()
     try:
+        eff_user_id = device_id or user_id
         entry = QuestionHistory(
             organization_id=organization_id,
-            user_id=user_id,
+            user_id=eff_user_id,
             role=role.strip().lower(),
             question_text=question_text.strip(),
             category=category,
@@ -72,18 +74,32 @@ def record_asked_question(
 def get_recent_questions_for_role(
     role: str,
     limit: int = 30,
-    organization_id: Optional[str] = None
+    organization_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+    user_id: Optional[str] = None
 ) -> list[str]:
-    """Retrieves up to `limit` most recent questions asked for a role within an organization."""
-    from backend.db.models import QuestionHistory
+    """Retrieves up to `limit` most recent questions asked for a role within an organization or device."""
+    from backend.db.models import QuestionHistory, InterviewSession
+    from sqlalchemy import or_
     db = SessionLocal()
     try:
         query = db.query(QuestionHistory.question_text).filter(
             QuestionHistory.role == role.strip().lower()
         )
-        if organization_id:
+        if device_id:
+            query = query.outerjoin(InterviewSession, QuestionHistory.session_id == InterviewSession.id).filter(
+                or_(
+                    InterviewSession.device_id == device_id,
+                    QuestionHistory.user_id == device_id,
+                    QuestionHistory.organization_id == device_id
+                )
+            )
+        elif organization_id and organization_id != "default_org":
             query = query.filter(QuestionHistory.organization_id == organization_id)
-        entries = query.order_by(QuestionHistory.created_at.desc()).limit(limit).all()
+        elif user_id and user_id != "default_user":
+            query = query.filter(QuestionHistory.user_id == user_id)
+
+        entries = query.order_by(QuestionHistory.created_at.desc(), QuestionHistory.id.desc()).limit(limit).all()
         return [e[0] for e in entries]
     except Exception:
         return []
@@ -276,7 +292,8 @@ def save_practice_summary(
     professionalism: float,
     per_question_scores: Optional[List[float]] = None,
     report_markdown: str = "",
-    date_utc: Optional[datetime] = None
+    date_utc: Optional[datetime] = None,
+    user_id: Optional[str] = None
 ) -> None:
     """Persists a compact practice summary row for a finished interview session."""
     from backend.db.models import PracticeHistory
@@ -299,6 +316,8 @@ def save_practice_summary(
         ph.professionalism = professionalism
         ph.per_question_scores = per_question_scores or []
         ph.report_markdown = report_markdown or ""
+        if user_id:
+            ph.user_id = user_id
         if date_utc:
             ph.date_utc = date_utc
         db.commit()

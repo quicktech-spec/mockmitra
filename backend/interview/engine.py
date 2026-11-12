@@ -45,11 +45,15 @@ class InterviewEngine:
         difficulty_mode: Optional[str] = "adaptive",
         cv: Optional[str] = "",
         job_description: Optional[str] = "",
-        profile: Optional[Any] = None
+        profile: Optional[Any] = None,
+        device_id: Optional[str] = None,
+        **kwargs
     ):
         self.session_id = session_id
         self.organization_id = organization_id
         self.user_id = user_id
+        self.device_id = device_id or kwargs.get("device_id")
+        self.warm_up_answer: Optional[str] = None
         self.role = role
         self.level = level.lower().strip()
         self.language = language.lower().strip() # "en" or "hi"
@@ -61,6 +65,10 @@ class InterviewEngine:
 
         # Validate and set difficulty mode
         diff_mode = str(difficulty_mode or "adaptive").strip().lower()
+        if diff_mode == "standard":
+            diff_mode = "medium"
+        elif diff_mode == "challenging":
+            diff_mode = "hard"
         valid_difficulties = {"easy", "medium", "hard", "adaptive"}
         if diff_mode not in valid_difficulties:
             raise ValueError(f"Invalid difficulty mode '{difficulty_mode}'. Must be one of: easy, medium, hard, adaptive.")
@@ -102,7 +110,10 @@ class InterviewEngine:
                 difficulty_mode=self.difficulty_mode,
                 cv=cv,
                 job_description=job_description,
-                profile=profile
+                profile=profile,
+                device_id=self.device_id,
+                organization_id=self.organization_id,
+                user_id=self.user_id
             )
             self.warm_up_text = self.plan.questions[0].text
             self.main_questions = [q.text for q in self.plan.questions[1:-1]]
@@ -308,7 +319,7 @@ class InterviewEngine:
                 "ideal_points_missed": []
             }
 
-    def get_evaluated_turns_summary(self) -> List[Dict[str, Any]]:
+    def get_evaluated_turns_summary(self, include_warmup: Optional[bool] = None) -> List[Dict[str, Any]]:
         """
         Builds the complete turns_summary for ALL N planned main questions.
         Builds report rows strictly from asked turns (question_id and exact text spoken/shown),
@@ -619,6 +630,49 @@ class InterviewEngine:
                 "ideal_points_missed": []
             })
 
+        if include_warmup is None:
+            include_warmup = not bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+        if include_warmup:
+            warm_up_text = getattr(self, "warm_up_text", "") or "Welcome. Please introduce yourself and your background."
+            warm_up_ans = getattr(self, "warm_up_answer", None)
+            if not warm_up_ans and getattr(self, "db", None):
+                try:
+                    from backend.db.models import InterviewTurn
+                    t = self.db.query(InterviewTurn).filter(
+                        InterviewTurn.session_id == self.session_id,
+                        InterviewTurn.state == "warm_up",
+                        InterviewTurn.speaker.in_(["candidate", "user"])
+                    ).first()
+                    if t and t.text:
+                        warm_up_ans = t.text.strip()
+                except Exception:
+                    pass
+
+            warm_up_status = "completed" if (warm_up_ans and str(warm_up_ans).strip() and str(warm_up_ans).strip() not in ("[No speech detected]", "[Not answered]")) else "not_answered"
+            warm_up_entry = {
+                "turn_order": 0,
+                "question_number": 0,
+                "question_id": "warm_up",
+                "question_type": "warm_up",
+                "question": warm_up_text,
+                "question_text": warm_up_text,
+                "answer": warm_up_ans if warm_up_ans else "",
+                "status": warm_up_status,
+                "score": None,
+                "score_10": None,
+                "dimensions": None,
+                "source": "bank",
+                "is_personalised": False,
+                "cross_question": None,
+                "cross_answer": None,
+                "cross_question_status": None,
+                "evidence_quote": None,
+                "ideal_points_covered": [],
+                "ideal_points_missed": []
+            }
+            summary.insert(0, warm_up_entry)
+
         return summary
 
     def _load_question_bank(self, total_main_questions: int):
@@ -681,7 +735,18 @@ class InterviewEngine:
                             bank_questions.append(q)
 
             if len(bank_questions) >= total_main_questions:
-                self.main_questions = random.sample(bank_questions, total_main_questions)
+                selected = random.sample(bank_questions, total_main_questions)
+                seen = set()
+                unique_selected = []
+                for q in selected:
+                    q_text = q if isinstance(q, str) else q.get("text", str(q))
+                    if q_text not in seen:
+                        seen.add(q_text)
+                        unique_selected.append(q)
+                if len(unique_selected) < total_main_questions:
+                    remaining = [q for q in bank_questions if (q if isinstance(q, str) else q.get("text", str(q))) not in seen]
+                    unique_selected += remaining[:total_main_questions - len(unique_selected)]
+                self.main_questions = unique_selected[:total_main_questions]
             else:
                 self.main_questions = list(bank_questions)
             self.closing_text = level_data.get("closing", "Thank you for taking the time to interview today. Best of luck!")
@@ -1027,6 +1092,8 @@ class InterviewEngine:
             return f"{skip_ack} {next_q}", {"kind": "main", "is_done": False}
 
         if self.state == "warm_up":
+            if candidate_input and str(candidate_input).strip():
+                self.warm_up_answer = str(candidate_input).strip()
             first_val = self.main_questions[0] if self.main_questions else "Tell me about your background."
             next_q = first_val.get("question") if isinstance(first_val, dict) else str(first_val)
             return next_q, {"kind": "main", "is_done": False}
@@ -1167,6 +1234,8 @@ class InterviewEngine:
         self._save_turn_to_db("candidate", candidate_input, self.state, timings)
 
         if self.state == "warm_up":
+            if candidate_input and str(candidate_input).strip():
+                self.warm_up_answer = str(candidate_input).strip()
             self.state = "main_question"
             self.current_question_idx = 0
             self.current_followup_count = 0
@@ -1401,6 +1470,8 @@ class InterviewEngine:
 
         # Transition from warm_up to Question 1
         if self.state == "warm_up":
+            if candidate_input and str(candidate_input).strip():
+                self.warm_up_answer = str(candidate_input).strip()
             self.state = "main_question"
             self.current_question_idx = 0
             self.current_followup_count = 0

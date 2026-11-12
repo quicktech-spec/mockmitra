@@ -104,6 +104,48 @@ def run_migrations(engine):
                 logger.error("Migration error on table %s: %s", table, e)
                 conn.rollback()
 
+
+        # Additive creation of users and otp_sessions tables (FEATURE-1)
+        try:
+            conn.exec_driver_sql("""
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                phone TEXT UNIQUE,
+                email TEXT UNIQUE,
+                name TEXT,
+                created_at TEXT,
+                last_login TEXT,
+                device_id TEXT
+            );
+            """)
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_users_phone ON users(phone);")
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_users_device_id ON users(device_id);")
+
+            conn.exec_driver_sql("""
+            CREATE TABLE IF NOT EXISTS otp_sessions (
+                id TEXT PRIMARY KEY,
+                phone TEXT,
+                otp_code TEXT,
+                expires_at TEXT,
+                used INTEGER DEFAULT 0,
+                created_at TEXT
+            );
+            """)
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_otp_sessions_phone ON otp_sessions(phone);")
+
+            # Check if practice_history has user_id column
+            check_ph = conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table' AND name='practice_history';").fetchone()
+            if check_ph:
+                pragma_ph = conn.exec_driver_sql("PRAGMA table_info(practice_history);").fetchall()
+                existing_ph_cols = {row[1] for row in pragma_ph}
+                if "user_id" not in existing_ph_cols:
+                    conn.exec_driver_sql("ALTER TABLE practice_history ADD COLUMN user_id TEXT;")
+                    conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_practice_history_user_id ON practice_history(user_id);")
+            conn.commit()
+        except Exception as e:
+            logger.error("Error creating users/otp_sessions tables: %s", e)
+            conn.rollback()
+
         # Additive creation of practice_history table
         try:
             conn.exec_driver_sql("""
