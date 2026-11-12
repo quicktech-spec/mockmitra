@@ -1964,7 +1964,8 @@ export default function App() {
             <div
               className="silence-indicator-container"
               style={{
-                minHeight: '44px',
+                height: '104px',
+                minHeight: '104px',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -1972,7 +1973,6 @@ export default function App() {
                 margin: '4px auto'
               }}
             >
-            {interviewState === INTERVIEW_STATES.LISTENING && stillListeningHint && (
               <div
                 className="still-listening-hint"
                 data-testid="still-listening-hint"
@@ -1988,14 +1988,13 @@ export default function App() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '6px'
+                  gap: '6px',
+                  visibility: (interviewState === INTERVIEW_STATES.LISTENING && stillListeningHint) ? 'visible' : 'hidden'
                 }}
               >
                 <span>👂</span> Still listening... press Done to continue now
               </div>
-            )}
 
-            {interviewState === INTERVIEW_STATES.LISTENING && silenceCountdown !== null && (
               <div
                 className="silence-countdown"
                 data-testid="silence-countdown"
@@ -2011,13 +2010,12 @@ export default function App() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '6px'
+                  gap: '6px',
+                  visibility: (interviewState === INTERVIEW_STATES.LISTENING && silenceCountdown !== null) ? 'visible' : 'hidden'
                 }}
               >
-                <span>⏳</span> Finishing your answer in {silenceCountdown}… press Done to continue now
+                <span>⏳</span> Finishing your answer in {silenceCountdown ?? 0}… press Done to continue now
               </div>
-            )}
-
             </div>
 
             {/* End Interview Confirmation Modal Dialog */}
