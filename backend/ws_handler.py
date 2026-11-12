@@ -448,7 +448,7 @@ class InterviewWebSocketHandler:
                     resume_id=getattr(self, "resume_id", None),
                     role=self.role,
                     level=self.level,
-                    language="hi" if "hi" in self.language.lower() else "en",
+                    language="hinglish" if ("hi" in self.language.lower() or "hinglish" in self.language.lower()) else "en",
                     status="IN_PROGRESS"
                 )
                 db.merge(sess_record)
@@ -967,7 +967,7 @@ class InterviewWebSocketHandler:
                     session_id=self.session_id,
                     role=self.role,
                     level=self.level,
-                    language="hi" if "hi" in self.language.lower() else "en",
+                    language="hinglish" if ("hi" in self.language.lower() or "hinglish" in self.language.lower()) else "en",
                     history=self.engine.history if self.engine else [],
                     db_session=db,
                     turns_summary=turns_summary,

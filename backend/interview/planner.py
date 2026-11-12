@@ -19,6 +19,7 @@ QuestionCategory = Literal["warm_up", "role_domain", "behavioral_star", "closing
 
 class PlannedQuestion(BaseModel):
     text: str = Field(..., min_length=10, description="The spoken interview question text")
+    hindi_context: Optional[str] = Field(default=None, description="Hindi context note for Hinglish mode")
     category: QuestionCategory = Field(..., description="warm_up, role_domain, behavioral_star, or closing")
     difficulty: int = Field(..., ge=1, le=3, description="Difficulty level from 1 (basic) to 3 (advanced)")
     ideal_points: List[str] = Field(
@@ -372,18 +373,20 @@ class InterviewPlanner:
                         target_lvl_key = "senior"
                         target_diff_val = 3
 
+                    is_hinglish = str(language).lower() in ("hinglish", "hi", "hindi")
                     lvl = levels_dict.get(target_lvl_key) or levels_dict.get("1-3 years") or levels_dict.get("fresher", {})
-                    warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
-                    closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                    warmup = "Namaste! Apne baare mein batayein..." if is_hinglish else lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
+                    closing = "Bahut accha! Interview complete hua..." if is_hinglish else lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
                     main_qs = list(lvl.get("main_questions", []))
                     nearest_levels = (["1-3 years", "senior"] if target_lvl_key == "fresher"
                                       else (["fresher", "senior"] if target_lvl_key == "1-3 years"
                                       else ["1-3 years", "fresher"]))
                 else:
+                    is_hinglish = str(language).lower() in ("hinglish", "hi", "hindi")
                     norm_level = level.lower().strip()
                     lvl = levels_dict.get(norm_level) or levels_dict.get("1-3 years") or levels_dict.get("fresher", {})
-                    warmup = lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
-                    closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                    warmup = "Namaste! Apne baare mein batayein..." if is_hinglish else lvl.get("warm_up", f"Welcome to your interview for {role_info.display_name}. Please introduce yourself.")
+                    closing = "Bahut accha! Interview complete hua..." if is_hinglish else lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
                     main_qs = list(lvl.get("main_questions", []))
                     target_diff_val = 2
                     nearest_levels = ["1-3 years", "fresher", "senior"]
@@ -580,6 +583,12 @@ class InterviewPlanner:
                             ))
                             bank_idx += 1
 
+                is_hinglish = str(language).lower() in ("hinglish", "hi", "hindi")
+                if is_hinglish:
+                    for q in assembled_main:
+                        if not getattr(q, "hindi_context", None):
+                            q.hindi_context = "Aap iska jawab Hindi, English ya Hinglish mein de sakte hain."
+
                 questions = [
                     PlannedQuestion(
                         text=warmup,
@@ -590,7 +599,8 @@ class InterviewPlanner:
                             "Key achievements and skills relevant to the role",
                             "Demonstrated interest and motivation"
                         ],
-                        source="bank"
+                        source="bank",
+                        hindi_context="Namaste! Kripya apna parichay dein." if is_hinglish else None
                     ),
                     *assembled_main,
                     PlannedQuestion(
@@ -602,7 +612,8 @@ class InterviewPlanner:
                             "Thoughtful inquiry regarding team culture or next steps",
                             "Polite conclusion"
                         ],
-                        source="bank"
+                        source="bank",
+                        hindi_context="Bahut accha! Interview conclude ho gaya." if is_hinglish else None
                     )
                 ]
 
@@ -813,12 +824,14 @@ class InterviewPlanner:
                             ideal_points=["Context and problem description", "Concrete actions taken with tools/methodologies", "Measurable outcomes and learnings"]
                         ))
 
-                    closing = lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
+                    is_hinglish = str(language).lower() in ("hinglish", "hi", "hindi")
+                    closing = "Bahut accha! Interview complete hua..." if is_hinglish else lvl.get("closing", "Thank you for answering our questions today. That concludes our interview.")
                     questions.append(PlannedQuestion(
                         text=closing,
                         category="closing",
                         difficulty=1,
-                        ideal_points=["Clear final remarks", "Professional closing questions", "Enthusiasm for next steps"]
+                        ideal_points=["Clear final remarks", "Professional closing questions", "Enthusiasm for next steps"],
+                        hindi_context="Bahut accha! Interview conclude ho gaya." if is_hinglish else None
                     ))
                 except Exception as e:
                     logger.warning("Error reading fallback YAML: %s", e)
@@ -987,6 +1000,7 @@ class Planner(InterviewPlanner):
                 counter += 1
                 qid = f"{base_qid}_{counter}"
             seen_qids.add(qid)
+            is_h = str(language).lower() in ("hinglish", "hi", "hindi")
             questions_list.append(PlanQuestionItem({
                 "id": qid,
                 "text": q.text,
@@ -994,7 +1008,8 @@ class Planner(InterviewPlanner):
                 "difficulty": q.difficulty,
                 "difficulty_tag": q.difficulty,
                 "ideal_points": q.ideal_points,
-                "source": q.source
+                "source": q.source,
+                "hindi_context": getattr(q, "hindi_context", None) or ("Aap iska jawab Hindi, English ya Hinglish mein de sakte hain." if is_h else None)
             }))
 
         return PlanResult({

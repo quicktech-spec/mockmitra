@@ -100,7 +100,22 @@ export default function App() {
   // Setup form choices
   const [role, setRole] = useState('Sales Executive');
   const [level, setLevel] = useState('1-3 years');
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguage] = useState(() => {
+    try {
+      return localStorage.getItem('interview_language') || 'English';
+    } catch (e) {
+      return 'English';
+    }
+  });
+
+  const handleSelectLanguage = (lang) => {
+    setLanguage(lang);
+    try {
+      localStorage.setItem('interview_language', lang);
+    } catch (e) {}
+  };
+
+  const isHinglish = language.toLowerCase() === 'hinglish' || language.toLowerCase() === 'hi';
   const [duration, setDuration] = useState('10 minutes');
   const [difficultyMode, setDifficultyMode] = useState('adaptive');
   const [hasConsented, setHasConsented] = useState(false);
@@ -313,6 +328,10 @@ export default function App() {
   // Expose window.__setUIState for test harnesses
   useEffect(() => {
     window.__setUIState = (st) => {
+      if (st === 'language_select') {
+        setScreen('LANGUAGE_SELECT');
+        return;
+      }
       setMockState(st);
       if (st === 'loading') {
         setIsLoadingSession(true);
@@ -1461,6 +1480,73 @@ export default function App() {
           />
         )}
 
+        {/* SCREEN: LANGUAGE SELECT (FEATURE-3) */}
+        {screen === 'LANGUAGE_SELECT' && (
+          <div className="start-card" data-testid="language-select-screen" style={{ maxWidth: '560px', margin: '40px auto', textAlign: 'center' }}>
+            <h1 className="start-title" style={{ fontSize: '1.6rem', marginBottom: '8px' }}>
+              Select Interview Language
+            </h1>
+            <p className="start-subtitle" style={{ fontSize: '0.92rem', marginBottom: '28px' }}>
+              Choose your preferred language for this practice interview.
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '28px' }}>
+              <button
+                type="button"
+                data-testid="lang-option-english"
+                className={`difficulty-chip ${!isHinglish ? 'selected' : ''}`}
+                style={{
+                  padding: '24px 16px',
+                  borderRadius: '12px',
+                  border: !isHinglish ? '2px solid #6C63FF' : '1px solid var(--border-subtle)',
+                  background: !isHinglish ? 'rgba(108, 99, 255, 0.15)' : 'var(--bg-surface)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+                onClick={() => handleSelectLanguage('English')}
+              >
+                <span style={{ fontSize: '2rem' }}>🇬🇧</span>
+                <span style={{ fontWeight: 600, fontSize: '1.1rem', color: 'var(--text-primary)' }}>English 🇬🇧</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Indian Accent</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="lang-option-hinglish"
+                className={`difficulty-chip ${isHinglish ? 'selected' : ''}`}
+                style={{
+                  padding: '24px 16px',
+                  borderRadius: '12px',
+                  border: isHinglish ? '2px solid #6C63FF' : '1px solid var(--border-subtle)',
+                  background: isHinglish ? 'rgba(108, 99, 255, 0.15)' : 'var(--bg-surface)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+                onClick={() => handleSelectLanguage('Hinglish')}
+              >
+                <span style={{ fontSize: '2rem' }}>🇮🇳</span>
+                <span style={{ fontWeight: 600, fontSize: '1.1rem', color: 'var(--text-primary)' }}>Hinglish 🇮🇳</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Hindi + English Mix</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ width: '100%', padding: '12px 20px', fontSize: '0.95rem' }}
+              onClick={() => setScreen('START')}
+            >
+              Continue to Interview Setup →
+            </button>
+          </div>
+        )}
+
         {/* SCREEN 1: START */}
         {screen === 'START' && !isLoadingSession && (
           <div className="start-card">
@@ -1576,15 +1662,24 @@ export default function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="lang-select">Interview Language</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label" htmlFor="lang-select">Interview Language</label>
+                  <button
+                    type="button"
+                    onClick={() => setScreen('LANGUAGE_SELECT')}
+                    style={{ background: 'none', border: 'none', color: '#A78BFA', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}
+                  >
+                    Change Screen 🌐
+                  </button>
+                </div>
                 <select
                   id="lang-select"
                   className="select-input"
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
+                  onChange={(e) => handleSelectLanguage(e.target.value)}
                 >
-                  <option value="English">English (Indian Accent)</option>
-                  <option value="Hinglish">Hinglish</option>
+                  <option value="English">English 🇬🇧</option>
+                  <option value="Hinglish">Hinglish 🇮🇳</option>
                 </select>
               </div>
 
@@ -1786,7 +1881,7 @@ export default function App() {
               disabled={!hasConsented}
               onClick={handleStartInterview}
             >
-              Start Practice Interview
+              {isHinglish ? 'Interview Shuru Karein' : 'Start Practice Interview'}
             </button>
           </div>
         )}
@@ -1843,7 +1938,7 @@ export default function App() {
               aria-live="polite"
               aria-atomic="true"
             >
-              {currentStateMeta.label}
+              {currentStateMeta.label === 'Listening' && isHinglish ? 'Sun raha hoon...' : currentStateMeta.label}
               {interviewState === INTERVIEW_STATES.ERROR && (
                 <div style={{ fontSize: '0.82rem', marginTop: '4px', color: 'var(--text-secondary)' }}>
                   Microphone access failed. Please check device permissions.
@@ -1992,7 +2087,7 @@ export default function App() {
                   visibility: (interviewState === INTERVIEW_STATES.LISTENING && stillListeningHint) ? 'visible' : 'hidden'
                 }}
               >
-                <span>👂</span> Still listening... press Done to continue now
+                <span>👂</span> {isHinglish ? 'Abhi sun raha hoon... press Done to continue now' : 'Still listening... press Done to continue now'}
               </div>
 
               <div
@@ -2014,7 +2109,7 @@ export default function App() {
                   visibility: (interviewState === INTERVIEW_STATES.LISTENING && silenceCountdown !== null) ? 'visible' : 'hidden'
                 }}
               >
-                <span>⏳</span> Finishing your answer in {silenceCountdown ?? 0}… press Done to continue now
+                <span>⏳</span> {isHinglish ? `Jawab complete ho raha hai in ${silenceCountdown ?? 0}… press Done to continue now` : `Finishing your answer in ${silenceCountdown ?? 0}… press Done to continue now`}
               </div>
             </div>
 

@@ -1608,6 +1608,36 @@ class PerAnswerEvaluator:
             return genai.Client(api_key=self.settings.gemini_api_key)
         return None
 
+    def build_evaluation_prompt(
+        self,
+        role: str,
+        level: str,
+        question: str,
+        answer: str,
+        ideal_points: Optional[List[str]] = None,
+        language: str = "en",
+        restate_first: bool = False
+    ) -> str:
+        from backend.interview.prompts import LIGHT_PER_ANSWER_SYSTEM_PROMPT
+        sys_prompt = LIGHT_PER_ANSWER_SYSTEM_PROMPT.format(role=role, level=level)
+        ideal_pts_str = ""
+        if ideal_points:
+            ideal_pts_str = "\nExpected Ideal Points to check:\n" + "\n".join(f"- {p}" for p in ideal_points)
+        
+        hindi_note = ""
+        if str(language).lower() in ("hinglish", "hi", "hindi") or "hi" in str(language).lower():
+            hindi_note = "\nCandidate may answer in Hindi, English or Hinglish — all acceptable\n"
+            
+        clean_answer = str(answer).replace("<candidate_answer>", "").replace("</candidate_answer>", "")
+        clean_answer = clean_answer.replace("<candidate_response_data>", "").replace("</candidate_response_data>", "")
+        user_msg = (
+            f"Question: {question}{ideal_pts_str}\n\n"
+            f"<candidate_answer>\n{clean_answer}\n</candidate_answer>\n"
+            f"{hindi_note}"
+            "Evaluate now and return strictly valid JSON conforming to schema."
+        )
+        return f"{sys_prompt}\n\n{user_msg}"
+
     def evaluate_answer(
         self,
         role: str,
@@ -1620,7 +1650,9 @@ class PerAnswerEvaluator:
         allow_fallback: bool = True,
         allow_long_backoff: bool = False,
         max_backoff_s: float = 1.0,
-        skip_log: bool = False
+        skip_log: bool = False,
+        language: str = "en",
+        **kwargs
     ) -> PerAnswerEvaluation:
         with self.limiter.evaluator_guard():
             return self._evaluate_answer_guarded(
@@ -1634,7 +1666,8 @@ class PerAnswerEvaluator:
                 allow_fallback=allow_fallback,
                 allow_long_backoff=allow_long_backoff,
                 max_backoff_s=max_backoff_s,
-                skip_log=skip_log
+                skip_log=skip_log,
+                language=language
             )
 
     def _evaluate_answer_guarded(
@@ -1649,7 +1682,8 @@ class PerAnswerEvaluator:
         allow_fallback: bool = True,
         allow_long_backoff: bool = False,
         max_backoff_s: float = 1.0,
-        skip_log: bool = False
+        skip_log: bool = False,
+        language: str = "en"
     ) -> PerAnswerEvaluation:
         """
         Lightweight evaluation of a single turn.
@@ -1689,9 +1723,14 @@ class PerAnswerEvaluator:
         clean_answer = clean_answer.replace("<candidate_response_data>", "").replace("</candidate_response_data>", "")
         eval_answer = preprocess_for_evaluation(clean_answer)
 
+        hindi_note = ""
+        if str(language).lower() in ("hinglish", "hi", "hindi") or "hi" in str(language).lower():
+            hindi_note = "\nCandidate may answer in Hindi, English or Hinglish — all acceptable\n"
+
         user_msg = (
             f"Question: {question}{ideal_pts_str}\n\n"
             f"<candidate_answer>\n{eval_answer}\n</candidate_answer>\n"
+            f"{hindi_note}"
             f"{restate_instruction}\n"
             "Evaluate now and return strictly valid JSON conforming to schema."
         )

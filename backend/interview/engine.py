@@ -57,7 +57,8 @@ class InterviewEngine:
         self.warm_up_answer: Optional[str] = None
         self.role = role
         self.level = level.lower().strip()
-        self.language = language.lower().strip() # "en" or "hi"
+        self.language = language.lower().strip() # "en", "hi", or "hinglish"
+        self.is_hinglish = self.language in ("hi", "hinglish", "hindi") or "hi" in self.language
         self.length = length
         self.debug = debug
         self.settings = settings or load_settings()
@@ -90,10 +91,14 @@ class InterviewEngine:
         self.plan: Optional[InterviewPlan] = interview_plan
         if self.plan is not None:
             self.warm_up_text = self.plan.questions[0].text
+            if self.is_hinglish and "Namaste" not in self.warm_up_text:
+                self.warm_up_text = "Namaste! Apne baare mein batayein..."
             self.main_questions = [q.text for q in self.plan.questions[1:-1]]
             if not self.main_questions:
                 self.main_questions = [q.text for q in self.plan.questions[1:]]
             self.closing_text = self.plan.questions[-1].text
+            if self.is_hinglish and "Bahut accha" not in self.closing_text:
+                self.closing_text = "Bahut accha! Interview complete hua..."
             self.bank_source = getattr(self.plan, "bank_source", "generated")
             self.is_draft_bank = False
         else:
@@ -119,10 +124,14 @@ class InterviewEngine:
                 user_id=self.user_id
             )
             self.warm_up_text = self.plan.questions[0].text
+            if self.is_hinglish and "Namaste" not in self.warm_up_text:
+                self.warm_up_text = "Namaste! Apne baare mein batayein..."
             self.main_questions = [q.text for q in self.plan.questions[1:-1]]
             if not self.main_questions:
                 self.main_questions = [q.text for q in self.plan.questions[1:]]
             self.closing_text = self.plan.questions[-1].text
+            if self.is_hinglish and "Bahut accha" not in self.closing_text:
+                self.closing_text = "Bahut accha! Interview complete hua..."
             self.bank_source = getattr(self.plan, "bank_source", role_info.bank_file)
             self.is_draft_bank = getattr(role_info, "is_draft", False)
             self._load_question_bank(len(self.main_questions))
@@ -946,6 +955,28 @@ class InterviewEngine:
         llm_resp = self.llm_client.generate(messages, temperature=0.3)
         return strip_reasoning(llm_resp.content).strip()
 
+    def get_cross_question_prompt(self, candidate_input: str, task_desc: Optional[str] = None) -> str:
+        if task_desc is None:
+            task_desc = "Ask one relevant follow-up question based on the candidate's response."
+        user_prompt = (
+            f'Candidate just said: "{candidate_input}"\n\n'
+            f'Current instruction: {task_desc}\n'
+            "MANDATORY: Exactly 1 spoken sentence. Must reference their actual words. Do NOT start with any acknowledgement or bridge phrase ('Got it', 'Understood', 'Okay', 'Alright', 'Noted', 'I see'). Start directly with the question."
+        )
+        if self.is_hinglish:
+            user_prompt += "\nAsk follow-up in Hinglish (Hindi+English mix)."
+        return user_prompt
+
+    def get_evaluator_prompt(self, question: str, answer: str, ideal_points: Optional[list] = None) -> str:
+        return self.evaluator.build_evaluation_prompt(
+            role=self.role,
+            level=self.level,
+            question=question,
+            answer=answer,
+            ideal_points=ideal_points,
+            language=self.language
+        )
+
     def _generate_adaptive_followup(self, candidate_input: str, decision: DecisionOutput) -> str:
         """Adaptive follow-up referencing candidate's actual words with injection protection."""
         if "mock" in getattr(self.settings, "groq_api_key", ""):
@@ -979,11 +1010,7 @@ class InterviewEngine:
                 "and ask for one concrete real-world example or metric."
             )
 
-        user_prompt = (
-            f"Candidate just said: \"{candidate_input}\"\n\n"
-            f"Current instruction: {task_desc}\n"
-            "MANDATORY: Exactly 1 spoken sentence. Must reference their actual words. Do NOT start with any acknowledgement or bridge phrase ('Got it', 'Understood', 'Okay', 'Alright', 'Noted', 'I see'). Start directly with the question."
-        )
+        user_prompt = self.get_cross_question_prompt(candidate_input, task_desc)
 
         messages = [
             {"role": "system", "content": system_content},
@@ -1304,7 +1331,8 @@ class InterviewEngine:
                 self._main_eval_future = self._executor.submit(
                     self.evaluator.evaluate_answer,
                     self.role, self.level, self.last_main_question, candidate_input,
-                    override_model=eval_model
+                    override_model=eval_model,
+                    language=self.language
                 )
             else:
                 self._main_eval_future = None
@@ -1546,7 +1574,8 @@ class InterviewEngine:
                 self._main_eval_future = self._executor.submit(
                     self.evaluator.evaluate_answer,
                     self.role, self.level, self.last_main_question, candidate_input,
-                    override_model=eval_model
+                    override_model=eval_model,
+                    language=self.language
                 )
             else:
                 self._main_eval_future = None
