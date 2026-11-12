@@ -12,6 +12,7 @@ import { AudioPlayer } from './services/audioPlayer';
 import PracticeHistoryView, { getDeviceId } from './PracticeHistoryView';
 import LoginView from './LoginView';
 import DashboardView from './DashboardView';
+import ResumeUploadView from './ResumeUploadView';
 
 const AVAILABLE_VOICES = [
   { id: 'af_heart', label: 'Heart (Default, Kokoro)', engine: 'kokoro' },
@@ -53,6 +54,7 @@ export default function App() {
       return null;
     }
   });
+  const [isPersonalized, setIsPersonalized] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('user_info')) || null;
@@ -880,7 +882,7 @@ export default function App() {
           }
           setInterviewState(newState);
         },
-        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff, isFollowup: isFu, gracePeriodS }) => {
+        onQuestionMeta: ({ turnId, questionNo, totalQuestions: totalQ, difficulty: diff, isFollowup: isFu, gracePeriodS, is_personalized: isPers }) => {
           if (turnId && turnId > activeTurnIdRef.current) {
             activeTurnIdRef.current = turnId;
             audioPlayerRef.current?.setActiveTurn(turnId);
@@ -897,6 +899,7 @@ export default function App() {
           }
           if (totalQ) setServerTotalQuestions(totalQ);
           if (diff) setDifficulty(diff);
+          if (isPers != null) setIsPersonalized(Boolean(isPers));
           setCandidateTranscript('');
           setStillListeningHint(false);
           setIsFlashingQuestion(true);
@@ -1337,6 +1340,11 @@ export default function App() {
             <span className="badge-tag">
               {role} &bull; {level}
             </span>
+            {isPersonalized && (
+              <span className="badge-tag" style={{ background: 'rgba(108, 99, 255, 0.25)', border: '1px solid #6C63FF', color: '#FFFFFF' }}>
+                📄 Personalized
+              </span>
+            )}
             <span className="badge-tag">
               Question {questionIndex} of {totalQuestions}{isFollowup ? ' - follow-up' : ''}
             </span>
@@ -1432,6 +1440,23 @@ export default function App() {
             user={currentUser}
             onStartInterview={() => setScreen('START')}
             onLogout={handleLogout}
+            onNavigateLogin={() => setScreen('LOGIN')}
+          />
+        )}
+
+        {/* SCREEN: RESUME UPLOAD (FEATURE-2) */}
+        {screen === 'RESUME_UPLOAD' && (
+          <ResumeUploadView
+            token={authToken}
+            role={role}
+            onContinue={(parsedData) => {
+              setIsPersonalized(true);
+              setScreen('START');
+            }}
+            onSkip={() => {
+              setIsPersonalized(false);
+              setScreen('START');
+            }}
             onNavigateLogin={() => setScreen('LOGIN')}
           />
         )}
@@ -2124,6 +2149,11 @@ export default function App() {
                   <p className="end-subtitle" style={{ margin: 0 }}>
                     <strong>{role}</strong> &bull; {level} &bull; {language}
                   </p>
+                  {(isPersonalized || evaluationReport?.is_personalized) && (
+                    <div style={{ color: '#A78BFA', fontSize: '0.85rem', fontWeight: 600, marginTop: '4px' }}>
+                      Questions personalized based on your resume
+                    </div>
+                  )}
                   <div className="coverage-note">
                     {evaluationReport?.coverage_summary || (hasAnswers ? `Score based on ${scoredCount} of ${answeredCount} candidate response(s)` : 'Score based on 0 candidate responses')}
                   </div>

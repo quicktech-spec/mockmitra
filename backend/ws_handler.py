@@ -414,6 +414,28 @@ class InterviewWebSocketHandler:
             })
             return
 
+        # Check active resume for user (FEATURE-2)
+        self.resume_id = None
+        self.is_personalized = False
+        self.active_resume_data = None
+        if self.user_id and self.user_id != "default_user":
+            db_res = SessionLocal()
+            try:
+                from backend.resume import get_active_resume_for_user
+                active_res = get_active_resume_for_user(db_res, self.user_id)
+                if active_res:
+                    self.resume_id = active_res.id
+                    if active_res.parsed_json:
+                        try:
+                            self.active_resume_data = json.loads(active_res.parsed_json)
+                            self.is_personalized = True
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            finally:
+                db_res.close()
+
         # Persist session to SQLite DB
         def _persist_init_session():
             db = SessionLocal()
@@ -423,6 +445,7 @@ class InterviewWebSocketHandler:
                     organization_id=self.organization_id,
                     user_id=self.user_id,
                     device_id=getattr(self, "device_id", "anonymous_device"),
+                    resume_id=getattr(self, "resume_id", None),
                     role=self.role,
                     level=self.level,
                     language="hi" if "hi" in self.language.lower() else "en",
@@ -454,7 +477,8 @@ class InterviewWebSocketHandler:
                 user_id=self.user_id,
                 difficulty_mode=self.difficulty_mode,
                 profile=candidate_profile,
-                device_id=self.device_id
+                device_id=self.device_id,
+                resume_json=self.active_resume_data
             )
         except ValueError as ve:
             logger.error("Session configuration error: %s", ve)
@@ -483,6 +507,7 @@ class InterviewWebSocketHandler:
             "question_no": 0,
             "total_questions": total_planned,
             "is_followup": False,
+            "is_personalized": getattr(self, "is_personalized", False),
             "difficulty": self.engine.current_difficulty,
             "bank_source": getattr(self.engine, "bank_source", "generated")
         })
@@ -681,6 +706,7 @@ class InterviewWebSocketHandler:
                     "question_no": current_q_num,
                     "total_questions": total_planned,
                     "is_followup": is_fu,
+                    "is_personalized": getattr(self, "is_personalized", False),
                     "grace_period_s": grace_s,
                     "difficulty": self.engine.current_difficulty,
                     "bank_source": getattr(self.engine, "bank_source", "generated")
@@ -822,6 +848,7 @@ class InterviewWebSocketHandler:
                     "question_no": current_q_num,
                     "total_questions": total_planned,
                     "is_followup": is_fu,
+                    "is_personalized": getattr(self, "is_personalized", False),
                     "grace_period_s": grace_s,
                     "difficulty": self.engine.current_difficulty,
                     "bank_source": getattr(self.engine, "bank_source", "generated")
@@ -972,7 +999,8 @@ class InterviewWebSocketHandler:
             language=self.language,
             report=report,
             turns_summary=getattr(report, "turns_summary", None) or turns_summary,
-            difficulty_mode=self.difficulty_mode
+            difficulty_mode=self.difficulty_mode,
+            is_personalized=getattr(self, "is_personalized", False)
         )
 
         if self.tracer:

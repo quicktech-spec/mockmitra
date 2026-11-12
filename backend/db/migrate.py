@@ -53,6 +53,10 @@ def run_migrations(engine):
                             "ALTER TABLE interview_sessions ADD COLUMN device_id TEXT DEFAULT 'anonymous';"
                         )
                         conn.commit()
+                    if "resume_id" not in existing_cols:
+                        logger.info("Migrating interview_sessions: adding resume_id column")
+                        conn.exec_driver_sql("ALTER TABLE interview_sessions ADD COLUMN resume_id TEXT;")
+                        conn.commit()
 
                 if table == "interview_turns":
                     if "speech_seconds" not in existing_cols:
@@ -172,6 +176,27 @@ def run_migrations(engine):
             conn.commit()
         except Exception as e:
             logger.error("Error creating practice_history table: %s", e)
+            conn.rollback()
+
+
+        # Additive creation of user_resumes table (FEATURE-2)
+        try:
+            conn.exec_driver_sql("""
+            CREATE TABLE IF NOT EXISTS user_resumes (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                filename TEXT,
+                raw_text TEXT,
+                parsed_json TEXT,
+                uploaded_at TEXT,
+                is_active INTEGER DEFAULT 1
+            );
+            """)
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_user_resumes_user_id ON user_resumes(user_id);")
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_user_resumes_is_active ON user_resumes(is_active);")
+            conn.commit()
+        except Exception as e:
+            logger.error("Error creating user_resumes table: %s", e)
             conn.rollback()
 
 if __name__ == "__main__":

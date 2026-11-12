@@ -1008,4 +1008,191 @@ class Planner(InterviewPlanner):
 
 
 # Bind .plan on InterviewPlanner as well
+
+    def plan_from_resume(
+        self,
+        role: str,
+        n_questions: int = 4,
+        difficulty: Optional[str] = None,
+        resume_json: Optional[dict] = None,
+        device_id: Optional[str] = None,
+        **kwargs
+    ) -> PlanResult:
+        """
+        Resume-aware question planning (FEATURE-2):
+        1. Overrides difficulty pool based on candidate total_experience_years if not explicitly chosen.
+        2. Scores pool questions based on resume skill matches.
+        3. Prioritizes matching skills, samples from top 80%, applies cross-session deduplication.
+        """
+        resume_json = resume_json or {}
+        exp_years = float(resume_json.get("total_experience_years", 0) or 0)
+
+        explicit_modes = {"easy", "medium", "standard", "hard", "challenging"}
+        diff_clean = str(difficulty or kwargs.get("difficulty_mode") or "").strip().lower()
+
+        if diff_clean in explicit_modes:
+            effective_difficulty = diff_clean
+        else:
+            if exp_years <= 1:
+                effective_difficulty = "easy"
+            elif 2 <= exp_years <= 4:
+                effective_difficulty = "standard"
+            else:
+                effective_difficulty = "challenging"
+
+        from backend.interview.roles import resolve_role
+        role_info = resolve_role(role)
+        role_name = role_info.display_name if role_info else role.replace("_", " ").title()
+
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        yaml_path = os.path.join(base_dir, "data", "questions", role_info.bank_file if role_info else "")
+
+        bank_questions = []
+        level_label = "1-3 years"
+        diff_tag = 2
+        bank_id = os.path.splitext(role_info.bank_file)[0] if role_info and role_info.bank_file else "custom"
+
+        if os.path.exists(yaml_path):
+            import yaml
+            with open(yaml_path, "r", encoding="utf-8") as f:
+                ydata = yaml.safe_load(f) or {}
+
+            if effective_difficulty == "easy":
+                target_key = "fresher"
+                diff_tag = 1
+            elif effective_difficulty in ("standard", "medium"):
+                target_key = "1-3 years"
+                diff_tag = 2
+            else:
+                target_key = "senior"
+                diff_tag = 3
+
+            levels_dict = ydata.get("levels", {})
+            lvl = levels_dict.get(target_key) or levels_dict.get("1-3 years") or levels_dict.get("fresher", {})
+            level_label = target_key
+
+            diff_code = "fresher" if target_key == "fresher" else ("1_3" if target_key == "1-3 years" else "senior")
+
+            for idx, item in enumerate(lvl.get("main_questions", []), start=1):
+                if isinstance(item, str):
+                    text_val = item.strip()
+                    cat_val = "technical"
+                    pts_val = []
+                else:
+                    text_val = item.get("text", "").strip()
+                    cat_val = item.get("category", "technical")
+                    pts_val = item.get("ideal_points", [])
+                qid = f"{bank_id}_{diff_code}_{idx}"
+                bank_questions.append({
+                    "id": qid,
+                    "text": text_val,
+                    "category": cat_val,
+                    "difficulty": diff_tag,
+                    "difficulty_tag": diff_tag,
+                    "ideal_points": pts_val,
+                    "source": "bank"
+                })
+        else:
+            fallback_plan = self.plan(role, n_questions=n_questions, difficulty=effective_difficulty, device_id=device_id)
+            bank_questions = [dict(q) for q in fallback_plan["questions"]]
+
+        def _score_question_for_resume(question_text: str, resume_skills: list) -> int:
+            score = 0
+            q_lower = str(question_text).lower()
+            for skill in resume_skills:
+                if str(skill).lower() in q_lower:
+                    score += 1
+            return score
+
+        skills = resume_json.get("skills", []) or []
+        scored_pool = sorted(
+            bank_questions,
+            key=lambda q: _score_question_for_resume(q["text"], skills),
+            reverse=True
+        )
+
+        matching_qs = [q for q in scored_pool if _score_question_for_resume(q["text"], skills) > 0]
+        zero_qs = [q for q in scored_pool if _score_question_for_resume(q["text"], skills) == 0]
+
+        recently_asked = set()
+        if device_id:
+            from backend.db.database import get_recent_questions_for_role
+            try:
+                recent_rows = get_recent_questions_for_role(role=role, limit=20, device_id=device_id)
+                recently_asked = {r.strip().lower() for r in recent_rows if r}
+            except Exception:
+                pass
+
+        filtered_matching = [q for q in matching_qs if q["text"].strip().lower() not in recently_asked]
+        filtered_zero = [q for q in zero_qs if q["text"].strip().lower() not in recently_asked]
+
+        pool_matching = filtered_matching if filtered_matching else matching_qs
+        pool_zero = filtered_zero if filtered_zero else zero_qs
+
+        selected = []
+        if pool_matching:
+            take_matching = min(len(pool_matching), n_questions)
+            selected.extend(pool_matching[:take_matching])
+
+        remaining_needed = n_questions - len(selected)
+        if remaining_needed > 0 and pool_zero:
+            top_cutoff = max(remaining_needed, int(len(pool_zero) * 0.8))
+            candidate_zero = pool_zero[:top_cutoff]
+            k = min(remaining_needed, len(candidate_zero))
+            selected.extend(random.sample(candidate_zero, k))
+
+        seen_texts = {q["text"].strip().lower() for q in selected}
+        for q in scored_pool:
+            if len(selected) >= n_questions:
+                break
+            if q["text"].strip().lower() not in seen_texts:
+                selected.append(q)
+                seen_texts.add(q["text"].strip().lower())
+
+        seen_ids = set()
+        plan_questions = []
+        for idx, q in enumerate(selected, start=1):
+            base_id = q["id"]
+            qid = base_id
+            c = 1
+            while qid in seen_ids:
+                c += 1
+                qid = f"{base_id}_{c}"
+            seen_ids.add(qid)
+            plan_questions.append(PlanQuestionItem({
+                "id": qid,
+                "text": q["text"],
+                "category": q.get("category", "technical"),
+                "difficulty": q.get("difficulty", diff_tag),
+                "difficulty_tag": q.get("difficulty_tag", diff_tag),
+                "ideal_points": q.get("ideal_points", []),
+                "source": q.get("source", "bank")
+            }))
+
+        try:
+            from backend.db.database import record_asked_question
+            for q in plan_questions:
+                record_asked_question(
+                    role=role,
+                    question_text=q["text"],
+                    category=q.get("category", ""),
+                    difficulty=q.get("difficulty", diff_tag),
+                    device_id=device_id
+                )
+        except Exception:
+            pass
+
+        return PlanResult({
+            "role": role_name,
+            "level": level_label,
+            "bank_source": getattr(role_info, "bank_file", "custom"),
+            "questions": plan_questions,
+            "all_questions": plan_questions,
+            "effective_difficulty": effective_difficulty,
+            "resume_matched": True
+        })
+
+
 InterviewPlanner.plan = Planner.plan
+InterviewPlanner.plan_from_resume = Planner.plan_from_resume
+

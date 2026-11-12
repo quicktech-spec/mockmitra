@@ -14,6 +14,7 @@ class InterviewSession(Base):
     organization_id = Column(String(50), nullable=False, default="default_org", index=True)
     user_id = Column(String(50), nullable=False, default="default_user", index=True)
     device_id = Column(String(64), nullable=True, default="anonymous", index=True)
+    resume_id = Column(String(36), nullable=True, index=True)
     role = Column(String(50), nullable=False, default="Sales Executive")
     level = Column(String(20), nullable=False, default="fresher") # fresher, 1-3 years, senior
     language = Column(String(20), nullable=False, default="en") # en, hi
@@ -163,3 +164,15 @@ class OtpSession(Base):
     expires_at = Column(String(40), nullable=False)
     used = Column(Integer, default=0)
     created_at = Column(String(40), default=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class UserResume(Base):
+    __tablename__ = "user_resumes"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(50), nullable=False, index=True)
+    filename = Column(String(255), nullable=True)
+    raw_text = Column(Text, nullable=False)
+    parsed_json = Column(Text, nullable=True)
+    uploaded_at = Column(String(40), default=lambda: datetime.now(timezone.utc).isoformat())
+    is_active = Column(Integer, default=1, index=True)

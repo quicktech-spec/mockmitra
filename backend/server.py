@@ -7,7 +7,7 @@ import re
 import contextvars
 from typing import Optional, List
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header, Request
+from fastapi import FastAPI, WebSocket, HTTPException, status, Query, Header, Request, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse, FileResponse
@@ -28,6 +28,13 @@ from backend.db.database import (
     engine
 )
 from backend.ws_handler import InterviewWebSocketHandler
+from backend.resume import (
+    extract_text_from_file,
+    parse_resume_with_llm,
+    save_user_resume,
+    get_active_resume_for_user,
+    MAX_FILE_SIZE_BYTES
+)
 from backend.auth import (
     RequestOtpPayload,
     VerifyOtpPayload,
@@ -608,6 +615,88 @@ def api_dashboard(request: Request):
     db = SessionLocal()
     try:
         return get_user_dashboard_data(user, db)
+    finally:
+        db.close()
+
+
+# --------------------------------------------------------------------------
+# Resume Upload & Parsing (FEATURE-2)
+# --------------------------------------------------------------------------
+@app.post("/resume/upload")
+@app.post("/api/resume/upload")
+async def api_upload_resume(
+    request: Request,
+    file: UploadFile = File(...)
+):
+    user = get_authenticated_user(request)
+    if not file or not file.filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No file uploaded.")
+
+    content = await file.read()
+    if len(content) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"File exceeds maximum allowed size of 5MB ({len(content)} bytes)."
+        )
+
+    try:
+        raw_text = extract_text_from_file(file.filename, content)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    if not raw_text or not raw_text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not extract readable text from resume file."
+        )
+
+    # Call LLM to parse into structured JSON
+    parsed = parse_resume_with_llm(raw_text, settings=settings)
+
+    db = SessionLocal()
+    try:
+        resume_rec = save_user_resume(
+            db=db,
+            user_id=user.id,
+            filename=file.filename,
+            raw_text=raw_text,
+            parsed_json=parsed
+        )
+        return {
+            "id": resume_rec.id,
+            "filename": resume_rec.filename,
+            "raw_text": raw_text[:300],
+            "raw_text_length": len(raw_text),
+            "parsed_json": parsed
+        }
+    finally:
+        db.close()
+
+
+@app.get("/resume/me")
+@app.get("/api/resume/me")
+def api_get_my_resume(request: Request):
+    user = get_authenticated_user(request)
+    db = SessionLocal()
+    try:
+        active_resume = get_active_resume_for_user(db, user.id)
+        if not active_resume:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No active resume found for this candidate."
+            )
+        parsed_data = {}
+        if active_resume.parsed_json:
+            try:
+                parsed_data = json.loads(active_resume.parsed_json)
+            except Exception:
+                pass
+        return {
+            "id": active_resume.id,
+            "filename": active_resume.filename,
+            "uploaded_at": active_resume.uploaded_at,
+            "parsed_json": parsed_data
+        }
     finally:
         db.close()
 

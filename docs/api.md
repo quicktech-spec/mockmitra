@@ -214,6 +214,21 @@ Returns comprehensive dashboard data for authenticated user: user stats, recent 
 
 ---
 
+### 1.6 Resume Management & Personalization (FEATURE-2)
+
+#### `POST /resume/upload` and `POST /api/resume/upload`
+Uploads a candidate resume (PDF or DOCX, max 5MB), extracts raw text, parses experience/skills via LLM into structured JSON, and activates the resume.
+- **Headers**: `Authorization: Bearer <token>`
+- **Request Body**: `multipart/form-data` with `file`.
+- **Response**: `200 OK` with `{id, filename, raw_text, raw_text_length, parsed_json}`, `400 Bad Request` if file too large (>5MB) or invalid format.
+
+#### `GET /resume/me` and `GET /api/resume/me`
+Retrieves authenticated candidate's active parsed resume.
+- **Headers**: `Authorization: Bearer <token>`
+- **Response**: `200 OK` with `{id, filename, uploaded_at, parsed_json}`, `404 Not Found` if no active resume found.
+
+---
+
 ## 2. WebSocket Protocol (`/ws/interview/{session_id}`)
 
 ### 2.1 Connection Constraints & Limits

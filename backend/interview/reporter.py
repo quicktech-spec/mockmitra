@@ -17,7 +17,8 @@ def format_session_markdown(
     language: str,
     report: EvaluationReport,
     turns_summary: Optional[List[Dict[str, Any]]] = None,
-    difficulty_mode: Optional[str] = None
+    difficulty_mode: Optional[str] = None,
+    is_personalized: bool = False
 ) -> str:
     """Formats an exhaustive, elegant Markdown session report."""
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -55,7 +56,7 @@ def format_session_markdown(
 
 **Target Role:** {role}  
 **Seniority Level:** {level}  
-**Difficulty mode:** {diff_mode_display}  
+**Difficulty mode:** {diff_mode_display}  {f"\nQuestions personalized based on your resume  " if is_personalized else ""}
 **Language:** {language}  
 **Generated At:** {now_str}  
 **Coverage:** {report.coverage_summary}  
@@ -308,12 +309,13 @@ def save_session_report(
     language: str,
     report: EvaluationReport,
     turns_summary: Optional[List[Dict[str, Any]]] = None,
-    difficulty_mode: Optional[str] = None
+    difficulty_mode: Optional[str] = None,
+    is_personalized: bool = False
 ) -> str:
     """Saves the session markdown file to reports/session_<id>.md."""
     rep_dir = get_reports_dir()
     filepath = os.path.join(rep_dir, f"session_{session_id}.md")
-    content = format_session_markdown(session_id, role, level, language, report, turns_summary, difficulty_mode=difficulty_mode)
+    content = format_session_markdown(session_id, role, level, language, report, turns_summary, difficulty_mode=difficulty_mode, is_personalized=is_personalized)
     with open(filepath, "w", encoding="utf-8") as f:
         f.write(content)
     return filepath

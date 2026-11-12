@@ -47,6 +47,7 @@ class InterviewEngine:
         job_description: Optional[str] = "",
         profile: Optional[Any] = None,
         device_id: Optional[str] = None,
+        resume_json: Optional[dict] = None,
         **kwargs
     ):
         self.session_id = session_id
@@ -82,6 +83,8 @@ class InterviewEngine:
 
         self.difficulty_pools = {1: [], 2: [], 3: []}
         self.asked_questions = set()
+        self.resume_json = resume_json
+        self.is_personalized = bool(resume_json)
 
         # Plan / Question Bank initialization
         self.plan: Optional[InterviewPlan] = interview_plan
@@ -677,6 +680,22 @@ class InterviewEngine:
 
     def _load_question_bank(self, total_main_questions: int):
         """Loads question bank from data/questions/<bank_file>, or builds role-specific plan."""
+        if getattr(self, "resume_json", None):
+            target_n = total_main_questions if total_main_questions is not None else 4
+            resume_plan = self.planner.plan_from_resume(
+                role=self.role,
+                n_questions=target_n,
+                difficulty=self.difficulty_mode,
+                resume_json=self.resume_json,
+                device_id=self.device_id
+            )
+            self.main_questions = [
+                q["text"] if isinstance(q, dict) else getattr(q, "text", str(q))
+                for q in resume_plan["questions"]
+            ]
+            self.bank_source = resume_plan.get("bank_source", getattr(self, "bank_source", "bank"))
+            self.is_personalized = True
+            return
         from backend.interview.roles import resolve_role, get_role_or_raise
         role_info = resolve_role(self.role)
         if role_info is None:
