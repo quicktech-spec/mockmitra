@@ -8,7 +8,7 @@ const fs = require('fs');
     headless: true
   });
   const context = await browser.newContext({
-    viewport: { width: 480, height: 960 },
+    viewport: { width: 1200, height: 800 },
     deviceScaleFactor: 2
   });
   const page = await context.newPage();

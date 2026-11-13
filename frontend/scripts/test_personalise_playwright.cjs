@@ -105,6 +105,10 @@ async function waitForServer(port, maxRetries = 30) {
     // -------------------------------------------------------------------------
     console.log('[Test 1] Inspecting Start Screen personalisation controls...');
     await page.goto('http://127.0.0.1:5173', { waitUntil: 'networkidle' });
+    const continueBtn = page.getByRole('button', { name: /Continue/i });
+    if (await continueBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await continueBtn.click();
+    }
 
     // Verify "Personalise (optional)" toggle is visible
     const personaliseToggle = page.locator('[data-testid="personalise-toggle"]');

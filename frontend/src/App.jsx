@@ -60,7 +60,7 @@ const ROLES = [
 
 export default function App() {
   // Navigation / Screen state: 'START' | 'INTERVIEW' | 'END'
-  const [screen, setScreen] = useState('START');
+  const [screen, setScreen] = useState('ROLE_SELECT');
   const [authToken, setAuthToken] = useState(() => {
     try {
       return localStorage.getItem('auth_token') || null;
@@ -108,12 +108,12 @@ export default function App() {
     setCurrentUser(null);
     localStorage.removeItem('auth_token');
     localStorage.removeItem('user_info');
-    setScreen('START');
+    setScreen('ROLE_SELECT');
   };
 
   // Setup form choices
   const [role, setRole] = useState('Sales Executive');
-  const [selectedRole, setSelectedRole] = useState('sales');
+  const [selectedRole, setSelectedRole] = useState('sales_executive');
   const [selectedDifficulty, setSelectedDifficulty] = useState('standard');
   const [level, setLevel] = useState('1-3 years');
   const [language, setLanguage] = useState(() => {
@@ -344,6 +344,10 @@ export default function App() {
   // Expose window.__setUIState for test harnesses
   useEffect(() => {
     window.__setUIState = (st) => {
+      if (st === 'setup') {
+        setScreen('START');
+        return;
+      }
       if (st === 'language_select') {
         setScreen('LANGUAGE_SELECT');
         return;
@@ -404,7 +408,7 @@ export default function App() {
         setIsMicDenied(false);
         setShowEndConfirmation(false);
         setProviderNotice('');
-        setScreen('START');
+        setScreen('ROLE_SELECT');
       } else if (st === 'report_completed') {
         setIsLoadingSession(false);
         setIsMicDenied(false);
@@ -1381,7 +1385,7 @@ export default function App() {
 
         {/* SCREEN: PRACTICE HISTORY */}
         {screen === 'HISTORY' && (
-          <PracticeHistoryView onBack={() => setScreen('START')} />
+          <PracticeHistoryView onBack={() => setScreen('ROLE_SELECT')} />
         )}
 
         {/* SCREEN: LOGIN (FEATURE-1) */}
@@ -1512,46 +1516,19 @@ export default function App() {
           </div>
         )}
 
-        {/* SCREEN 1: START */}
-        {(screen === 'START' || screen === 'ROLE_SELECT') && !isLoadingSession && (
+        {/* SCREEN: ROLE_SELECT */}
+        {screen === 'ROLE_SELECT' && !isLoadingSession && (
           <div className="start-card app-container">
             <div className="header-bar">
               <span className="app-name">MockMitra</span>
               <span className="screen-label">SELECT ROLE</span>
             </div>
-            {isMicDenied && (
-              <div className="mic-denied-card" role="alert" data-testid="mic-denied-state">
-                <div className="mic-denied-icon" aria-hidden="true">🎤</div>
-                <h2 className="mic-denied-title">Microphone Access Denied</h2>
-                <p className="mic-denied-desc">
-                  We need access to your microphone so you can speak your answers during the practice interview.
-                </p>
-                <div className="mic-denied-steps">
-                  <span className="mic-denied-steps-title">How to fix this:</span>
-                  <ol>
-                    <li>Click the lock or camera/microphone icon in your browser's address bar.</li>
-                    <li>Change <strong>Microphone</strong> from <em>Block</em> to <em>Allow</em>.</li>
-                    <li>Reload this page or click below to retry your connection.</li>
-                  </ol>
-                </div>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => {
-                    setIsMicDenied(false);
-                    startMicCheck();
-                  }}
-                  aria-label="Retry Microphone Access"
-                >
-                  Retry Microphone Access
-                </button>
-              </div>
-            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <h1 className="screen-title start-title">Mock Interview Setup</h1>
+                <h1 className="screen-title start-title">Select Your Role</h1>
                 <p className="screen-subtitle start-subtitle">
-                  Practice tailored, role-specific behavioral and technical mock interviews in real time with conversational voice feedback.
+                  Choose the target role you want to practice for.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1587,239 +1564,335 @@ export default function App() {
               </div>
             </div>
 
-            <div className="form-grid">
-              <input type="hidden" id="role-input" value={role} onChange={(e) => setRole(e.target.value)} />
-              <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                <div className="role-grid">
-                  {ROLES.map(r => (
-                    <div
-                      key={r.id}
-                      className={`role-card${selectedRole === r.id ? ' selected' : ''}`}
-                      onClick={() => {
-                        setSelectedRole(r.id);
-                        setRole(r.label);
-                      }}
-                    >
-                      <div className="role-emoji">{r.emoji}</div>
-                      <div className="role-name">{r.label}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            <input type="hidden" id="role-input" value={role} onChange={(e) => setRole(e.target.value)} />
 
-              {/* Hidden select elements for test/DOM compatibility */}
-              <div style={{ display: 'none' }}>
-                <select id="level-select" value={level} onChange={(e) => setLevel(e.target.value)}>
-                  <option value="Fresher">Fresher (0-1 yrs)</option>
-                  <option value="1-3 years">1-3 years</option>
-                  <option value="Senior">Senior (3+ yrs)</option>
-                </select>
-                <select id="lang-select" value={language} onChange={(e) => handleSelectLanguage(e.target.value)}>
-                  <option value="English">English 🇬🇧</option>
-                  <option value="Hinglish">Hinglish 🇮🇳</option>
-                </select>
-                <select id="duration-select" value={duration} onChange={(e) => setDuration(e.target.value)}>
-                  <option value="5 minutes">5 minutes</option>
-                  <option value="10 minutes">10 minutes</option>
-                  <option value="15 minutes">15 minutes</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Difficulty Mode 4-Chip Selector */}
-            <div className="form-group" style={{ marginTop: '16px' }}>
-              <label className="form-label">Difficulty Mode</label>
-              <div className="chips-row">
-                {[
-                  { id: 'fresher', label: 'Fresher', desc: '0–1 year experience' },
-                  { id: 'standard', label: '1–3 Years', desc: 'Mid-level questions' },
-                  { id: 'senior', label: 'Senior', desc: '3+ years experience' }
-                ].map(d => (
-                  <div
-                    key={d.id}
-                    data-testid={`chip-${d.id}`}
-                    className={`difficulty-chip${selectedDifficulty === d.id ? ' selected' : ''}`}
-                    onClick={() => {
-                      setSelectedDifficulty(d.id);
-                      if (d.id === 'fresher') setLevel('Fresher');
-                      else if (d.id === 'standard') setLevel('1-3 years');
-                      else if (d.id === 'senior') setLevel('Senior');
-                      setDifficultyMode(d.id);
-                    }}
-                  >
-                    <div className="chip-title">{d.label}</div>
-                    <div className="chip-desc">{d.desc}</div>
-                  </div>
-                ))}
-              </div>
-              <p className="difficulty-helper-text" data-testid="difficulty-helper-text">
-                {DIFFICULTY_MODES.find((m) => m.id === difficultyMode)?.helperText}
-              </p>
-            </div>
-
-            {/* Personalise (optional) Section */}
-            <div className="form-group personalise-section" style={{ marginTop: '16px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  cursor: 'pointer',
-                  padding: '10px 14px',
-                  background: 'rgba(255, 255, 255, 0.03)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  borderRadius: '8px'
-                }}
-                onClick={() => setIsPersonaliseOpen((prev) => !prev)}
-                data-testid="personalise-toggle"
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '1.0rem' }}>✨</span>
-                  <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Personalise (optional)</span>
-                  {(resumeText || jobDescription) && (
-                    <span style={{ fontSize: '0.75rem', background: 'var(--accent-teal)', color: '#0F172A', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>Active</span>
-                  )}
-                </div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {isPersonaliseOpen ? '▲ Hide' : '▼ Expand'}
-                </span>
-              </div>
-
-              {isPersonaliseOpen && (
-                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px', padding: '12px 14px', background: 'rgba(0,0,0,0.15)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                  <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--accent-teal)', lineHeight: 1.4 }} data-testid="personalise-privacy-note">
-                    Your text is used once to pick questions; only extracted skills are kept.
-                  </p>
-
-                  {/* Resume text textarea */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                      <label className="form-label" htmlFor="resume-input" style={{ marginBottom: 0, fontSize: '0.85rem' }}>Resume Text (Optional)</label>
-                      <span style={{ fontSize: '0.75rem', color: resumeText.length > 5500 ? 'var(--accent-orange)' : 'var(--text-secondary)' }} data-testid="resume-counter">
-                        {resumeText.length} / 6000
-                      </span>
-                    </div>
-                    <textarea
-                      id="resume-input"
-                      data-testid="resume-input"
-                      className="textarea-input"
-                      rows="3"
-                      maxLength={6000}
-                      placeholder="Paste your resume or CV summary (skills, projects, experience)..."
-                      value={resumeText}
-                      onChange={(e) => setResumeText(e.target.value.slice(0, 6000))}
-                    />
-                  </div>
-
-                  {/* Job description textarea */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                      <label className="form-label" htmlFor="jd-input" style={{ marginBottom: 0, fontSize: '0.85rem' }}>Job Description (Optional)</label>
-                      <span style={{ fontSize: '0.75rem', color: jobDescription.length > 5500 ? 'var(--accent-orange)' : 'var(--text-secondary)' }} data-testid="jd-counter">
-                        {jobDescription.length} / 6000
-                      </span>
-                    </div>
-                    <textarea
-                      id="jd-input"
-                      data-testid="jd-input"
-                      className="textarea-input"
-                      rows="3"
-                      maxLength={6000}
-                      placeholder="Paste the job description, key responsibilities, or target role requirements..."
-                      value={jobDescription}
-                      onChange={(e) => setJobDescription(e.target.value.slice(0, 6000))}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Voice Picker */}
-            <div className="form-group voice-picker-container" data-testid="voice-picker-panel" style={{ marginTop: '0.8rem', marginBottom: '0.8rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                <label className="form-label" htmlFor="voice-select" style={{ marginBottom: 0, fontWeight: 600 }}>
-                  Interviewer Voice
-                </label>
-                <button
-                  type="button"
-                  className="btn-secondary voice-preview-btn"
-                  data-testid="voice-preview-btn"
-                  style={{ padding: '0.25rem 0.65rem', fontSize: '0.8rem', cursor: 'pointer' }}
-                  onClick={() => handlePreviewVoice(selectedVoice)}
+            <div className="role-grid">
+              {ROLES.map(r => (
+                <div
+                  key={r.id}
+                  className={`role-card${selectedRole === r.id ? ' selected' : ''}`}
+                  onClick={() => {
+                    setSelectedRole(r.id);
+                    setRole(r.label);
+                  }}
                 >
-                  {previewPlaying === selectedVoice ? 'Playing...' : 'Preview Voice'}
-                </button>
-              </div>
-              <select
-                id="voice-select"
-                data-testid="voice-select"
-                className="form-select"
-                value={selectedVoice}
-                onChange={(e) => handleSelectVoice(e.target.value)}
-                style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid var(--border-color, #ccc)' }}
-              >
-                {AVAILABLE_VOICES.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+                  <div className="role-emoji">{r.emoji}</div>
+                  <div className="role-name">{r.label}</div>
+                </div>
+              ))}
             </div>
 
-            {/* Mic Pre-Check */}
-            <div className="mic-check-panel">
-              <div className="mic-check-header">
-                <span className="mic-check-label">Microphone Verification</span>
-                {!isMicChecking ? (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!selectedRole}
+              onClick={() => setScreen('START')}
+            >
+              Continue →
+            </button>
+          </div>
+        )}
+
+        {/* SCREEN 1: START (SETUP) */}
+        {screen === 'START' && !isLoadingSession && (
+          <div className="start-card app-container">
+            <div className="header-bar">
+              <span className="app-name">MockMitra</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {authToken && currentUser ? (
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={startMicCheck}
+                    onClick={() => setScreen('DASHBOARD')}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontWeight: 600, fontSize: '0.85rem' }}
                   >
-                    Test Microphone
+                    👤 Dashboard
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={stopMicCheck}
+                    onClick={() => setScreen('LOGIN')}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontWeight: 600, fontSize: '0.85rem' }}
                   >
-                    Stop Test
+                    🔐 Login
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn-secondary my-practice-btn"
+                  onClick={() => setScreen('HISTORY')}
+                  aria-label="My Practice"
+                  data-testid="my-practice-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontWeight: 600, fontSize: '0.85rem' }}
+                >
+                  📋 My Practice
+                </button>
+                <span className="screen-label">SETUP</span>
               </div>
-              <div className="mic-meter-track" role="meter" aria-valuenow={Math.round(micCheckLevel * 100)} aria-valuemin="0" aria-valuemax="100" aria-label="Microphone volume level">
-                <div
-                  className="mic-meter-fill"
-                  style={{ width: `${Math.round(micCheckLevel * 100)}%` }}
-                />
-              </div>
-              {micError && <p style={{ color: 'var(--accent-red)', fontSize: '0.8rem' }}>{micError}</p>}
             </div>
 
-            {/* Consent Box */}
-            <div className="consent-container">
-              <input
-                type="checkbox"
-                id="consent-check"
-                className="consent-checkbox"
-                checked={hasConsented}
-                onChange={(e) => setHasConsented(e.target.checked)}
-              />
-              <label htmlFor="consent-check" className="consent-text">
-                My voice will be recorded and turned into text for this practice interview. I can delete my data at any time.
-              </label>
+            {/* Selected role display chip */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', padding: '10px 14px', background: 'rgba(108,99,255,0.1)', borderRadius: '10px', border: '1px solid rgba(108,99,255,0.3)' }}>
+              <span style={{ fontSize: '24px' }}>{ROLES.find(r => r.id === selectedRole)?.emoji || '💼'}</span>
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{role}</span>
+              <button
+                type="button"
+                onClick={() => setScreen('ROLE_SELECT')}
+                style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}
+              >
+                Change Role
+              </button>
             </div>
 
-            {/* Start Button */}
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!hasConsented}
-              onClick={handleStartInterview}
-            >
-              {isHinglish ? 'Interview Shuru Karein' : 'Start Practice Interview'}
-            </button>
+            {isMicDenied && (
+              <div className="mic-denied-card" role="alert" data-testid="mic-denied-state">
+                <div className="mic-denied-icon" aria-hidden="true">🎤</div>
+                <h2 className="mic-denied-title">Microphone Access Denied</h2>
+                <p className="mic-denied-desc">
+                  We need access to your microphone so you can speak your answers during the practice interview.
+                </p>
+                <div className="mic-denied-steps">
+                  <span className="mic-denied-steps-title">How to fix this:</span>
+                  <ol>
+                    <li>Click the lock or camera/microphone icon in your browser's address bar.</li>
+                    <li>Change <strong>Microphone</strong> from <em>Block</em> to <em>Allow</em>.</li>
+                    <li>Reload this page or click below to retry your connection.</li>
+                  </ol>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setIsMicDenied(false);
+                    startMicCheck();
+                  }}
+                  aria-label="Retry Microphone Access"
+                >
+                  Retry Microphone Access
+                </button>
+              </div>
+            )}
+
+            {/* Hidden select elements for test/DOM compatibility */}
+            <div style={{ display: 'none' }}>
+              <select id="level-select" value={level} onChange={(e) => setLevel(e.target.value)}>
+                <option value="Fresher">Fresher (0-1 yrs)</option>
+                <option value="1-3 years">1-3 years</option>
+                <option value="Senior">Senior (3+ yrs)</option>
+              </select>
+              <select id="lang-select" value={language} onChange={(e) => handleSelectLanguage(e.target.value)}>
+                <option value="English">English 🇬🇧</option>
+                <option value="Hinglish">Hinglish 🇮🇳</option>
+              </select>
+              <select id="duration-select" value={duration} onChange={(e) => setDuration(e.target.value)}>
+                <option value="5 minutes">5 minutes</option>
+                <option value="10 minutes">10 minutes</option>
+                <option value="15 minutes">15 minutes</option>
+              </select>
+            </div>
+
+            <div className="setup-two-col">
+              <div>
+                {/* Difficulty Mode 4-Chip Selector */}
+                <div className="form-group">
+                  <label className="form-label">Difficulty Mode</label>
+                  <div className="chips-row">
+                    {[
+                      { id: 'fresher', label: 'Fresher', desc: '0–1 year experience' },
+                      { id: 'standard', label: '1–3 Years', desc: 'Mid-level questions' },
+                      { id: 'senior', label: 'Senior', desc: '3+ years experience' }
+                    ].map(d => (
+                      <div
+                        key={d.id}
+                        data-testid={`chip-${d.id}`}
+                        className={`difficulty-chip${selectedDifficulty === d.id ? ' selected' : ''}`}
+                        onClick={() => {
+                          setSelectedDifficulty(d.id);
+                          if (d.id === 'fresher') setLevel('Fresher');
+                          else if (d.id === 'standard') setLevel('1-3 years');
+                          else if (d.id === 'senior') setLevel('Senior');
+                          setDifficultyMode(d.id);
+                        }}
+                      >
+                        <div className="chip-title">{d.label}</div>
+                        <div className="chip-desc">{d.desc}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="difficulty-helper-text" data-testid="difficulty-helper-text">
+                    {DIFFICULTY_MODES.find((m) => m.id === difficultyMode)?.helperText}
+                  </p>
+                </div>
+
+                {/* Personalise (optional) Section */}
+                <div className="form-group personalise-section" style={{ marginTop: '16px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                      padding: '10px 14px',
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: '8px'
+                    }}
+                    onClick={() => setIsPersonaliseOpen((prev) => !prev)}
+                    data-testid="personalise-toggle"
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '1.0rem' }}>✨</span>
+                      <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Personalise (optional)</span>
+                      {(resumeText || jobDescription) && (
+                        <span style={{ fontSize: '0.75rem', background: 'var(--accent-teal)', color: '#0F172A', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>Active</span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      {isPersonaliseOpen ? '▲ Hide' : '▼ Expand'}
+                    </span>
+                  </div>
+
+                  {isPersonaliseOpen && (
+                    <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px', padding: '12px 14px', background: 'rgba(0,0,0,0.15)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--accent-teal)', lineHeight: 1.4 }} data-testid="personalise-privacy-note">
+                        Your text is used once to pick questions; only extracted skills are kept.
+                      </p>
+
+                      {/* Resume text textarea */}
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                          <label className="form-label" htmlFor="resume-input" style={{ marginBottom: 0, fontSize: '0.85rem' }}>Resume Text (Optional)</label>
+                          <span style={{ fontSize: '0.75rem', color: resumeText.length > 5500 ? 'var(--accent-orange)' : 'var(--text-secondary)' }} data-testid="resume-counter">
+                            {resumeText.length} / 6000
+                          </span>
+                        </div>
+                        <textarea
+                          id="resume-input"
+                          data-testid="resume-input"
+                          className="textarea-input"
+                          rows="3"
+                          maxLength={6000}
+                          placeholder="Paste your resume or CV summary (skills, projects, experience)..."
+                          value={resumeText}
+                          onChange={(e) => setResumeText(e.target.value.slice(0, 6000))}
+                        />
+                      </div>
+
+                      {/* Job description textarea */}
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                          <label className="form-label" htmlFor="jd-input" style={{ marginBottom: 0, fontSize: '0.85rem' }}>Job Description (Optional)</label>
+                          <span style={{ fontSize: '0.75rem', color: jobDescription.length > 5500 ? 'var(--accent-orange)' : 'var(--text-secondary)' }} data-testid="jd-counter">
+                            {jobDescription.length} / 6000
+                          </span>
+                        </div>
+                        <textarea
+                          id="jd-input"
+                          data-testid="jd-input"
+                          className="textarea-input"
+                          rows="3"
+                          maxLength={6000}
+                          placeholder="Paste the job description, key responsibilities, or target role requirements..."
+                          value={jobDescription}
+                          onChange={(e) => setJobDescription(e.target.value.slice(0, 6000))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                {/* Voice Picker */}
+                <div className="form-group voice-picker-container" data-testid="voice-picker-panel" style={{ marginBottom: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                    <label className="form-label" htmlFor="voice-select" style={{ marginBottom: 0, fontWeight: 600 }}>
+                      Interviewer Voice
+                    </label>
+                    <button
+                      type="button"
+                      className="btn-secondary voice-preview-btn"
+                      data-testid="voice-preview-btn"
+                      style={{ padding: '0.25rem 0.65rem', fontSize: '0.8rem', cursor: 'pointer' }}
+                      onClick={() => handlePreviewVoice(selectedVoice)}
+                    >
+                      {previewPlaying === selectedVoice ? 'Playing...' : 'Preview Voice'}
+                    </button>
+                  </div>
+                  <select
+                    id="voice-select"
+                    data-testid="voice-select"
+                    className="form-select"
+                    value={selectedVoice}
+                    onChange={(e) => handleSelectVoice(e.target.value)}
+                    style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid var(--border-color, #ccc)' }}
+                  >
+                    {AVAILABLE_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Mic Pre-Check */}
+                <div className="mic-check-panel" style={{ marginBottom: '16px' }}>
+                  <div className="mic-check-header">
+                    <span className="mic-check-label">Microphone Verification</span>
+                    {!isMicChecking ? (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={startMicCheck}
+                      >
+                        Test Microphone
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={stopMicCheck}
+                      >
+                        Stop Test
+                      </button>
+                    )}
+                  </div>
+                  <div className="mic-meter-track" role="meter" aria-valuenow={Math.round(micCheckLevel * 100)} aria-valuemin="0" aria-valuemax="100" aria-label="Microphone volume level">
+                    <div
+                      className="mic-meter-fill"
+                      style={{ width: `${Math.round(micCheckLevel * 100)}%` }}
+                    />
+                  </div>
+                  {micError && <p style={{ color: 'var(--accent-red)', fontSize: '0.8rem' }}>{micError}</p>}
+                </div>
+
+                {/* Consent Box */}
+                <div className="consent-container" style={{ marginBottom: '16px' }}>
+                  <input
+                    type="checkbox"
+                    id="consent-check"
+                    className="consent-checkbox"
+                    checked={hasConsented}
+                    onChange={(e) => setHasConsented(e.target.checked)}
+                  />
+                  <label htmlFor="consent-check" className="consent-text">
+                    My voice will be recorded and turned into text for this practice interview. I can delete my data at any time.
+                  </label>
+                </div>
+
+                {/* Start Button */}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={!hasConsented}
+                  onClick={handleStartInterview}
+                  style={{ marginTop: '8px' }}
+                >
+                  {isHinglish ? 'Interview Shuru Karein' : 'Start Practice Interview'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

@@ -111,6 +111,10 @@ async function waitForServer(port, maxRetries = 35) {
   try {
     console.log('[Test 1] Navigating to app and mounting report with delivery analytics...');
     await page.goto('http://127.0.0.1:5173', { waitUntil: 'networkidle' });
+    const continueBtn = page.getByRole('button', { name: /Continue/i });
+    if (await continueBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await continueBtn.click();
+    }
 
     // Check consent checkbox and click start to initialize WS client
     const consentCheck = page.locator('#consent-check');

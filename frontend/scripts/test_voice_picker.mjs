@@ -72,6 +72,10 @@ async function runTest() {
 
   try {
     await page.goto(`http://127.0.0.1:${port}`);
+    const continueBtn = page.getByRole('button', { name: /Continue/i });
+    if (await continueBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await continueBtn.click();
+    }
     await page.waitForSelector('[data-testid="voice-picker-panel"]', { timeout: 5000 });
 
     const select = page.locator('#voice-select');

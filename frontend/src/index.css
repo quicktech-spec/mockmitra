@@ -61,6 +61,50 @@ body {
   padding: 0 16px 40px;
 }
 
+/* ── Desktop Layout ── */
+@media (min-width: 768px) {
+  .app-container {
+    max-width: 900px;
+    padding: 0 32px 40px;
+  }
+
+  .role-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+
+  .chips-row {
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .difficulty-chip {
+    flex: 1;
+  }
+
+  .language-grid {
+    grid-template-columns: 1fr 1fr;
+    max-width: 480px;
+  }
+
+  .setup-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-container {
+    max-width: 1000px;
+  }
+
+  .role-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
 /* ── Header Bar ── */
 .header-bar {
   display: flex;
@@ -568,4 +612,9 @@ body {
 .otp-box:focus {
   border-color: rgba(108,99,255,0.6);
   box-shadow: 0 0 0 3px rgba(108,99,255,0.15);
+}
+
+/* Force emoji font */
+.role-emoji, .lang-flag, .upload-icon {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
