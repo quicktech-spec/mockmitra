@@ -147,23 +147,12 @@ export default function LoginView({ onLoginSuccess, onSkip }) {
   };
 
   return (
-    <div className="login-screen-wrapper" style={{
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      flex: 1,
-      padding: '40px 16px'
-    }}>
-      <div className="login-card" style={{
-        background: 'var(--bg-surface, #121826)',
-        border: '1px solid var(--border-subtle, #1E293B)',
-        borderRadius: '16px',
-        padding: '36px 28px',
-        maxWidth: '440px',
-        width: '100%',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.45)',
-        textAlign: 'center'
-      }}>
+    <div className="app-container" data-testid="login-screen">
+      <div className="header-bar">
+        <span className="app-name">MockMitra</span>
+        <span className="screen-label">LOGIN</span>
+      </div>
+      <div className="login-card">
         {/* Logo / Badge */}
         <div style={{
           width: '56px',

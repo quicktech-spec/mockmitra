@@ -131,7 +131,11 @@ export default function PracticeHistoryView({ onBack }) {
   };
 
   return (
-    <div className="practice-history-container" data-testid="practice-history-screen" style={{ width: '100%', maxWidth: '860px', margin: '0 auto', padding: '16px 12px' }}>
+    <div className="app-container practice-history-container" data-testid="practice-history-screen" style={{ width: '100%', maxWidth: '860px', margin: '0 auto', padding: '16px 12px' }}>
+      <div className="header-bar">
+        <span className="app-name">MockMitra</span>
+        <span className="screen-label">HISTORY</span>
+      </div>
       {/* Top Navigation */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
         <button

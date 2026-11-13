@@ -44,6 +44,20 @@ const DIFFICULTY_MODES = [
   }
 ];
 
+const ROLES = [
+  { id: 'accountant',        label: 'Accountant',        emoji: '💼' },
+  { id: 'software_engineer', label: 'Software Developer', emoji: '💻' },
+  { id: 'data_analyst',      label: 'Data Analyst',       emoji: '📊' },
+  { id: 'product_manager',   label: 'Product Manager',    emoji: '🎯' },
+  { id: 'hr_manager',        label: 'HR Manager',         emoji: '👥' },
+  { id: 'marketing',         label: 'Marketing',          emoji: '📢' },
+  { id: 'sales_executive',   label: 'Sales Executive',    emoji: '💰' },
+  { id: 'operations',        label: 'Operations',         emoji: '⚙️' },
+  { id: 'finance',           label: 'Finance',            emoji: '📈' },
+  { id: 'business_analyst',  label: 'Business Analyst',   emoji: '🔍' },
+  { id: 'customer_support',  label: 'Customer Support',   emoji: '🎧' },
+];
+
 export default function App() {
   // Navigation / Screen state: 'START' | 'INTERVIEW' | 'END'
   const [screen, setScreen] = useState('START');
@@ -99,6 +113,8 @@ export default function App() {
 
   // Setup form choices
   const [role, setRole] = useState('Sales Executive');
+  const [selectedRole, setSelectedRole] = useState('sales');
+  const [selectedDifficulty, setSelectedDifficulty] = useState('standard');
   const [level, setLevel] = useState('1-3 years');
   const [language, setLanguage] = useState(() => {
     try {
@@ -1350,79 +1366,7 @@ export default function App() {
   const currentStateMeta = STATE_METADATA[interviewState] || STATE_METADATA[INTERVIEW_STATES.IDLE];
 
   return (
-    <div className="app-container">
-      {/* Header */}
-      <header className="app-header">
-        <div className="brand-title" style={{ cursor: 'pointer' }} onClick={() => setScreen('START')}>AI Voice Interviewer</div>
-        {screen === 'INTERVIEW' ? (
-          <div className="top-bar-meta">
-            <span className="badge-tag">
-              {role} &bull; {level}
-            </span>
-            {isPersonalized && (
-              <span className="badge-tag" style={{ background: 'rgba(108, 99, 255, 0.25)', border: '1px solid #6C63FF', color: '#FFFFFF' }}>
-                📄 Personalized
-              </span>
-            )}
-            <span className="badge-tag">
-              Question {questionIndex} of {totalQuestions}{isFollowup ? ' - follow-up' : ''}
-            </span>
-            {isDebugMode && (
-              <span className="badge-tag difficulty-tag" data-testid="difficulty">
-                Difficulty {difficulty}
-              </span>
-            )}
-            <span className="timer-display" role="timer" aria-label="Elapsed Time">
-              {formatTimer(timerSeconds)}
-            </span>
-            <span className={`connection-pill ${connectionStatus}`}>
-              {connectionStatus === 'connected' ? '● Live' : connectionStatus === 'reconnecting' ? '⟳ Reconnecting...' : 'Connecting...'}
-            </span>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            {authToken && currentUser ? (
-              <button
-                type="button"
-                onClick={() => setScreen('DASHBOARD')}
-                style={{
-                  background: 'rgba(108, 99, 255, 0.15)',
-                  border: '1px solid rgba(108, 99, 255, 0.4)',
-                  color: '#FFFFFF',
-                  borderRadius: '20px',
-                  padding: '6px 14px',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                <span>👤</span>
-                <span>{currentUser.name || 'Dashboard'}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setScreen('LOGIN')}
-                style={{
-                  background: '#6C63FF',
-                  border: 'none',
-                  color: '#FFFFFF',
-                  borderRadius: '6px',
-                  padding: '6px 14px',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                Login
-              </button>
-            )}
-          </div>
-        )}
-      </header>
+    <div className="app-root">
 
       {/* Main Content Areas */}
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
@@ -1464,7 +1408,7 @@ export default function App() {
         )}
 
         {/* SCREEN: RESUME UPLOAD (FEATURE-2) */}
-        {screen === 'RESUME_UPLOAD' && (
+        {(screen === 'RESUME_UPLOAD' || screen === 'RESUME') && (
           <ResumeUploadView
             token={authToken}
             role={role}
@@ -1482,7 +1426,11 @@ export default function App() {
 
         {/* SCREEN: LANGUAGE SELECT (FEATURE-3) */}
         {screen === 'LANGUAGE_SELECT' && (
-          <div className="start-card" data-testid="language-select-screen" style={{ maxWidth: '560px', margin: '40px auto', textAlign: 'center' }}>
+          <div className="start-card app-container" data-testid="language-select-screen" style={{ maxWidth: '560px', margin: '40px auto', textAlign: 'center' }}>
+            <div className="header-bar">
+              <span className="app-name">MockMitra</span>
+              <span className="screen-label">LANGUAGE</span>
+            </div>
             <h1 className="start-title" style={{ fontSize: '1.6rem', marginBottom: '8px' }}>
               Select Interview Language
             </h1>
@@ -1490,50 +1438,25 @@ export default function App() {
               Choose your preferred language for this practice interview.
             </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '28px' }}>
-              <button
-                type="button"
+            <div className="language-grid">
+              <div
+                className={`language-card${!isHinglish ? ' selected' : ''}`}
                 data-testid="lang-option-english"
-                className={`difficulty-chip ${!isHinglish ? 'selected' : ''}`}
-                style={{
-                  padding: '24px 16px',
-                  borderRadius: '12px',
-                  border: !isHinglish ? '2px solid #6C63FF' : '1px solid var(--border-subtle)',
-                  background: !isHinglish ? 'rgba(108, 99, 255, 0.15)' : 'var(--bg-surface)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}
                 onClick={() => handleSelectLanguage('English')}
               >
-                <span style={{ fontSize: '2rem' }}>🇬🇧</span>
-                <span style={{ fontWeight: 600, fontSize: '1.1rem', color: 'var(--text-primary)' }}>English 🇬🇧</span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Indian Accent</span>
-              </button>
-
-              <button
-                type="button"
+                <div className="lang-flag">🇬🇧</div>
+                <div className="lang-name">English</div>
+                <div className="lang-desc">Indian Accent</div>
+              </div>
+              <div
+                className={`language-card${isHinglish ? ' selected' : ''}`}
                 data-testid="lang-option-hinglish"
-                className={`difficulty-chip ${isHinglish ? 'selected' : ''}`}
-                style={{
-                  padding: '24px 16px',
-                  borderRadius: '12px',
-                  border: isHinglish ? '2px solid #6C63FF' : '1px solid var(--border-subtle)',
-                  background: isHinglish ? 'rgba(108, 99, 255, 0.15)' : 'var(--bg-surface)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}
                 onClick={() => handleSelectLanguage('Hinglish')}
               >
-                <span style={{ fontSize: '2rem' }}>🇮🇳</span>
-                <span style={{ fontWeight: 600, fontSize: '1.1rem', color: 'var(--text-primary)' }}>Hinglish 🇮🇳</span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Hindi + English Mix</span>
-              </button>
+                <div className="lang-flag">🇮🇳</div>
+                <div className="lang-name">Hinglish</div>
+                <div className="lang-desc">Hindi + English Mix</div>
+              </div>
             </div>
 
             <button
@@ -1547,9 +1470,55 @@ export default function App() {
           </div>
         )}
 
+        {/* SCREEN: DIFFICULTY */}
+        {screen === 'DIFFICULTY' && (
+          <div className="app-container" data-testid="difficulty-screen">
+            <div className="header-bar">
+              <span className="app-name">MockMitra</span>
+              <span className="screen-label">DIFFICULTY</span>
+            </div>
+            <h1 className="screen-title">Select Difficulty</h1>
+            <p className="screen-subtitle">Choose your experience level to calibrate question depth.</p>
+            <div className="chips-row">
+              {[
+                { id: 'fresher', label: 'Fresher', desc: '0–1 year experience' },
+                { id: 'standard', label: '1–3 Years', desc: 'Mid-level questions' },
+                { id: 'senior', label: 'Senior', desc: '3+ years experience' }
+              ].map(d => (
+                <div
+                  key={d.id}
+                  data-testid={`chip-${d.id}`}
+                  className={`difficulty-chip${selectedDifficulty === d.id ? ' selected' : ''}`}
+                  onClick={() => {
+                    setSelectedDifficulty(d.id);
+                    if (d.id === 'fresher') setLevel('Fresher');
+                    else if (d.id === 'standard') setLevel('1-3 years');
+                    else if (d.id === 'senior') setLevel('Senior');
+                    setDifficultyMode(d.id);
+                  }}
+                >
+                  <div className="chip-title">{d.label}</div>
+                  <div className="chip-desc">{d.desc}</div>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setScreen('START')}
+            >
+              Continue to Interview Setup →
+            </button>
+          </div>
+        )}
+
         {/* SCREEN 1: START */}
-        {screen === 'START' && !isLoadingSession && (
-          <div className="start-card">
+        {(screen === 'START' || screen === 'ROLE_SELECT') && !isLoadingSession && (
+          <div className="start-card app-container">
+            <div className="header-bar">
+              <span className="app-name">MockMitra</span>
+              <span className="screen-label">SELECT ROLE</span>
+            </div>
             {isMicDenied && (
               <div className="mic-denied-card" role="alert" data-testid="mic-denied-state">
                 <div className="mic-denied-icon" aria-hidden="true">🎤</div>
@@ -1580,8 +1549,8 @@ export default function App() {
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <h1 className="start-title">Mock Interview Setup</h1>
-                <p className="start-subtitle">
+                <h1 className="screen-title start-title">Mock Interview Setup</h1>
+                <p className="screen-subtitle start-subtitle">
                   Practice tailored, role-specific behavioral and technical mock interviews in real time with conversational voice feedback.
                 </p>
               </div>
@@ -1619,78 +1588,37 @@ export default function App() {
             </div>
 
             <div className="form-grid">
+              <input type="hidden" id="role-input" value={role} onChange={(e) => setRole(e.target.value)} />
               <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                <label className="form-label" htmlFor="role-input">Target Role (Any Role)</label>
-                <input
-                  type="text"
-                  id="role-input"
-                  className="text-input"
-                  placeholder="e.g. Staff Nurse, Bank PO, Delivery Manager..."
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                />
-                <div className="role-chips-container" role="group" aria-label="Role suggestion chips">
-                  {supportedRoles.map((chip) => {
-                    const chipName = typeof chip === 'string' ? chip : chip.name;
-                    const isDraft = typeof chip === 'object' && chip.isDraft;
-                    return (
-                      <button
-                        key={chipName}
-                        type="button"
-                        className={`role-chip ${role === chipName ? 'selected' : ''}`}
-                        onClick={() => setRole(chipName)}
-                      >
-                        {chipName}{isDraft ? ' (beta)' : ''}
-                      </button>
-                    );
-                  })}
+                <div className="role-grid">
+                  {ROLES.map(r => (
+                    <div
+                      key={r.id}
+                      className={`role-card${selectedRole === r.id ? ' selected' : ''}`}
+                      onClick={() => {
+                        setSelectedRole(r.id);
+                        setRole(r.label);
+                      }}
+                    >
+                      <div className="role-emoji">{r.emoji}</div>
+                      <div className="role-name">{r.label}</div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="level-select">Experience Level</label>
-                <select
-                  id="level-select"
-                  className="select-input"
-                  value={level}
-                  onChange={(e) => setLevel(e.target.value)}
-                >
+              {/* Hidden select elements for test/DOM compatibility */}
+              <div style={{ display: 'none' }}>
+                <select id="level-select" value={level} onChange={(e) => setLevel(e.target.value)}>
                   <option value="Fresher">Fresher (0-1 yrs)</option>
                   <option value="1-3 years">1-3 years</option>
                   <option value="Senior">Senior (3+ yrs)</option>
                 </select>
-              </div>
-
-              <div className="form-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label className="form-label" htmlFor="lang-select">Interview Language</label>
-                  <button
-                    type="button"
-                    onClick={() => setScreen('LANGUAGE_SELECT')}
-                    style={{ background: 'none', border: 'none', color: '#A78BFA', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}
-                  >
-                    Change Screen 🌐
-                  </button>
-                </div>
-                <select
-                  id="lang-select"
-                  className="select-input"
-                  value={language}
-                  onChange={(e) => handleSelectLanguage(e.target.value)}
-                >
+                <select id="lang-select" value={language} onChange={(e) => handleSelectLanguage(e.target.value)}>
                   <option value="English">English 🇬🇧</option>
                   <option value="Hinglish">Hinglish 🇮🇳</option>
                 </select>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="duration-select">Session Length</label>
-                <select
-                  id="duration-select"
-                  className="select-input"
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value)}
-                >
+                <select id="duration-select" value={duration} onChange={(e) => setDuration(e.target.value)}>
                   <option value="5 minutes">5 minutes</option>
                   <option value="10 minutes">10 minutes</option>
                   <option value="15 minutes">15 minutes</option>
@@ -1701,18 +1629,27 @@ export default function App() {
             {/* Difficulty Mode 4-Chip Selector */}
             <div className="form-group" style={{ marginTop: '16px' }}>
               <label className="form-label">Difficulty Mode</label>
-              <div className="difficulty-chips-container" role="radiogroup" aria-label="Difficulty Mode">
-                {DIFFICULTY_MODES.map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    data-testid={`chip-${mode.id}`}
-                    className={`difficulty-chip ${difficultyMode === mode.id ? 'selected' : ''}`}
-                    onClick={() => setDifficultyMode(mode.id)}
-                    aria-pressed={difficultyMode === mode.id}
+              <div className="chips-row">
+                {[
+                  { id: 'fresher', label: 'Fresher', desc: '0–1 year experience' },
+                  { id: 'standard', label: '1–3 Years', desc: 'Mid-level questions' },
+                  { id: 'senior', label: 'Senior', desc: '3+ years experience' }
+                ].map(d => (
+                  <div
+                    key={d.id}
+                    data-testid={`chip-${d.id}`}
+                    className={`difficulty-chip${selectedDifficulty === d.id ? ' selected' : ''}`}
+                    onClick={() => {
+                      setSelectedDifficulty(d.id);
+                      if (d.id === 'fresher') setLevel('Fresher');
+                      else if (d.id === 'standard') setLevel('1-3 years');
+                      else if (d.id === 'senior') setLevel('Senior');
+                      setDifficultyMode(d.id);
+                    }}
                   >
-                    {mode.label}
-                  </button>
+                    <div className="chip-title">{d.label}</div>
+                    <div className="chip-desc">{d.desc}</div>
+                  </div>
                 ))}
               </div>
               <p className="difficulty-helper-text" data-testid="difficulty-helper-text">
@@ -1888,7 +1825,22 @@ export default function App() {
 
         {/* SCREEN 2: INTERVIEW */}
         {screen === 'INTERVIEW' && (
-          <div className="interview-stage">
+          <div className="app-container">
+            <div className="header-bar">
+              <span className="app-name">MockMitra</span>
+              <span className="screen-label">INTERVIEW</span>
+            </div>
+
+            <div className="progress-dots">
+              {[1, 2, 3, 4, 5].map(n => (
+                <div
+                  key={n}
+                  className={`progress-dot${n < questionIndex ? ' done' : n === questionIndex ? ' active' : ''}`}
+                />
+              ))}
+            </div>
+
+            <div className="interview-stage">
             {(connectionStatus === 'reconnecting' || connectionStatus === 'disconnected') && (
               <div className="connection-banner disconnected" role="alert" aria-live="assertive" data-testid="ws-disconnected-state">
                 <span className="reconnect-spinner" aria-hidden="true">⟳</span>
@@ -1938,7 +1890,16 @@ export default function App() {
               aria-live="polite"
               aria-atomic="true"
             >
-              {currentStateMeta.label === 'Listening' && isHinglish ? 'Sun raha hoon...' : currentStateMeta.label}
+              {currentStateMeta.label === 'Listening' ? (
+                <div className="speaking-indicator">
+                  <div className="speaking-dot" />
+                  <div className="speaking-dot" />
+                  <div className="speaking-dot" />
+                  <span>{isHinglish ? 'Sun raha hoon...' : 'Listening...'}</span>
+                </div>
+              ) : (
+                currentStateMeta.label
+              )}
               {interviewState === INTERVIEW_STATES.ERROR && (
                 <div style={{ fontSize: '0.82rem', marginTop: '4px', color: 'var(--text-secondary)' }}>
                   Microphone access failed. Please check device permissions.
@@ -2111,6 +2072,16 @@ export default function App() {
               >
                 <span>⏳</span> {isHinglish ? `Jawab complete ho raha hai in ${silenceCountdown ?? 0}… press Done to continue now` : `Finishing your answer in ${silenceCountdown ?? 0}… press Done to continue now`}
               </div>
+
+              <div
+                className="silence-countdown-bar"
+                style={{ visibility: (interviewState === INTERVIEW_STATES.LISTENING && silenceCountdown !== null) ? 'visible' : 'hidden' }}
+              >
+                <div
+                  className="silence-countdown-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, ((silenceCountdown ?? 0) / 3) * 100))}%` }}
+                />
+              </div>
             </div>
 
             {/* End Interview Confirmation Modal Dialog */}
@@ -2183,10 +2154,11 @@ export default function App() {
               </button>
             </div>
           </div>
+          </div>
         )}
 
         {/* SCREEN 3: END / RESULTS */}
-        {screen === 'END' && (() => {
+        {(screen === 'END' || screen === 'REPORT') && (() => {
           const scores = evaluationReport?.scores || {};
           const scores10 = evaluationReport?.scores_10 || evaluationReport?.scores10 || {};
           const overallScore = scores.overall != null ? Number(scores.overall) : (isDemo ? 82.5 : 0.0);
@@ -2197,9 +2169,18 @@ export default function App() {
           const calculationExplanation = evaluationReport?.calculation_explanation ?? evaluationReport?.calculationExplanation ?? '';
           const turnsSummary = evaluationReport?.turns_summary ?? evaluationReport?.turnsSummary ?? [];
           const hasAnswers = answeredCount > 0 || (isDemo && scoredCount > 0);
+          const scoreNum = Math.round(overallScore);
 
           return (
-            <div className="end-card results-dashboard">
+            <div className="end-card results-dashboard app-container">
+              <div className="header-bar">
+                <span className="app-name">MockMitra</span>
+                <span className="screen-label">REPORT</span>
+              </div>
+
+              <div className={`report-score-circle ${scoreNum >= 70 ? 'high' : scoreNum >= 40 ? 'mid' : 'low'}`}>
+                {scoreNum}
+              </div>
               {deleteNotice && (
                 <div className="wait-notice-banner" style={{ borderColor: 'var(--accent-teal)', color: '#2DD4BF' }} role="status">
                   ✓ {deleteNotice}
@@ -2329,15 +2310,14 @@ export default function App() {
                   const scoreVal = hasAnswers ? Number(dim.val10).toFixed(1) : '0.0';
                   const widthPct = hasAnswers ? Math.min(100, Math.max(0, (Number(dim.val10) / 10.0) * 100)) : 0;
                   return (
-                    <div key={dim.key} className="dimension-card">
-                      <span className="dimension-name">{dim.label}</span>
-                      <div className="dimension-score-row">
-                        <span className="dimension-score-val">{scoreVal}</span>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>/ 10</span>
+                    <div key={dim.key} className="dimension-card section-score-bar">
+                      <div className="section-score-label">
+                        <span className="dimension-name">{dim.label}</span>
+                        <span className="dimension-score-val">{scoreVal} / 10</span>
                       </div>
-                      <div className="progress-track">
+                      <div className="section-score-track progress-track">
                         <div
-                          className="progress-bar"
+                          className="section-score-fill progress-bar"
                           style={{ width: `${widthPct}%` }}
                         />
                       </div>
@@ -2352,7 +2332,7 @@ export default function App() {
                   Per-Question Detailed Breakdown ({totalPlannedQuestions} Planned Questions)
                 </h2>
                 <div className="table-responsive">
-                <table className="per-answer-table">
+                <table className="per-answer-table delivery-table">
                   <thead>
                     <tr>
                       <th style={{ width: '50px' }}>#</th>

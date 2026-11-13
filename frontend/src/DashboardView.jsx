@@ -248,7 +248,11 @@ export default function DashboardView({ token, user, onStartInterview, onLogout,
   const roleBreakdown = data?.role_breakdown || [];
 
   return (
-    <div className="dashboard-container" style={{ width: '100%', maxWidth: '840px', margin: '0 auto' }}>
+    <div className="app-container dashboard-container" style={{ width: '100%', maxWidth: '840px', margin: '0 auto' }}>
+      <div className="header-bar">
+        <span className="app-name">MockMitra</span>
+        <span className="screen-label">DASHBOARD</span>
+      </div>
       {/* 1. Header Banner */}
       <div style={{
         background: 'var(--bg-surface, #121826)',
