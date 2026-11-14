@@ -265,7 +265,7 @@ export default function App() {
   const isFollowupRef = useRef(false);
   const crossQuestionGraceUntilRef = useRef(0);
 
-  const startSilenceCountdown = useCallback((initialSeconds = 5) => {
+  const startSilenceCountdown = useCallback((initialSeconds = 3) => {
     if (countdownIntervalRef.current) {
       clearInterval(countdownIntervalRef.current);
     }
@@ -293,7 +293,7 @@ export default function App() {
   useEffect(() => {
     window.__triggerVadPause = () => {
       setStillListeningHint(true);
-      startSilenceCountdown(5);
+      startSilenceCountdown(3);
     };
     window.__triggerVadResume = () => {
       clearSilenceCountdown();
@@ -409,7 +409,7 @@ export default function App() {
         setScreen('INTERVIEW');
         setInterviewState(INTERVIEW_STATES.LISTENING);
         setStillListeningHint(true);
-        startSilenceCountdown(5);
+        startSilenceCountdown(3);
       } else if (st === 'start') {
         setIsLoadingSession(false);
         setIsMicDenied(false);
@@ -974,7 +974,7 @@ export default function App() {
             return;
           }
           setStillListeningHint(true);
-          startSilenceCountdown(payload?.remainingSeconds || 5);
+          startSilenceCountdown(payload?.remainingSeconds || 3);
         },
         onVadResume: () => {
           clearSilenceCountdown();
@@ -2181,7 +2181,7 @@ export default function App() {
               >
                 <div
                   className="silence-countdown-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, ((silenceCountdown ?? 0) / 5) * 100))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(0, ((silenceCountdown ?? 0) / 3) * 100))}%` }}
                 />
               </div>
             </div>

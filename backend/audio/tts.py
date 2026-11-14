@@ -93,7 +93,8 @@ class EdgeTTSAdapter(BaseTTSAdapter):
         speed: Optional[float] = None,
         reason: str = "error",
         elapsed_ms: float = 0.0,
-        voice: Optional[str] = None
+        voice: Optional[str] = None,
+        selected_voice: Optional[str] = None
     ) -> bytes:
         """Invokes Kokoro ONNX fallback for the sentence to guarantee candidate hears audio."""
         logger.warning(
@@ -118,8 +119,10 @@ class EdgeTTSAdapter(BaseTTSAdapter):
         if self._kokoro_fallback is None:
             self._kokoro_fallback = KokoroTTSAdapter(settings=self.settings)
 
+        _v = (voice or selected_voice or "").lower()
+        _kokoro_voice = "am_michael" if "prabhat" in _v else "af_heart"
         return await self._kokoro_fallback.synthesize_sentence_bytes(
-            text, voice="af_heart", speed=speed
+            text, voice=_kokoro_voice, speed=speed
         )
 
     async def synthesize_sentence_bytes(

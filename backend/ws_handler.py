@@ -23,6 +23,28 @@ from backend.session_logger import SessionTracer
 
 logger = logging.getLogger("ai_interviewer.ws")
 
+_HALLUCINATION_PHRASES = {
+    "thank you", "thank you.", "thanks", "thanks.",
+    "okay", "ok", "bye", "bye.", "yes", "no",
+    "hmm", "um", "uh", "oh", "ah", "sure", "right",
+    "alright", "got it", "i see", "okay thank you"
+}
+
+def _is_hallucination(text: str) -> bool:
+    cleaned = (text or "").strip().lower().rstrip(".,!")
+    if not cleaned:
+        return True
+    if len(cleaned.split()) < 3:
+        return True
+    if cleaned in _HALLUCINATION_PHRASES:
+        return True
+    return False
+
+# Backwards compatibility aliases
+HALLUCINATION_PHRASES = _HALLUCINATION_PHRASES
+is_hallucination = _is_hallucination
+
+
 class InterviewWebSocketHandler:
     def __init__(
         self,
@@ -547,7 +569,7 @@ class InterviewWebSocketHandler:
             lang_code = "hi" if "hi" in self.language.lower() else "en"
             stt_res = await asyncio.to_thread(self.stt_adapter.transcribe, spec_audio, language=lang_code)
             candidate_text = (stt_res.transcript or "").strip()
-            if not candidate_text:
+            if not candidate_text or _is_hallucination(candidate_text):
                 return
 
             t_stt_done = time.perf_counter()
@@ -781,6 +803,12 @@ class InterviewWebSocketHandler:
                         pass
                 t_stt_done = time.perf_counter()
                 candidate_text = (stt_res.transcript or "").strip()
+                if not getattr(stt_res, "error", None) and _is_hallucination(candidate_text):
+                    logger.info(f"[STT] Hallucination filtered: {candidate_text!r}")
+                    await self.set_state("listening")
+                    self.vad_detector.reset()
+                    return
+
                 if len(candidate_text) > self.settings.max_candidate_answer_chars:
                     logger.warning("Clamping candidate text from %d to %d chars", len(candidate_text), self.settings.max_candidate_answer_chars)
                     candidate_text = candidate_text[:self.settings.max_candidate_answer_chars]
