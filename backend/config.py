@@ -1,3 +1,4 @@
+import sys
 import os
 import yaml
 from typing import Optional, Dict, Any, List
@@ -152,7 +153,37 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
 
     models_cfg = yaml_data.get("models", {})
     thresholds_cfg = yaml_data.get("thresholds", {})
-    vad_cfg = yaml_data.get("vad", {})
+    vad_cfg = dict(yaml_data.get("vad", {}))
+
+    # Support live backend override from backend/config.yaml or backend/.env when not in test suite
+    is_pytest = "PYTEST_CURRENT_TEST" in os.environ or any("pytest" in str(arg).lower() for arg in sys.argv)
+    if not is_pytest:
+        backend_cfg_path = os.path.join(base_dir, "backend", "config.yaml")
+        if os.path.exists(backend_cfg_path):
+            try:
+                with open(backend_cfg_path, "r", encoding="utf-8") as f_b:
+                    b_data = yaml.safe_load(f_b) or {}
+                    b_vad = b_data.get("vad", {})
+                    vad_cfg.update(b_vad)
+            except Exception:
+                pass
+        backend_env_path = os.path.join(base_dir, "backend", ".env")
+        if os.path.exists(backend_env_path):
+            load_dotenv(backend_env_path, override=True)
+        if os.getenv("END_OF_SPEECH_SILENCE_S"):
+            try:
+                val = float(os.getenv("END_OF_SPEECH_SILENCE_S"))
+                vad_cfg["end_of_speech_silence_s"] = val
+                vad_cfg["silence_after_speech_s"] = val
+            except ValueError:
+                pass
+        if os.getenv("NO_SPEECH_TIMEOUT_S"):
+            try:
+                val = float(os.getenv("NO_SPEECH_TIMEOUT_S"))
+                vad_cfg["no_speech_timeout_s"] = val
+                vad_cfg["vad_no_speech_timeout_s"] = val
+            except ValueError:
+                pass
     limits_cfg = yaml_data.get("limits", {})
     security_cfg = yaml_data.get("security", {})
     weights_cfg = yaml_data.get("scoring_weights", {

@@ -61,6 +61,12 @@ const ROLES = [
 export default function App() {
   // Navigation / Screen state: 'START' | 'INTERVIEW' | 'END'
   const [screen, setScreen] = useState('ROLE_SELECT');
+
+  useEffect(() => {
+    if (screen === 'END' || screen === 'REPORT') {
+      setIsEndingInterview(false);
+    }
+  }, [screen]);
   const [authToken, setAuthToken] = useState(() => {
     try {
       return localStorage.getItem('auth_token') || null;
@@ -254,11 +260,12 @@ export default function App() {
   const [candidateTranscript, setCandidateTranscript] = useState('');
   const [stillListeningHint, setStillListeningHint] = useState(false);
   const [silenceCountdown, setSilenceCountdown] = useState(null);
+  const [isEndingInterview, setIsEndingInterview] = useState(false);
   const countdownIntervalRef = useRef(null);
   const isFollowupRef = useRef(false);
   const crossQuestionGraceUntilRef = useRef(0);
 
-  const startSilenceCountdown = useCallback((initialSeconds = 3) => {
+  const startSilenceCountdown = useCallback((initialSeconds = 5) => {
     if (countdownIntervalRef.current) {
       clearInterval(countdownIntervalRef.current);
     }
@@ -286,7 +293,7 @@ export default function App() {
   useEffect(() => {
     window.__triggerVadPause = () => {
       setStillListeningHint(true);
-      startSilenceCountdown(3);
+      startSilenceCountdown(5);
     };
     window.__triggerVadResume = () => {
       clearSilenceCountdown();
@@ -402,7 +409,7 @@ export default function App() {
         setScreen('INTERVIEW');
         setInterviewState(INTERVIEW_STATES.LISTENING);
         setStillListeningHint(true);
-        startSilenceCountdown(3);
+        startSilenceCountdown(5);
       } else if (st === 'start') {
         setIsLoadingSession(false);
         setIsMicDenied(false);
@@ -967,7 +974,7 @@ export default function App() {
             return;
           }
           setStillListeningHint(true);
-          startSilenceCountdown(payload?.remainingSeconds || 3);
+          startSilenceCountdown(payload?.remainingSeconds || 5);
         },
         onVadResume: () => {
           clearSilenceCountdown();
@@ -1004,6 +1011,7 @@ export default function App() {
           setInterviewerStatus('Processing your answer... please hold on.');
         },
         onReportReady: (data) => {
+          setIsEndingInterview(false);
           setEvaluationReport(data);
           setScreen('END');
           setInterviewState(INTERVIEW_STATES.IDLE);
@@ -1243,6 +1251,7 @@ export default function App() {
   };
 
   const handleEndInterview = () => {
+    setIsEndingInterview(true);
     stopAllAudioResources();
     if (wsClientRef.current) {
       wsClientRef.current.sendEndInterview();
@@ -1914,6 +1923,26 @@ export default function App() {
             </div>
 
             <div className="interview-stage">
+            {isEndingInterview && (
+              <div style={{
+                position: 'fixed', inset: 0,
+                background: 'rgba(8,11,20,0.85)',
+                zIndex: 999,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                flexDirection: 'column', gap: '16px'
+              }}>
+                <div style={{
+                  width: '48px', height: '48px',
+                  border: '3px solid var(--glass-border)',
+                  borderTopColor: 'var(--accent)',
+                  borderRadius: '50%',
+                  animation: 'spin 0.8s linear infinite'
+                }} />
+                <p style={{ color: 'var(--text-secondary)', fontSize: '15px' }}>
+                  {isHinglish ? 'Report tayar ho rahi hai…' : 'Preparing your report…'}
+                </p>
+              </div>
+            )}
             {(connectionStatus === 'reconnecting' || connectionStatus === 'disconnected') && (
               <div className="connection-banner disconnected" role="alert" aria-live="assertive" data-testid="ws-disconnected-state">
                 <span className="reconnect-spinner" aria-hidden="true">⟳</span>
@@ -2152,7 +2181,7 @@ export default function App() {
               >
                 <div
                   className="silence-countdown-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, ((silenceCountdown ?? 0) / 3) * 100))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(0, ((silenceCountdown ?? 0) / 5) * 100))}%` }}
                 />
               </div>
             </div>

@@ -63,6 +63,7 @@ vad:
   end_of_speech_silence_s: 4.0
   silence_after_speech_s: 4.0
   no_speech_timeout_s: 10.0
+  vad_no_speech_timeout_s: 10.0
   max_answer_s: 180.0
   min_speech_duration_s: 0.3
   max_answer_duration_s: 180.0

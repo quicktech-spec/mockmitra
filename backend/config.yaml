@@ -1,0 +1,109 @@
+models:
+  live_chat_model: qwen/qwen3.8-27b
+  fallback_chat_model: openai/gpt-oss-20b
+  gemini_fallback_model: gemini-3.5-flash-lite
+  evaluator_provider: groq
+  evaluator_model: qwen/qwen3.8-27b
+  per_answer_model: qwen/qwen3.8-27b
+  evaluation_model: openai/gpt-oss-120b
+  planner_model: qwen/qwen3.8-27b
+  stt_model: whisper-large-v3-turbo
+  tts_voice_en: en-IN-NeerjaNeural
+  tts_voice_hi: hi-IN-SwaraNeural
+  gemini_timeout_s: 10.0
+routing:
+  evaluator:
+  - provider: groq
+    model: qwen/qwen3.8-27b
+  - provider: gemini
+    model: gemini-3.5-flash-lite
+  cross_question:
+  - provider: groq
+    model: openai/gpt-oss-20b
+  - provider: groq
+    model: qwen/qwen3.8-27b
+  - provider: gemini
+    model: gemini-3.5-flash-lite
+  report_text:
+  - provider: groq
+    model: openai/gpt-oss-120b
+  - provider: gemini
+    model: gemini-3.5-flash-lite
+  profile_extract:
+  - provider: groq
+    model: openai/gpt-oss-120b
+  - provider: groq
+    model: qwen/qwen3.8-27b
+  - provider: gemini
+    model: gemini-3.5-flash-lite
+tts:
+  engine: kokoro
+  voice: af_heart
+  style_preset: neutral
+  speed: 1.0
+  model_type: fp32
+scoring_weights:
+  relevance: 0.3
+  depth_and_evidence: 0.3
+  structure_and_clarity: 0.2
+  professionalism: 0.2
+thresholds:
+  t_low: 22.0
+  t_high: 67.5
+evaluator_thresholds:
+  qwen/qwen3.8-27b:
+    status: provisional
+    t_low: 22.0
+    t_high: 67.5
+  gemini-3.5-flash-lite:
+    t_low: 29.4
+    t_high: 65.2
+vad:
+  backend: silero_onnx
+  end_of_speech_silence_s: 6.0
+  silence_after_speech_s: 6.0
+  no_speech_timeout_s: 15.0
+  vad_no_speech_timeout_s: 15.0
+  max_answer_s: 180.0
+  min_speech_duration_s: 0.3
+  max_answer_duration_s: 180.0
+  sample_rate: 16000
+  speech_threshold: 0.5
+  vad_energy_floor: 0.001
+  speculative_start_s: 1.5
+  cross_question_grace_s: 5.0
+cross_question_grace_s: 5.0
+duration_questions:
+  5 minutes:
+    min: 4
+    max: 5
+  10 minutes:
+    min: 6
+    max: 8
+  15 minutes:
+    min: 9
+    max: 12
+retention:
+  audio_days: 7
+limits:
+  max_role_length: 100
+  max_jd_length: 6000
+  max_resume_length: 6000
+  max_candidate_answer_chars: 2500
+  max_audio_duration_seconds: 120.0
+  max_ws_message_bytes: 10485760
+  max_audio_chunk_bytes: 524288
+  max_concurrent_sessions_per_device: 3
+  max_session_starts_per_ip_per_minute: 10
+  daily_cost_cap_usd: 5.0
+  groq_timeout_s: 12.0
+  gemini_timeout_s: 10.0
+  edge_tts_timeout_s: 10.0
+security:
+  cors_origins:
+  - http://localhost:5173
+  - http://127.0.0.1:5173
+  - http://localhost:8000
+  - http://127.0.0.1:8000
+  - http://localhost:3000
+  - http://127.0.0.1:3000
