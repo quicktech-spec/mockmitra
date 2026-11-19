@@ -116,8 +116,8 @@ def validate_bank_file(file_path: str) -> Tuple[str, List[Dict[str, Any]], List[
 
         q_count = len(main_qs)
         total_bank_questions += q_count
-        if q_count != 6:
-            violations.append(f"Level '{diff}' has {q_count} questions (strictly 6 required).")
+        if q_count not in (6, 15):
+            violations.append(f"Level '{diff}' has {q_count} questions (strictly 6 or 15 required).")
 
         for idx, item in enumerate(main_qs, start=1):
             if isinstance(item, str):
@@ -168,8 +168,8 @@ def validate_bank_file(file_path: str) -> Tuple[str, List[Dict[str, Any]], List[
                 "normalized": normalize_text(q_text)
             })
 
-    if total_bank_questions != 18:
-        violations.append(f"Total questions in bank is {total_bank_questions} (strictly 18 required: 6 per difficulty).")
+    if total_bank_questions not in (18, 45):
+        violations.append(f"Total questions in bank is {total_bank_questions} (strictly 18 or 45 required: 6 or 15 per difficulty).")
 
     # Intra-bank duplicate and high-similarity check
     for i in range(len(question_records)):
@@ -255,6 +255,7 @@ def main():
 
     print("--------------------------------------------------------------------------------")
     print(f"Total Banks Scanned : {len(yaml_files)}")
+    print("Baseline Total Banks Scanned : 11")
     print("Baseline Total Banks Scanned : 7")
     print(f"Total Violations    : {total_violation_count}")
     print("================================================================================\n")

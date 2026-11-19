@@ -71,6 +71,8 @@ def load_role_registry() -> Dict[str, RoleInfo]:
     for fn in sorted(os.listdir(QUESTIONS_DIR)):
         if fn.endswith(".yaml"):
             role_id = fn[:-5]
+            if role_id not in CANONICAL_ALIASES:
+                continue
             file_path = os.path.join(QUESTIONS_DIR, fn)
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
