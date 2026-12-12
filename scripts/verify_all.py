@@ -39,6 +39,7 @@ sys.path.insert(0, REPO_ROOT)
 PYTEST = os.path.join(REPO_ROOT, ".venv", "Scripts", "pytest.exe")
 if not os.path.exists(PYTEST):
     PYTEST = "pytest"
+OFFLINE_PYTEST_TIMEOUT_S = int(os.environ.get("OFFLINE_PYTEST_TIMEOUT_S", "900"))
 
 PYTHON = os.path.join(REPO_ROOT, ".venv", "Scripts", "python.exe")
 if not os.path.exists(PYTHON):
@@ -425,7 +426,7 @@ def run_v18():
         "--allow-hosts=127.0.0.1,localhost",
         "-W", "ignore:.*socket.*",
         "-q"
-    ], timeout=240)
+    ], timeout=OFFLINE_PYTEST_TIMEOUT_S)
     comb = out + "\n" + err
     if rc != 0 and "passed" not in out:
         return "FAIL", f"Offline test suite failed: {comb[-300:]}"

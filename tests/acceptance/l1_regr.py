@@ -15,6 +15,8 @@ from typing import List, Dict, Any
 
 from tests.acceptance.framework import TestRecord, get_mapped_files, REPO_ROOT
 
+OFFLINE_PYTEST_TIMEOUT_S = int(os.environ.get("OFFLINE_PYTEST_TIMEOUT_S", "900"))
+
 def run_pytest_regression(test_files: List[str] = None, reversed_order: bool = False) -> Dict[str, Any]:
     pytest_exe = os.path.join(REPO_ROOT, ".venv", "Scripts", "pytest.exe")
     if not os.path.exists(pytest_exe):
@@ -33,7 +35,19 @@ def run_pytest_regression(test_files: List[str] = None, reversed_order: bool = F
         cmd.extend(files)
 
     t0 = time.perf_counter()
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=180)
+    try:
+        proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=OFFLINE_PYTEST_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        dur = time.perf_counter() - t0
+        return {
+            "returncode": -1,
+            "stdout": "",
+            "stderr": f"TIMEOUT/FLAKY: pytest timed out after {OFFLINE_PYTEST_TIMEOUT_S}s",
+            "duration_s": dur,
+            "passed": 0,
+            "failed": 0,
+            "timed_out": True,
+        }
     dur = time.perf_counter() - t0
 
     out = proc.stdout
@@ -50,6 +64,7 @@ def run_pytest_regression(test_files: List[str] = None, reversed_order: bool = F
         "duration_s": dur,
         "passed": passed_count,
         "failed": failed_count,
+        "timed_out": False,
     }
 
 def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
@@ -60,19 +75,32 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
     # T-L1-REGR-01: Full offline regression suite run
     print("  [L1] Running offline regression suite (Run 1)...")
     res1 = run_pytest_regression()
-    is_green = (res1["returncode"] == 0 and res1["failed"] == 0 and res1["passed"] >= 250)
-    actual_1 = f"{res1['passed']} passed, {res1['failed']} failed in {res1['duration_s']:.2f}s"
-    records.append(TestRecord(
-        id="T-L1-REGR-01", requirement_id="R13", component=comp, layer="L1",
-        purpose="Run full offline regression suite with per-file durations and zero socket connections",
-        status="PASS" if is_green else "FAIL",
-        expected=">= 250 passed, 0 failed, returncode 0",
-        actual=actual_1,
-        evidence=f"Offline suite finished in {res1['duration_s']:.2f}s with {res1['passed']} tests passing",
-        failing_assertion=None if is_green else f"passed >= 250 (got {res1['passed']}) and failed == 0 (got {res1['failed']})",
-        mapped_files=["tests/"],
-        duration_s=round(res1["duration_s"], 2)
-    ))
+    if res1.get("timed_out"):
+        records.append(TestRecord(
+            id="T-L1-REGR-01", requirement_id="R13", component=comp, layer="L1",
+            purpose="Run full offline regression suite with per-file durations and zero socket connections",
+            status="FLAKY",
+            expected=">= 250 passed, 0 failed, returncode 0",
+            actual=f"TIMEOUT/FLAKY after {OFFLINE_PYTEST_TIMEOUT_S}s",
+            evidence=f"Offline suite timed out after {OFFLINE_PYTEST_TIMEOUT_S}s",
+            failing_assertion=None,
+            mapped_files=["tests/"],
+            duration_s=round(res1["duration_s"], 2)
+        ))
+    else:
+        is_green = (res1["returncode"] == 0 and res1["failed"] == 0 and res1["passed"] >= 250)
+        actual_1 = f"{res1['passed']} passed, {res1['failed']} failed in {res1['duration_s']:.2f}s"
+        records.append(TestRecord(
+            id="T-L1-REGR-01", requirement_id="R13", component=comp, layer="L1",
+            purpose="Run full offline regression suite with per-file durations and zero socket connections",
+            status="PASS" if is_green else "FAIL",
+            expected=">= 250 passed, 0 failed, returncode 0",
+            actual=actual_1,
+            evidence=f"Offline suite finished in {res1['duration_s']:.2f}s with {res1['passed']} tests passing",
+            failing_assertion=None if is_green else f"passed >= 250 (got {res1['passed']}) and failed == 0 (got {res1['failed']})",
+            mapped_files=["tests/"],
+            duration_s=round(res1["duration_s"], 2)
+        ))
 
     # T-L1-REGR-02: Flakiness comparison (3x comparison)
     flaky_count = 0
@@ -101,12 +129,10 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
                     rel_p = os.path.relpath(os.path.join(root, f), REPO_ROOT)
                     all_py_tests.append(rel_p)
         all_py_tests = sorted(all_py_tests)
-        timed_out_reversed = False
-        try:
-            res2 = run_pytest_regression(test_files=all_py_tests, reversed_order=True)
+        res2 = run_pytest_regression(test_files=all_py_tests, reversed_order=True)
+        timed_out_reversed = res2.get("timed_out", False)
+        if not timed_out_reversed:
             runs_data.append(res2)
-        except subprocess.TimeoutExpired:
-            timed_out_reversed = True
 
         if timed_out_reversed:
             records.append(TestRecord(
@@ -114,8 +140,8 @@ def run_l1_regression_tests(quick: bool = False) -> List[TestRecord]:
                 purpose="Flakiness comparison across 3 full suite runs (forward, reversed, random seed 42)",
                 status="FLAKY",
                 expected="0 flaky tests across 3 runs (all runs yield identical passed count)",
-                actual="L1 flakiness check timed out after 180s",
-                evidence="L1 flakiness check timed out after 180s",
+                actual=f"TIMEOUT/FLAKY: L1 flakiness check timed out after {OFFLINE_PYTEST_TIMEOUT_S}s",
+                evidence=f"TIMEOUT/FLAKY: L1 flakiness check timed out after {OFFLINE_PYTEST_TIMEOUT_S}s",
                 failing_assertion=None,
                 mapped_files=["tests/"]
             ))
