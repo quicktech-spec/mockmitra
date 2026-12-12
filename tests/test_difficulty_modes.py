@@ -96,12 +96,12 @@ def test_fallback_logging_when_level_has_too_few_questions(mock_settings, caplog
     with caplog.at_level(logging.WARNING):
         engine = InterviewEngine(
             session_id="test-fallback-exhausted",
-            role="Software Developer",
-            total_main_questions=7,
+            role="Teacher",
+            total_main_questions=16,
             difficulty_mode="easy",
             settings=mock_settings
         )
-        assert len(engine.main_questions) == 7
+        assert len(engine.main_questions) == 16
 
         # Start interview and run through questions to verify fallback logging
         engine.start_interview()

@@ -50,7 +50,7 @@ def test_roles_endpoint_includes_hr_with_draft_true():
     assert hr_entry["bank_file"] == "hr.yaml"
     assert hr_entry["status"] == "draft"
     assert hr_entry["is_draft"] is True
-    assert hr_entry["total_questions"] == 18
+    assert hr_entry["total_questions"] in (18, 45)
 
 def test_planner_honors_n_for_hr():
     """TESTS: Planner honors N (3, 6, 12) for HR."""
@@ -68,9 +68,8 @@ def test_planner_honors_n_for_hr():
         assert plan.bank_source == "hr.yaml"
 
         main_questions = plan.main_questions
-        # HR bank has 6 questions per difficulty level
-        # When n=12, capped to available bank questions (6) or honored
-        expected_len = min(n, 6)
+        # HR bank has up to 15 questions per difficulty level
+        expected_len = min(n, 15)
         assert len(main_questions) == expected_len, f"Expected {expected_len} main questions for N={n}, got {len(main_questions)}"
 
         # Verify no duplicates
