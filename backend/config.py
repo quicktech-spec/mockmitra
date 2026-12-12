@@ -37,8 +37,8 @@ class Settings(BaseModel):
         description="Per-model calibrated decision thresholds"
     )
     vad_backend: str = Field(default="silero_onnx", description="VAD engine: silero_onnx or webrtcvad")
-    end_of_speech_silence_s: float = Field(default=4.0, ge=1.0, le=8.0, description="Silence after speech to trigger end-of-speech")
-    vad_silence_after_speech_s: float = Field(default=4.0, ge=1.0, le=8.0, description="Alias for end_of_speech_silence_s")
+    end_of_speech_silence_s: float = Field(default=3.0, ge=1.0, le=8.0, description="Silence after speech to trigger end-of-speech")
+    vad_silence_after_speech_s: float = Field(default=3.0, ge=1.0, le=8.0, description="Alias for end_of_speech_silence_s")
     speculative_start_s: float = Field(default=1.5, ge=0.5, le=5.0, description="Silence duration to trigger speculative background processing")
     no_speech_timeout_s: float = Field(default=10.0, ge=3.0, le=30.0, description="Timeout before repeat prompt if no speech detected")
     vad_no_speech_timeout_s: float = Field(default=10.0, ge=3.0, le=30.0, description="Alias for no_speech_timeout_s")
@@ -282,8 +282,8 @@ def load_settings(env_path: Optional[str] = None) -> Settings:
         t_high=t_high,
         evaluator_thresholds=yaml_data.get("evaluator_thresholds", {}),
         vad_backend=str(vad_cfg.get("backend", "silero_onnx")),
-        end_of_speech_silence_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 4.0))),
-        vad_silence_after_speech_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 4.0))),
+        end_of_speech_silence_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 3.0))),
+        vad_silence_after_speech_s=float(vad_cfg.get("end_of_speech_silence_s", vad_cfg.get("silence_after_speech_s", 3.0))),
         speculative_start_s=float(vad_cfg.get("speculative_start_s", 1.5)),
         no_speech_timeout_s=float(vad_cfg.get("no_speech_timeout_s", 10.0)),
         vad_no_speech_timeout_s=float(vad_cfg.get("no_speech_timeout_s", 10.0)),

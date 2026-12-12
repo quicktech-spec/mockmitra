@@ -125,7 +125,7 @@ def run_l0_environment_tests() -> List[TestRecord]:
         spec_start = getattr(settings, "speculative_start_s", 0.0)
 
         cfg_valid = (
-            abs(eos_silence - 4.0) < 1e-4 and
+            abs(eos_silence - 3.0) < 1e-4 and
             no_speech > 0 and
             max_ans > 0 and
             spec_start < eos_silence
@@ -133,12 +133,12 @@ def run_l0_environment_tests() -> List[TestRecord]:
         actual_cfg = f"eos_silence={eos_silence}s, no_speech={no_speech}s, max_ans={max_ans}s, spec_start={spec_start}s"
         records.append(TestRecord(
             id="T-L0-ENV-05", requirement_id="R06", component=comp, layer="L0",
-            purpose="Verify config.yaml values: eos_silence=4.0s, no_speech > 0, max_ans > 0, spec_start < eos_silence",
+            purpose="Verify config.yaml values: eos_silence=3.0s, no_speech > 0, max_ans > 0, spec_start < eos_silence",
             status="PASS" if cfg_valid else "FAIL",
-            expected="eos_silence == 4.0 and spec_start < eos_silence",
+            expected="eos_silence == 3.0 and spec_start < eos_silence",
             actual=actual_cfg,
             evidence=f"Loaded settings from backend.config: {actual_cfg}",
-            failing_assertion=None if cfg_valid else "eos_silence == 4.0 and spec_start < eos_silence",
+            failing_assertion=None if cfg_valid else "eos_silence == 3.0 and spec_start < eos_silence",
             mapped_files=["backend/config.py", "config.yaml"]
         ))
     except Exception as e:

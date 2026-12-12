@@ -154,7 +154,7 @@ REQUIREMENTS_DESCRIPTIONS = {
     "R03": "unanswered = 0/10 and counted in the headline",
     "R04": "strengths, improvements and coaching never empty",
     "R05": "exactly one cross-question per scorable main answer",
-    "R06": ">= 4 s silence before the answer is treated as finished",
+    "R06": ">= 3 s silence before the answer is treated as finished",
     "R07": "response speed targets",
     "R08": "neutral acknowledgements only",
     "R09": "role selection incl. HR and draft-bank disclosure",

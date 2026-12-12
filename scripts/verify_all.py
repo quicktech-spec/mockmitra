@@ -200,8 +200,8 @@ def ensure_fresh_browser_run():
 def run_v01():
     from backend.config import load_settings
     settings = load_settings()
-    if settings.end_of_speech_silence_s < 4.0:
-        return "FAIL", f"config end_of_speech_silence_s is {settings.end_of_speech_silence_s}s (< 4.0s)"
+    if settings.end_of_speech_silence_s < 3.0:
+        return "FAIL", f"config end_of_speech_silence_s is {settings.end_of_speech_silence_s}s (< 3.0s)"
 
     rc, out, _ = run_cmd([PYTEST, "tests/test_latency_table.py::test_default_vad_wait_config_is_at_least_4s", "-q"])
     if rc != 0:
@@ -212,13 +212,13 @@ def run_v01():
         vad_turns = [t for t in FRESH_RUN_DATA if t.get("mode") == "vad"]
         if vad_turns:
             min_wait = min(t["t_eos_event"] - t["t_last_voiced_frame"] for t in vad_turns)
-            if min_wait < 3.90:
-                return "FAIL", f"VAD wait min={min_wait:.3f}s < 4.0s across {len(vad_turns)} turns in session {FRESH_SESSION_ID}"
-            return "PASS", f"vad.end_of_speech_silence_s={settings.end_of_speech_silence_s}s; all {len(vad_turns)} fresh VAD turns in {FRESH_SESSION_ID} have EOS wait >= 4.0s (min {min_wait:.3f}s)"
+            if min_wait < 2.90:
+                return "FAIL", f"VAD wait min={min_wait:.3f}s < 3.0s across {len(vad_turns)} turns in session {FRESH_SESSION_ID}"
+            return "PASS", f"vad.end_of_speech_silence_s={settings.end_of_speech_silence_s}s; all {len(vad_turns)} fresh VAD turns in {FRESH_SESSION_ID} have EOS wait >= 3.0s (min {min_wait:.3f}s)"
     elif FRESH_RUN_ERROR:
         return f"SKIPPED({FRESH_RUN_ERROR})", f"Unit test passed, but fresh session skipped due to: {FRESH_RUN_ERROR}"
 
-    return "PASS", f"vad.end_of_speech_silence_s={settings.end_of_speech_silence_s}s verified >= 4.0s"
+    return "PASS", f"vad.end_of_speech_silence_s={settings.end_of_speech_silence_s}s verified >= 3.0s"
 
 def run_v02():
     rc, _, _ = run_cmd([PYTEST, "tests/test_latency_table.py::test_non_neutral_ack_fails_v02", "-q"])
@@ -463,7 +463,7 @@ def run_v19():
     return "PASS", f"speculative cross-turn (a) p50={p50:.3f}s, p95={p95:.3f}s across {len(cross_turns)} cross turns in session {FRESH_SESSION_ID} (schema verified with {len(db_turns)} turns in DB)"
 
 CHECK_RUNNERS = [
-    ("V01", "VAD silence wait >= 4.0s after last voiced frame", run_v01),
+    ("V01", "VAD silence wait >= 3.0s after last voiced frame", run_v01),
     ("V02", "Neutral ack phrasing (no commentary)", run_v02),
     ("V03", "Latency table rejects null timestamps", run_v03),
     ("V04", "Cross-turn (a) latency p50 <= 3.0s, p95 <= 5.0s", run_v04),

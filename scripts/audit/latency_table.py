@@ -62,8 +62,8 @@ def validate_and_compute(turns: List[Dict[str, Any]]) -> Dict[str, Any]:
         # V01 Check: VAD turns must wait >= 4.0s
         vad_wait_s = t_eos - t_last
         if mode == "vad":
-            # Discretization tolerance: 3.90s
-            if vad_wait_s < 3.90:
+            # Discretization tolerance: 2.90s (for 3.0s spec)
+            if vad_wait_s < 2.90:
                 v01_pass = False
 
         # V02 Check: Neutral ack text

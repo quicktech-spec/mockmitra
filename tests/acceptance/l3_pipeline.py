@@ -253,7 +253,7 @@ def run_l3_pipeline_tests() -> List[TestRecord]:
             res = detector.process_chunk(voiced_chunk)
             if res.end_detected: premature_cut = True
 
-        # Phase 4: 4.2s final silence
+        # Phase 4: 3.2s final silence
         for _ in range(140):
             res = detector.process_chunk(silence_chunk)
             if res.end_detected:

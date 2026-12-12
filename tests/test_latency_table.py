@@ -112,4 +112,4 @@ from backend.config import load_settings
 
 def test_default_vad_wait_config_is_at_least_4s():
     settings = load_settings()
-    assert settings.end_of_speech_silence_s >= 4.0, f"Configured default VAD silence wait {settings.end_of_speech_silence_s} is below 4.0s!"
+    assert settings.end_of_speech_silence_s >= 3.0, f"Configured default VAD silence wait {settings.end_of_speech_silence_s} is below 3.0s!"

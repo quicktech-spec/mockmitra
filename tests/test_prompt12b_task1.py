@@ -85,15 +85,15 @@ def test_4_0s_silence_ends_between_4_0_and_4_3s():
     assert detector.state == "completed"
 
 def test_speech_resuming_at_3_9s_continues_same_answer():
-    """Speech resuming at 3.9s of pause continues the same answer (timer resets)."""
+    """Speech resuming at 2.9s of pause continues the same answer (timer resets)."""
     settings = load_settings()
     detector = StreamingVADDetector(settings=settings, vad_backend="silero_onnx")
     sr = 16000
     chunk_samples = 480
 
     speech_p1 = make_sine_speech(1.0, sr)
-    # 3.90s of silence (exactly 130 chunks of 30ms)
-    silence_3_9s = make_silence(3.90, sr)
+    # 2.90s of silence
+    silence_3_9s = make_silence(2.90, sr)
     speech_p2 = make_sine_speech(1.0, sr)
     silence_final = make_silence(4.2, sr)
 
@@ -108,15 +108,15 @@ def test_speech_resuming_at_3_9s_continues_same_answer():
         res = detector.process_chunk(chunk)
         elapsed = res.total_duration_s
 
-        if 1.0 < elapsed <= 4.90 and res.end_detected:
+        if 1.0 < elapsed <= 3.90 and res.end_detected:
             cut_during_pause = True
-        elif 4.90 < elapsed <= 5.5:
+        elif 3.90 < elapsed <= 4.5:
             state_at_resume = res.state
-        elif elapsed > 5.5 and res.end_detected:
+        elif elapsed > 4.5 and res.end_detected:
             final_end = True
             break
 
-    assert not cut_during_pause, "VAD prematurely cut answer before 3.9s pause expired!"
+    assert not cut_during_pause, "VAD prematurely cut answer before 2.9s pause expired!"
     assert state_at_resume == "speech_active", f"Expected state speech_active on resume, got {state_at_resume}"
     assert final_end, "Final end of speech was not detected!"
 
