@@ -404,3 +404,124 @@ Hardcodes `3` seconds (does not read from backend config):
 | **3b** | `python scripts/verify_all.py --offline` | `PASS` (exit code `0`) | `V01..V16, V18, V19 PASS`; `V17 SKIPPED(fewer than 5 evaluator rows)` |
 | **3c** | `python scripts/acceptance.py --layers L0,L1` | `PASS` (exit code `0`) | `REPORT.md`, `REPORT.json`, `traceability.md` generated |
 | **3d** | `python scripts/acceptance.py --layers L2` | `PASS` (exit code `0`) | `REPORT.md`, `REPORT.json`, `traceability.md` generated |
+
+---
+
+## Proof pass for 3.0 s change (2026-12-12)
+
+### Check 1 — The Edited Test (`tests/test_prompt12b_task1.py`)
+
+**Verdict:** `PASS` (0 flaky across 10 runs)
+
+- **1c (10 runs with `-p no:randomly -q`):** All 10 runs returned `9 passed` (`0.84s`–`1.05s`).
+- **1d:** Under `pytest`, `load_settings()` loads root `config.yaml` (`4.0s`), so the `2.90s` pause has a `1.10s` margin below `4.0s` (and `0.10s` below `3.0s`), proving speech resuming before the wait continues the same answer.
+
+### Check 2 — Does `T-L2-VAD-02` Still Test Something?
+
+**Verdict:** `FAIL` (test window `[2.0, 5.5]` misses the actual `7.47s` EOS in `pause_3s_middle.wav`)
+
+- **2b:** `data\vad_fixtures\pause_3s_middle.wav` has `total_duration_s=17.820s, sr=16000`, `longest_internal_silence_s=4.518s`.
+- **2c:**
+  - `vad_silence=3.0`: `ended_in_middle=True, ended_at=7.47`
+  - `vad_silence=2.5`: `ended_in_middle=True, ended_at=6.99`
+  - `T-L2-VAD-02` only checks `2.0 <= res.total_duration_s <= 5.5`, so it misses the `7.47s` EOS and passes vacuously.
+
+### Check 3 — L3 (`python scripts/acceptance.py --layers L3`)
+
+**Verdict:** `FAIL` (`T-L3-PIPE-S3` failed; exit code `0` from `acceptance.py` runner, but `T-L3-PIPE-S3` status is `FAIL`)
+
+```text
+| `T-L3-PIPE-S3` | `R06` | **FAIL** | premature_cut == False and final_ended == True and silence >= 4.0s | premature_cut=False, final_ended=False, silence=10.20s | Thinking pause of 3.0s safely tolerated; final completion after 10.20s silence |
+| `T-L3-PIPE-S4` | `R06` | **PASS** | speculation cancelled on resume, 0 DB writes before EOS | triggered=True, cancelled=True, premature_db_write=False | Speculative task cancellation guard verified cleanly |
+```
+
+`tests/acceptance/l3_pipeline.py:234` still passes `silence_after_speech_s=4.0` and line `263` still asserts `detector.silence_duration_s >= 4.0`.
+
+### Check 4 — Full Suite After All Edits
+
+**Verdict:** `PASS`
+
+```text
+========= 389 passed, 30 deselected, 14 warnings in 313.11s (0:05:13) =========
+```
+
+### Check 5 — How Config Checks Read the Value
+
+**Verdict:** `PASS`
+
+- `scripts/verify_all.py` V01 (`load_settings()`): reads `backend/config.yaml` merged over `backend/config.py` defaults (`3.0` merged over `3.0`).
+- `tests/acceptance/l0_env.py` T-L0-ENV-05 (`load_settings()`): when run via `acceptance.py` (outside pytest), reads `backend/config.yaml` merged over defaults; when run under pytest (`is_pytest=True`), reads root `config.yaml` or defaults.
+
+---
+
+## Config files investigation (2026-12-12)
+
+### Part 1 — How the Config Is Resolved
+
+- `backend/config.py:144`: loads root `config.yaml` (`os.path.join(base_dir, "config.yaml")`).
+- `backend/config.py:159-161`:
+  ```python
+  is_pytest = "PYTEST_CURRENT_TEST" in os.environ or any("pytest" in str(arg).lower() for arg in sys.argv)
+  if not is_pytest:
+      backend_cfg_path = os.path.join(base_dir, "backend", "config.yaml")
+  ```
+- Under `pytest`, `is_pytest` is `True`, so `backend/config.yaml` is skipped and root `config.yaml` (`4.0`) is used.
+- `tests/conftest.py:13-17` preloads `.env` (`override=False`), and does not set a config YAML path.
+- Tracked `*config*.yaml` files:
+  - `backend/config.yaml` (2655 bytes): `98e307f Sat Nov 14 22:42:07 2026 +0530 BUG-FIX-7: voice consistency + hallucination filter + silence 3s`
+  - `config.yaml` (2736 bytes): `7a99819 Sat Nov 14 18:23:56 2026 +0530 BUG-FIX-6: silence timeout + interview layout + mic bar + end flash`
+
+### Part 2 — Which File the Real App Uses
+
+- Running `python -c "from backend.config import load_settings; s=load_settings(); print(s.end_of_speech_silence_s)"` from repo root (outside pytest) prints: `3.0`.
+
+### Part 3 — Key-by-Key Diff (`config.yaml` vs `backend/config.yaml`)
+
+- `vad.end_of_speech_silence_s`: `root=4.0 | backend=3.0`
+- `vad.no_speech_timeout_s`: `root=10.0 | backend=15.0`
+- `vad.silence_after_speech_s`: `root=4.0 | backend=3.0`
+- `vad.vad_no_speech_timeout_s`: `root=10.0 | backend=15.0`
+
+### Part 4 — Summary Table
+
+| Component | Config file loaded | Effective wait | Evidence |
+| :--- | :--- | :--- | :--- |
+| Offline pytest suite | `config.yaml` | `4.0s` | `backend/config.py:159` (`is_pytest=True` skips `backend/config.yaml`) |
+| `scripts/verify_all.py` | `backend/config.yaml` (merged over `config.yaml`) | `3.0s` | `V01` calls `load_settings()` outside pytest |
+| Acceptance runner `L0/L1/L2/L3` | `backend/config.yaml` (merged over `config.yaml`) | `3.0s` | `acceptance.py` runs outside pytest (`load_settings()` -> `3.0s`) |
+| `scripts/soak.py` | `backend/config.yaml` (overridden in script) | `4.0s` (hardcoded) | `scripts/soak.py:306` sets `settings.end_of_speech_silence_s = 4.0` |
+| `scripts/status_live_c.py` | `NOT MEASURED` | `NOT MEASURED` | Not inspected/run |
+| Real server (`uvicorn backend.server:app`) | `backend/config.yaml` (merged over `config.yaml`) | `3.0s` | `load_settings()` outside pytest returns `3.0` |
+
+---
+
+## Config unification (2026-12-12)
+
+### Stage 1 — Effective Config & `is_pytest` Table
+
+| Component | Effective `end_of_speech_silence_s` | `is_pytest` | Evidence |
+| :--- | :---: | :---: | :--- |
+| `acceptance.py --layers L2,L3` | `3.0` | `False` | `load_settings()` outside pytest returns `3.0` (`T-L3-PIPE-S3` previously hardcoded `4.0`) |
+| `scripts/status_live_c.py` | `3.0` | `False` | Runs outside pytest (`load_settings()` -> `3.0`) |
+| Offline `pytest` suite | `3.0` (after Stage 2a) | `True` | Root `config.yaml` updated from `4.0` to `3.0` |
+
+### Stage 2 — Single Source of Truth
+
+- **Verdict:** `PASS`
+- Updated `config.yaml` (`vad.end_of_speech_silence_s: 3.0`, `vad.silence_after_speech_s: 3.0`).
+- Added `tests/test_vad_config_pinned.py` (2 tests pinning `backend/config.yaml == 3.0` and root/backend agreement).
+- Updated `scripts/soak.py:306` to read `settings.end_of_speech_silence_s` (overridable via `--silence-s`).
+- Fixed derived-number tests in `tests/test_prompt12b_task1.py` (`3.5s->2.5s`, `4.0..4.3s->3.0..3.3s`, `3.8s->2.8s`) and `tests/test_vad.py` (`test_pause_2_5s_must_end` part 2 uses `settings.end_of_speech_silence_s + 1.0`).
+
+### Stage 3 — Discriminating `T-L2-VAD-02` & `T-L3-PIPE-S3`
+
+- **Verdict:** `PASS` (`acceptance.py --layers L2,L3` exit code `0`)
+- `T-L2-VAD-01`: `PASS` (`ended=True, delay=3.000s`)
+- `T-L2-VAD-02`: `PASS` (`cut_mid=False, eos=7.98, neg_ended_in_mid=True`)
+- `T-L3-PIPE-S3`: `PASS` (`premature_cut=False, final_ended=True, silence=3.00s`)
+- `T-L3-PIPE-S4`: `PASS` (`triggered=True, cancelled=True, premature_db_write=False`)
+
+### Stage 4 — Full Verify & Commit
+
+- **4a (`pytest -m "not live and not e2e" --disable-socket --allow-hosts=127.0.0.1,localhost`):** `PASS` (`391 passed, 30 deselected, 14 warnings in 364.27s (0:06:04)`)
+- **4a (`python scripts/verify_all.py --offline`):** `FAIL` (exit code `1`: `V16` M1 uncaught because `scripts/audit/mutation_smoke.py:41` still searches for `end_of_speech_silence_s: 4.0` instead of `3.0`; `V18` `PASS`: `391 passed, 30 deselected`)

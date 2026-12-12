@@ -60,8 +60,8 @@ evaluator_thresholds:
     t_high: 65.2
 vad:
   backend: silero_onnx
-  end_of_speech_silence_s: 4.0
-  silence_after_speech_s: 4.0
+  end_of_speech_silence_s: 3.0
+  silence_after_speech_s: 3.0
   no_speech_timeout_s: 10.0
   vad_no_speech_timeout_s: 10.0
   max_answer_s: 180.0

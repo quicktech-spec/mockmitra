@@ -303,7 +303,10 @@ async def main():
 
     settings = load_settings()
     settings.speculative_start_s = 1.5
-    settings.end_of_speech_silence_s = 4.0
+    if "--silence-s" in sys.argv:
+        idx = sys.argv.index("--silence-s")
+        if idx + 1 < len(sys.argv):
+            settings.end_of_speech_silence_s = float(sys.argv[idx + 1])
 
     # Warm up dependencies, models, VAD and question banks before measurement
     _warmup_engine = InterviewEngine(session_id="warmup_dummy", role="Software Developer", level="1-3 years")

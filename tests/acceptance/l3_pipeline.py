@@ -228,46 +228,53 @@ def run_l3_pipeline_tests() -> List[TestRecord]:
         ))
 
     # =========================================================================
-    # S3: Candidate pauses 3.0s mid-answer then continues
+    # S3: Candidate pauses (effective_wait - 1.0)s mid-answer then continues
     # =========================================================================
     try:
-        detector = StreamingVADDetector(silence_after_speech_s=4.0, vad_backend="silero_onnx")
-        voiced_chunk = (np.sin(np.linspace(0, 100, 480)) * 10000).astype(np.int16)
+        from backend.config import load_settings
+        s3_settings = load_settings()
+        effective_wait = s3_settings.end_of_speech_silence_s
+        mid_pause_s = effective_wait - 1.0
+        final_silence_s = effective_wait + 0.2
+        detector = StreamingVADDetector(settings=s3_settings, vad_backend="silero_onnx")
+        from tests.acceptance.l2_contracts import load_vad_fixture
+        raw_speech, _sr = load_vad_fixture("pause_3s_middle.wav")
+        speech_clip = raw_speech[: int(_sr * 1.5)]
         silence_chunk = np.zeros(480, dtype=np.int16)
 
         premature_cut = False
         final_ended = False
 
         # Phase 1: 1.5s speech
-        for _ in range(50):
-            res = detector.process_chunk(voiced_chunk)
+        for i in range(0, len(speech_clip), 480):
+            res = detector.process_chunk(speech_clip[i : i + 480])
             if res.end_detected: premature_cut = True
 
-        # Phase 2: 3.0s thinking pause
-        for _ in range(100):
+        # Phase 2: (effective_wait - 1.0)s thinking pause
+        for _ in range(int(round(mid_pause_s / 0.03))):
             res = detector.process_chunk(silence_chunk)
             if res.end_detected: premature_cut = True
 
         # Phase 3: 1.5s resumed speech
-        for _ in range(50):
-            res = detector.process_chunk(voiced_chunk)
+        for i in range(0, len(speech_clip), 480):
+            res = detector.process_chunk(speech_clip[i : i + 480])
             if res.end_detected: premature_cut = True
 
-        # Phase 4: 3.2s final silence
-        for _ in range(140):
+        # Phase 4: (effective_wait + 0.2)s final silence
+        for _ in range(int(round(final_silence_s / 0.03)) + 5):
             res = detector.process_chunk(silence_chunk)
             if res.end_detected:
                 final_ended = True
                 break
 
-        s3_pass = (not premature_cut) and final_ended and (detector.silence_duration_s >= 4.0)
+        s3_pass = (not premature_cut) and final_ended and (detector.silence_duration_s >= effective_wait)
         records.append(TestRecord(
             id="T-L3-PIPE-S3", requirement_id="R06", component="vad", layer="L3",
-            purpose="S3 Candidate pauses 3.0s mid-answer then continues: single answer produced, ends only after 4.0s silence",
+            purpose=f"S3 Candidate pauses {mid_pause_s:.1f}s mid-answer then continues: single answer produced, ends only after {effective_wait:.1f}s silence",
             status="PASS" if s3_pass else "FAIL",
-            expected="premature_cut == False and final_ended == True and silence >= 4.0s",
+            expected=f"premature_cut == False and final_ended == True and silence >= {effective_wait:.1f}s",
             actual=f"premature_cut={premature_cut}, final_ended={final_ended}, silence={detector.silence_duration_s:.2f}s",
-            evidence=f"Thinking pause of 3.0s safely tolerated; final completion after {detector.silence_duration_s:.2f}s silence",
+            evidence=f"Thinking pause of {mid_pause_s:.1f}s safely tolerated; final completion after {detector.silence_duration_s:.2f}s silence",
             failing_assertion=None if s3_pass else "not premature_cut and final_ended",
             mapped_files=get_mapped_files("vad")
         ))

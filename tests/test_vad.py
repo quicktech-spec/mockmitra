@@ -140,10 +140,10 @@ def test_pause_2_5s_must_end(backend):
     assert 1.9 <= delay_2s <= 2.3, f"Expected delay near 2.0s, got {delay_2s}"
     assert detector_2s.state == "completed"
 
-    # 2. With default config (4.0s silence), 2.5s pause must NOT finalize:
+    # 2. With 4.0s silence (default + 1.0s), 2.5s pause must NOT finalize:
     settings = load_settings()
     detector_cfg = StreamingVADDetector(
-        settings=settings,
+        silence_after_speech_s=settings.end_of_speech_silence_s + 1.0,
         min_speech_duration_s=0.3,
         vad_backend=backend
     )

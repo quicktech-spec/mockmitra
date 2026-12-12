@@ -30,9 +30,9 @@ def test_pause_3_5s_in_middle_does_not_cut():
     chunk_samples = 480  # 30ms
 
     speech_p1 = make_sine_speech(1.5, sr)
-    silence_mid = make_silence(3.5, sr)
+    silence_mid = make_silence(2.5, sr)
     speech_p2 = make_sine_speech(1.5, sr)
-    silence_end = make_silence(4.5, sr)
+    silence_end = make_silence(3.5, sr)
 
     full_audio = np.concatenate([speech_p1, silence_mid, speech_p2, silence_end])
     
@@ -44,18 +44,18 @@ def test_pause_3_5s_in_middle_does_not_cut():
         res = detector.process_chunk(chunk)
         elapsed = res.total_duration_s
 
-        # Middle pause occurs between 1.5s and 5.0s
-        if 1.5 < elapsed < 5.0 and res.end_detected:
+        # Middle pause occurs between 1.5s and 4.0s
+        if 1.5 < elapsed < 4.0 and res.end_detected:
             premature_end = True
             break
-        elif elapsed >= 5.0 and res.end_detected and ended_at_time is None:
+        elif elapsed >= 4.0 and res.end_detected and ended_at_time is None:
             ended_at_time = elapsed
 
-    assert not premature_end, "Answer was prematurely cut during the 3.5s thinking pause!"
+    assert not premature_end, "Answer was prematurely cut during the 2.5s thinking pause!"
     assert ended_at_time is not None, "Answer failed to end after final silence!"
     # Verify both parts are in accumulated audio buffer
     accumulated_bytes = detector.get_audio_bytes()
-    expected_min_bytes = int((1.5 + 3.5 + 1.5 + 4.0) * sr * 2)
+    expected_min_bytes = int((1.5 + 2.5 + 1.5 + 3.0) * sr * 2)
     assert len(accumulated_bytes) >= expected_min_bytes
 
 def test_4_0s_silence_ends_between_4_0_and_4_3s():
@@ -81,7 +81,7 @@ def test_4_0s_silence_ends_between_4_0_and_4_3s():
             break
 
     assert end_detected, "End of answer was not detected!"
-    assert 4.0 <= delay_s <= 4.3, f"Expected delay between 4.0s and 4.3s, got {delay_s:.3f}s"
+    assert 3.0 <= delay_s <= 3.3, f"Expected delay between 3.0s and 3.3s, got {delay_s:.3f}s"
     assert detector.state == "completed"
 
 def test_speech_resuming_at_3_9s_continues_same_answer():
@@ -222,7 +222,7 @@ def test_early_ack_is_not_sent_during_wait():
     chunk_samples = 480
 
     speech = make_sine_speech(1.0, sr)
-    silence_wait = make_silence(3.8, sr)  # Under 4.0s
+    silence_wait = make_silence(2.8, sr)  # Under 3.0s
     audio_during_wait = np.concatenate([speech, silence_wait])
 
     for i in range(0, len(audio_during_wait), chunk_samples):

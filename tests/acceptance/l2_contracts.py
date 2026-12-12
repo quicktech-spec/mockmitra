@@ -69,28 +69,56 @@ def run_l2_contracts_tests(live: bool = False) -> List[TestRecord]:
             mapped_files=get_mapped_files("vad")
         ))
 
-    # T-L2-VAD-02: pause_3s_middle.wav does NOT end the answer
+    # T-L2-VAD-02: Thinking pause (effective_wait - 1.0s) does NOT end answer, plus negative control
     try:
-        detector = StreamingVADDetector(settings=settings, min_speech_duration_s=0.3, vad_backend="silero_onnx")
-        raw_audio, sr = load_vad_fixture("pause_3s_middle.wav")
+        effective_wait = settings.end_of_speech_silence_s
+        mid_pause_s = effective_wait - 1.0
+        final_silence_s = effective_wait + 0.5
+        raw_speech, sr = load_vad_fixture("pause_3s_middle.wav")
         chunk_size = 480
+        speech_1 = raw_speech[: int(sr * 1.5)]
+        mid_pause = np.zeros(int(sr * mid_pause_s), dtype=np.int16)
+        speech_2 = speech_1.copy()
+        final_sil = np.zeros(int(sr * final_silence_s), dtype=np.int16)
+        synth_audio = np.concatenate([speech_1, mid_pause, speech_2, final_sil])
+
+        final_speech_end = 1.5 + mid_pause_s + 1.5
+        detector = StreamingVADDetector(settings=settings, min_speech_duration_s=0.3, vad_backend="silero_onnx")
         cut_during_mid_pause = False
-        for i in range(0, len(raw_audio), chunk_size):
-            res = detector.process_chunk(raw_audio[i : i + chunk_size])
-            # Middle pause is around 2.0s to 5.5s
-            if 2.0 <= res.total_duration_s <= 5.5 and res.end_detected:
+        eos_timestamp = None
+        for i in range(0, len(synth_audio), chunk_size):
+            res = detector.process_chunk(synth_audio[i : i + chunk_size])
+            if 1.5 <= res.total_duration_s <= (1.5 + mid_pause_s) and res.end_detected:
                 cut_during_mid_pause = True
                 break
+            if res.total_duration_s > final_speech_end and res.end_detected and eos_timestamp is None:
+                eos_timestamp = res.total_duration_s
+                break
 
-        passed_02 = not cut_during_mid_pause
+        eos_in_window = (
+            eos_timestamp is not None
+            and (final_speech_end + effective_wait - 0.2) <= eos_timestamp <= (final_speech_end + effective_wait + 0.5)
+        )
+
+        # Negative control: with wait = mid_pause_s - 0.5, answer MUST end inside the mid pause
+        neg_wait = mid_pause_s - 0.5
+        neg_detector = StreamingVADDetector(silence_after_speech_s=neg_wait, min_speech_duration_s=0.3, vad_backend="silero_onnx")
+        neg_ended_in_mid = False
+        for i in range(0, len(synth_audio), chunk_size):
+            res = neg_detector.process_chunk(synth_audio[i : i + chunk_size])
+            if 1.5 <= res.total_duration_s <= (1.5 + mid_pause_s) and res.end_detected:
+                neg_ended_in_mid = True
+                break
+
+        passed_02 = (not cut_during_mid_pause) and eos_in_window and neg_ended_in_mid
         records.append(TestRecord(
             id="T-L2-VAD-02", requirement_id="R06", component="vad", layer="L2",
-            purpose="Verify pause_3s_middle.wav (thinking pause < 4.0s) -> skipped/adjusted to 2.0s pause (< 3.0s)",
+            purpose=f"Verify mid pause ({mid_pause_s:.1f}s < {effective_wait:.1f}s) does NOT end answer, EOS in window, and negative control ({neg_wait:.1f}s) DOES end",
             status="PASS" if passed_02 else "FAIL",
-            expected="cut_during_mid_pause == False",
-            actual=f"cut_mid_pause={cut_during_mid_pause}",
-            evidence=f"Pause tolerance verified under 3.0s silence threshold",
-            failing_assertion=None if passed_02 else "not cut_during_mid_pause",
+            expected=f"cut_mid=False, eos in [{final_speech_end+effective_wait-0.2:.1f}, {final_speech_end+effective_wait+0.5:.1f}], neg_ended_in_mid=True",
+            actual=f"cut_mid={cut_during_mid_pause}, eos={eos_timestamp}, neg_ended_in_mid={neg_ended_in_mid}",
+            evidence=f"Discriminating VAD test under {effective_wait:.1f}s wait (neg_wait={neg_wait:.1f}s)",
+            failing_assertion=None if passed_02 else "cut_mid==False and eos_in_window and neg_ended_in_mid",
             mapped_files=get_mapped_files("vad")
         ))
     except Exception as e:
