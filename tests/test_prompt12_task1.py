@@ -8,12 +8,14 @@ from backend.interview.evaluator import _finalize_evaluation_report, EvaluationR
 def test_roles_registry_and_aliases():
     """Verifies that all roles in /roles exist and aliases resolve correctly."""
     roles = get_supported_roles()
-    assert len(roles) == 11
+    assert len(roles) == 16
     role_ids = {r["id"] for r in roles}
     assert role_ids == {
         "software_developer", "sales_executive", "customer_support",
         "bank_po", "staff_nurse", "teacher", "hr",
-        "accountant", "data_analyst", "marketing_executive", "fresher_behavioural"
+        "accountant", "data_analyst", "marketing_executive", "fresher_behavioural",
+        "business_analyst", "digital_marketing", "financial_analyst",
+        "full_stack_developer", "operations_manager"
     }
 
     # Alias "Sales" maps to sales_executive.yaml

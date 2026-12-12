@@ -525,3 +525,18 @@ Hardcodes `3` seconds (does not read from backend config):
 
 - **4a (`pytest -m "not live and not e2e" --disable-socket --allow-hosts=127.0.0.1,localhost`):** `PASS` (`391 passed, 30 deselected, 14 warnings in 364.27s (0:06:04)`)
 - **4a (`python scripts/verify_all.py --offline`):** `FAIL` (exit code `1`: `V16` M1 uncaught because `scripts/audit/mutation_smoke.py:41` still searches for `end_of_speech_silence_s: 4.0` instead of `3.0`; `V18` `PASS`: `391 passed, 30 deselected`)
+
+---
+
+## Role registration (2026-12-12)
+
+- **Part 0 (Precondition):** `PASS` (only generated artifacts modified in working tree)
+- **Part 1 (Inspect):** `PASS` (`frontend/src/App.jsx` fetches `/roles` dynamically; `tests/test_prompt12_task1.py:11` had `len(roles) == 11`)
+- **Part 2 (Register):** `PASS` (added `business_analyst`, `digital_marketing`, `financial_analyst`, `full_stack_developer`, `operations_manager` to `CANONICAL_ALIASES` in `backend/interview/roles.py`; removed `"full stack developer"` from `software_developer` to avoid alias collision)
+- **Part 3 (Tests):** `PASS`
+  - Updated `tests/test_prompt12_task1.py:11-17`: `11 -> 16` roles
+  - Added `tests/test_new_role_banks.py` (`19 passed in 2.59s` with `test_prompt12_task1.py`)
+  - `python scripts/validate_banks.py`: `PASS` (`Total Violations : 0`, `Total Cross-Bank Near-Duplicates Flagged: 0`)
+- **Part 4a (`pytest`):** `PASS` (`405 passed, 30 deselected, 14 warnings in 512.91s (0:08:32)`)
+- **Part 4b (`verify_all.py --offline`):** `FAIL` (exit code `1`: `V16` M1 uncaught; `V18` `PASS`)
+- **Part 4c (`acceptance.py --layers L0,L1`):** `PASS` (exit code `0`)

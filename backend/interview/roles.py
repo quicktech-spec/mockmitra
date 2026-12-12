@@ -21,7 +21,7 @@ class RoleInfo(BaseModel):
 CANONICAL_ALIASES: Dict[str, List[str]] = {
     "software_developer": [
         "software developer", "software engineer", "developer", "programmer",
-        "software dev", "swe", "sde", "backend developer", "frontend developer", "full stack developer"
+        "software dev", "swe", "sde", "backend developer", "frontend developer"
     ],
     "sales_executive": [
         "sales executive", "sales", "sales rep", "sales representative",
@@ -59,6 +59,21 @@ CANONICAL_ALIASES: Dict[str, List[str]] = {
     "fresher_behavioural": [
         "general / fresher behavioural", "fresher behavioural", "general behavioural",
         "behavioural", "behavioral", "fresher", "general", "fresher behavioral", "general behavioral"
+    ],
+    "business_analyst": [
+        "business analyst", "ba", "business analysis", "senior business analyst", "junior business analyst"
+    ],
+    "digital_marketing": [
+        "digital marketing specialist", "digital marketing", "seo", "sem", "performance marketing", "meta ads", "google ads"
+    ],
+    "financial_analyst": [
+        "financial analyst", "fp&a", "finance analyst", "equity research analyst", "investment analyst"
+    ],
+    "full_stack_developer": [
+        "full stack developer", "full stack", "fullstack developer", "fullstack", "mern developer", "mern stack developer"
+    ],
+    "operations_manager": [
+        "operations manager", "ops manager", "operations", "supply chain manager", "operations lead"
     ]
 }
 
