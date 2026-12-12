@@ -540,3 +540,31 @@ Hardcodes `3` seconds (does not read from backend config):
 - **Part 4a (`pytest`):** `PASS` (`405 passed, 30 deselected, 14 warnings in 512.91s (0:08:32)`)
 - **Part 4b (`verify_all.py --offline`):** `FAIL` (exit code `1`: `V16` M1 uncaught; `V18` `PASS`)
 - **Part 4c (`acceptance.py --layers L0,L1`):** `PASS` (exit code `0`)
+
+---
+
+## Proof pass 2 for 3.0 s (2026-12-12)
+
+### Part 1 — Rewritten Checks (`T-L2-VAD-02` & `T-L3-PIPE-S3`)
+
+- **Verdict:** `PASS`
+- **1c (Negative Control):** Present in `tests/acceptance/l2_contracts.py:103-111` (`neg_wait = mid_pause_s - 0.5`; `if 1.5 <= res.total_duration_s <= (1.5 + mid_pause_s) and res.end_detected: neg_ended_in_mid = True`). Latest `REPORT.md` printed: `cut_mid=False, eos=7.98, neg_ended_in_mid=True`.
+- **1d (Thresholds/Windows vs `fd84d7e`):**
+  - `T-L2-VAD-02`: previously only checked `2.0 <= total_duration_s <= 5.5` (missed `7.47s` EOS); now checks `not cut_during_mid_pause`, `eos_timestamp` in `[final_speech_end + effective_wait - 0.2, final_speech_end + effective_wait + 0.5]` (`[7.8, 8.5]`), and `neg_ended_in_mid == True` (narrower/discriminating).
+  - `T-L3-PIPE-S3`: previously hardcoded `silence_after_speech_s=4.0` and `silence_duration_s >= 4.0`; now uses `effective_wait` (`3.0s`), `mid_pause_s = effective_wait - 1.0` (`2.0s`), `final_silence_s = effective_wait + 0.2` (`3.2s`), and `silence_duration_s >= effective_wait` (same margin).
+
+### Part 2 — Changed Tests (`test_vad.py` & `test_prompt12b_task1.py`)
+
+- **Verdict:** `PASS`
+- **2b:** `test_pause_2_5s_must_end` protects that `2.0s` silence finalizes `pause_2_5s.wav` while a longer wait (`settings.end_of_speech_silence_s + 1.0 = 4.0s`) does not. Using `settings.end_of_speech_silence_s + 1.0` keeps the exact `4.0s` threshold (equal strength).
+- **2c (Test names in `tests/test_prompt12b_task1.py` that no longer match what they test):**
+  - `test_pause_3_5s_in_middle_does_not_cut` (now tests `2.5s` mid pause)
+  - `test_4_0s_silence_ends_between_4_0_and_4_3s` (now tests `3.0s`–`3.3s` delay)
+  - `test_speech_resuming_at_3_9s_continues_same_answer` (now tests `2.90s` pause)
+
+### Part 3 — Fix V16 M1 (`scripts/audit/mutation_smoke.py`)
+
+- **Verdict:** `PASS`
+- Updated `scripts/audit/mutation_smoke.py:41` to mutate `end_of_speech_silence_s: 3.0` -> `end_of_speech_silence_s: 1.0` in `config.yaml` (with `assert "end_of_speech_silence_s: 3.0" in content`).
+- `python scripts/audit/mutation_smoke.py`: `PASS: All 6 mutations successfully caught!` (`[CAUGHT] M1` via `tests/test_latency_table.py::test_default_vad_wait_config_is_at_least_4s`). `git diff --stat config.yaml` is empty.
+- `python scripts/verify_all.py --offline`: exit code `0` (`V01..V16, V18, V19 PASS`; `V17 SKIPPED`; `405 passed, 30 deselected`).

@@ -38,7 +38,8 @@ def test_mutation_1():
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             content = f.read()
-        mutated = content.replace("end_of_speech_silence_s: 4.0", "end_of_speech_silence_s: 1.5")
+        assert "end_of_speech_silence_s: 3.0" in content, "target not found for mutation 1"
+        mutated = content.replace("end_of_speech_silence_s: 3.0", "end_of_speech_silence_s: 1.0")
         with open(cfg_path, "w", encoding="utf-8") as f:
             f.write(mutated)
 
