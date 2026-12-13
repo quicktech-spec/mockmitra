@@ -8,7 +8,7 @@ project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 data_dir = os.path.join(project_root, "data")
 os.makedirs(data_dir, exist_ok=True)
 
-DB_PATH = os.path.join(data_dir, "interviews.db")
+DB_PATH = os.environ.get("AI_INTERVIEWER_DB_PATH") or os.path.join(data_dir, "interviews.db")
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(

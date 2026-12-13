@@ -4,6 +4,13 @@ Global pytest fixtures and state guards for ai-interviewer.
 """
 
 import os
+import tempfile
+import hashlib
+import shutil
+
+_TEST_DB_DIR = tempfile.mkdtemp(prefix="ai_interviewer_test_db_")
+_TEST_DB_PATH = os.path.join(_TEST_DB_DIR, "interviews.db")
+os.environ.setdefault("AI_INTERVIEWER_DB_PATH", _TEST_DB_PATH)
 import pytest
 from dotenv import load_dotenv
 from backend.llm.key_pool import reset_global_pools, _GLOBAL_POOLS
@@ -60,3 +67,30 @@ def guard_global_state(request):
 
     if leaked_mock:
         pytest.fail(f"Test '{request.node.nodeid}' leaked mock/test pools into global state: {leaked_details}")
+
+
+def _file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def guard_real_db_untouched():
+    """Verify data/interviews.db is never modified during a pytest session and clean up temp DB."""
+    real_db = os.path.join(base_dir, "data", "interviews.db")
+    before = None
+    if os.path.exists(real_db):
+        st = os.stat(real_db)
+        before = (st.st_size, st.st_mtime, _file_sha256(real_db))
+    yield
+    if before is not None and os.path.exists(real_db):
+        st = os.stat(real_db)
+        after = (st.st_size, st.st_mtime, _file_sha256(real_db))
+        assert before == after, (
+            f"Real data/interviews.db was modified during pytest! "
+            f"before={before}, after={after}"
+        )
+    shutil.rmtree(_TEST_DB_DIR, ignore_errors=True)
