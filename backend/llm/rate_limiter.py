@@ -12,6 +12,10 @@ Client-side rate limiter and rolling token budget protector:
 """
 
 import time
+
+
+class ProviderBusy(Exception):
+    """Raised when a rate-limiter wait in the turn path would exceed the allowed cap."""
 import logging
 import threading
 import asyncio
