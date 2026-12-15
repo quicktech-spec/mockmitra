@@ -21,6 +21,10 @@ const AVAILABLE_VOICES = [
   { id: 'en-IN-NeerjaExpressiveNeural', label: 'Neerja Expressive (Female, Indian English)', engine: 'edge' }
 ];
 
+const IS_LOCAL = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const API_BASE = import.meta.env.VITE_API_URL || (IS_LOCAL ? 'http://localhost:8000' : 'https://mockmitra-backend.onrender.com');
+const WS_BASE = import.meta.env.VITE_WS_URL || (IS_LOCAL ? 'ws://localhost:8000' : 'wss://mockmitra-backend.onrender.com');
+
 const DIFFICULTY_MODES = [
   {
     id: 'adaptive',
@@ -165,7 +169,7 @@ export default function App() {
     setPreviewPlaying(targetVoice);
     audio.onended = () => setPreviewPlaying(false);
     audio.onerror = () => {
-      const fallbackAudio = new Audio(`http://localhost:8000/tts/preview/${targetVoice}`);
+      const fallbackAudio = new Audio(`${API_BASE}/tts/preview/${targetVoice}`);
       previewAudioRef.current = fallbackAudio;
       fallbackAudio.onended = () => setPreviewPlaying(false);
       fallbackAudio.onerror = () => setPreviewPlaying(false);
@@ -202,7 +206,7 @@ export default function App() {
         }
       } catch {}
       try {
-        const res2 = await fetch('http://localhost:8000/roles');
+        const res2 = await fetch(`${API_BASE}/roles`);
         if (res2.ok) {
           const data2 = await res2.json();
           if (data2 && data2.roles && Array.isArray(data2.roles)) {
@@ -734,7 +738,7 @@ export default function App() {
 
       while (pollCount < maxPolls && isMounted) {
         try {
-          const res = await fetch(`http://localhost:8000/api/session/${sessionId}/report`);
+          const res = await fetch(`${API_BASE}/api/session/${sessionId}/report`);
           if (res.ok) {
             const data = await res.json();
             if (isMounted) {
@@ -908,7 +912,7 @@ export default function App() {
     // If customWs, mock, or normal interview mode, initialize WebSocket client
     if (customWs || !isDemo || isMock) {
       const client = new InterviewWsClient({
-        baseUrl: customWs ? customWs.replace(/\/ws\/interview\/.*$/, '') : 'ws://localhost:8000',
+        baseUrl: customWs ? customWs.replace(/\/ws\/interview\/.*$/, '') : WS_BASE,
         onStateChange: (newState, meta) => {
           if (meta?.turnId && meta.turnId > activeTurnIdRef.current) {
             activeTurnIdRef.current = meta.turnId;
@@ -1277,7 +1281,7 @@ export default function App() {
     }
     if (sessionId) {
       try {
-        await fetch(`http://localhost:8000/api/session/${sessionId}`, { method: 'DELETE' });
+        await fetch(`${API_BASE}/api/session/${sessionId}`, { method: 'DELETE' });
       } catch (e) {}
     }
     setEvaluationReport(null);
