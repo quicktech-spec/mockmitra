@@ -20,8 +20,17 @@ from backend.interview.reporter import save_session_report
 from backend.db.database import delete_session_data, SessionLocal
 from backend.db.models import InterviewSession
 from backend.session_logger import SessionTracer
+from backend.llm.rate_limiter import ProviderBusy
 
 logger = logging.getLogger("ai_interviewer.ws")
+
+_FALLBACK_LINES = (
+    "Thanks, I need a moment. Could you tell me a bit more about that?",
+    "Got it, thank you. Could you elaborate on that point a little?",
+    "I see, thanks for sharing. What else would you add to that?",
+    "Understood. Could you walk me through one more detail on that?",
+    "Thanks for explaining. Could you expand on how you approached that?",
+)
 
 _HALLUCINATION_PHRASES = {
     "thank you", "thank you.", "thanks", "thanks.",
@@ -114,7 +123,9 @@ class InterviewWebSocketHandler:
             logger.debug("Failed to send WS frame to %s: %s", self.session_id, e)
 
     async def set_state(self, new_state: str):
+        old_state = getattr(self, "current_state", None)
         self.current_state = new_state
+        logger.info("STATE_CHANGE session=%s %s->%s", self.session_id, old_state, new_state)
         await self.send_json({
             "type": "state_change",
             "state": new_state,
@@ -128,6 +139,15 @@ class InterviewWebSocketHandler:
                 "question_id": self.current_question_id
             })
 
+    def _record_audio_rx(self, n_bytes: int):
+        now = time.perf_counter()
+        self._rx_frames = getattr(self, "_rx_frames", 0) + 1
+        self._rx_bytes = getattr(self, "_rx_bytes", 0) + n_bytes
+        last_log = getattr(self, "_rx_last_log_t", 0.0)
+        if now - last_log >= 2.0:
+            self._rx_last_log_t = now
+            logger.info("AUDIO_RX session=%s frames=%d bytes=%d", self.session_id, self._rx_frames, self._rx_bytes)
+
     async def speak_text(self, text: str, voice: Optional[str] = None, start_sentence_idx: int = 0, is_followup: Optional[bool] = None):
         """Streams TTS sentence-by-sentence with cancellation support and turn sync."""
         if self.current_state != "speaking":
@@ -135,6 +155,7 @@ class InterviewWebSocketHandler:
         self.tts_cancel_event = asyncio.Event()
         
         chosen_voice = voice or self.session_voice
+        logger.info("TTS_START session=%s question_id=%s", self.session_id, self.current_question_id)
         first_chunk_recorded = False
         try:
             async for chunk in self.tts_manager.stream_audio_for_text(
@@ -285,7 +306,9 @@ class InterviewWebSocketHandler:
         raw_diff = payload.get("difficulty") or payload.get("difficulty_mode") or "adaptive"
         clean_diff = str(raw_diff).strip().lower()
         valid_difficulties = {"easy", "medium", "hard", "adaptive"}
-        if clean_diff not in valid_difficulties:
+        self.difficulty_fallback = False
+        if not isinstance(raw_diff, (str, type(None))):
+            logger.error("SESSION_START_ERROR session=%s code=INVALID_DIFFICULTY_MODE difficulty=%r", self.session_id, raw_diff)
             await self.send_json({
                 "type": "error",
                 "code": "INVALID_DIFFICULTY_MODE",
@@ -293,6 +316,10 @@ class InterviewWebSocketHandler:
             })
             await self.set_state("error")
             return
+        if clean_diff not in valid_difficulties:
+            logger.warning("INVALID_DIFFICULTY_FALLBACK session=%s received=%s fallback=adaptive", self.session_id, raw_diff)
+            clean_diff = "adaptive"
+            self.difficulty_fallback = True
         self.difficulty_mode = clean_diff
         self.role = payload.get("role", "Customer Support")
         self.level = payload.get("level", "1-3 years")
@@ -300,6 +327,10 @@ class InterviewWebSocketHandler:
         self.organization_id = payload.get("organization_id", "default_org")
         self.user_id = payload.get("user_id", "default_user")
         self.device_id = payload.get("device_id") or "anonymous_device"
+        logger.info(
+            "SESSION_START_OPTIONS session=%s role=%s level=%s difficulty=%s language=%s resume=%s",
+            self.session_id, self.role, self.level, self.difficulty_mode, self.language, bool(payload.get("resume_id") or payload.get("resume_text")),
+        )
 
         # Check for auth token in payload or query/headers (FEATURE-1)
         token = payload.get("token")
@@ -503,7 +534,7 @@ class InterviewWebSocketHandler:
                 resume_json=self.active_resume_data
             )
         except ValueError as ve:
-            logger.error("Session configuration error: %s", ve)
+            logger.exception("SESSION_START_ERROR session=%s code=UNKNOWN_ROLE err=%s", self.session_id, ve)
             await self.send_json({
                 "type": "error",
                 "code": "UNKNOWN_ROLE",
@@ -628,8 +659,69 @@ class InterviewWebSocketHandler:
             return
 
         self.is_processing_turn = True
+        t_turn_start = time.perf_counter()
+        timeout_s = float(getattr(self.settings, "turn_processing_timeout_s", 20.0))
 
         try:
+            await asyncio.wait_for(
+                self._process_candidate_speech_inner(audio_bytes),
+                timeout=timeout_s,
+            )
+        except (asyncio.TimeoutError, ProviderBusy) as exc:
+            elapsed = time.perf_counter() - t_turn_start
+            reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else "provider_busy"
+            logger.warning(
+                "Turn processing degraded: session_id=%s step=%s elapsed=%.2fs reason=%s",
+                self.session_id,
+                "process_candidate_speech",
+                elapsed,
+                reason,
+            )
+            await self._handle_turn_fallback(reason=reason, elapsed=elapsed)
+        except Exception as e:
+            elapsed = time.perf_counter() - t_turn_start
+            logger.warning(
+                "Turn processing degraded: session_id=%s step=%s elapsed=%.2fs reason=provider_error err=%s",
+                self.session_id,
+                "process_candidate_speech",
+                elapsed,
+                e,
+            )
+            await self._handle_turn_fallback(reason="provider_error", elapsed=elapsed)
+        finally:
+            self.is_processing_turn = False
+            self.has_speculated_this_turn = False
+            self.speculative_task = None
+            self.speculative_result = None
+            self.vad_detector.reset()
+
+    async def _handle_turn_fallback(self, reason: str, elapsed: float):
+        """Speaks a short fallback line and marks the turn as degraded."""
+        self.degraded_turn_count = getattr(self, "degraded_turn_count", 0) + 1
+        fallback_line = _FALLBACK_LINES[self.turn_id % len(_FALLBACK_LINES)]
+        self.turn_latency_records.append({
+            "turn_id": self.turn_id,
+            "question_id": self.current_question_id,
+            "turn_degraded": True,
+            "degraded_reason": reason,
+            "total_server_turn_s": round(elapsed, 3),
+        })
+        if getattr(self, "session", None) is not None:
+            setattr(self.session, "degraded_turn_count", self.degraded_turn_count)
+        await self.send_json({
+            "type": "question_text",
+            "turn_id": self.turn_id,
+            "question_id": self.current_question_id,
+            "text": fallback_line,
+            "is_done": False,
+            "turn_degraded": True,
+            "degraded_reason": reason,
+            "voice": self.session_voice,
+        })
+        await self.speak_text(fallback_line, voice=self.session_voice, start_sentence_idx=1, is_followup=True)
+
+    async def _process_candidate_speech_inner(self, audio_bytes: bytes):
+        if True:
             if audio_bytes and len(audio_bytes) > 0 and getattr(self.settings, "save_audit_audio", False):
                 try:
                     audit_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "audit_runs")
@@ -957,17 +1049,6 @@ class InterviewWebSocketHandler:
             if is_done:
                 await self.handle_end_interview()
 
-        except Exception as e:
-            logger.error("Turn processing error: %s", e)
-            await self.send_json({"type": "error", "code": "TURN_ERROR", "message": str(e)})
-            await self.set_state("listening")
-        finally:
-            self.is_processing_turn = False
-            self.has_speculated_this_turn = False
-            self.speculative_task = None
-            self.speculative_result = None
-            self.vad_detector.reset()
-
     async def handle_end_interview(self):
         """Compiles final evaluation, updates database row, and saves markdown report."""
         if self.tts_cancel_event:
@@ -1254,6 +1335,7 @@ class InterviewWebSocketHandler:
                     elif msg_type == "interrupt":
                         await self.handle_interrupt()
                     elif msg_type == "end_answer":
+                        logger.info("DONE_BUTTON_RECEIVED session=%s state=%s processing=%s", self.session_id, self.current_state, self.is_processing_turn)
                         if self.current_state != "listening" or self.is_processing_turn:
                             continue
                         self.is_processing_turn = True
@@ -1284,8 +1366,8 @@ class InterviewWebSocketHandler:
                             "message": f"Unrecognized command type: '{msg_type}'"
                         })
 
-        except WebSocketDisconnect:
-            logger.info("WebSocket disconnected for session %s", self.session_id)
+        except WebSocketDisconnect as exc:
+            logger.info("WS_CLOSED session=%s code=%s", self.session_id, getattr(exc, "code", 1000))
         except Exception as e:
             logger.error("Unexpected error in WS loop for session %s: %s", self.session_id, e)
         finally:

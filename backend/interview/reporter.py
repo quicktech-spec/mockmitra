@@ -298,6 +298,11 @@ def format_session_markdown(
         md += "*Note: This interview included personalised questions tailored to your profile.*  \n"
     if is_draft:
         md += "*Note: This interview used a draft question bank (beta) that has not yet undergone human review.*  \n"
+    degraded_count = getattr(report, "degraded_turn_count", 0) or sum(
+        1 for r in summary_rows if r.get("turn_degraded")
+    )
+    if degraded_count > 0:
+        md += f"*{degraded_count} turn(s) used a fallback because of a slow response.*  \n"
     md += f"*Report generated: {now_str}*\n"
 
     return md

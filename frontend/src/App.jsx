@@ -726,7 +726,7 @@ export default function App() {
 
     let isMounted = true;
     let pollCount = 0;
-    const maxPolls = 10;
+    const maxPolls = 5;
 
     const fetchSessionReport = async () => {
       setReportLoading(true);
@@ -801,6 +801,8 @@ export default function App() {
     try {
       stopAllAudioResources();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const track = stream.getAudioTracks()[0];
+      console.info('[MM] getUserMedia ok', track?.readyState, track?.getSettings?.().sampleRate);
       micStreamRef.current = stream;
 
       const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -1028,7 +1030,7 @@ export default function App() {
       client.startSession({
         role,
         level,
-        difficulty: difficultyMode,
+        difficulty: ['adaptive', 'easy', 'medium', 'hard'].includes(String(difficultyMode || '').toLowerCase()) ? String(difficultyMode).toLowerCase() : 'adaptive',
         language,
         length: duration,
         resume: resumeText,
@@ -1060,6 +1062,8 @@ export default function App() {
 
       // Open live microphone
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const track = stream.getAudioTracks()[0];
+      console.info('[MM] getUserMedia ok', track?.readyState, track?.getSettings?.().sampleRate);
       micStreamRef.current = stream;
 
       const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -1721,7 +1725,6 @@ export default function App() {
                           if (d.id === 'fresher') setLevel('Fresher');
                           else if (d.id === 'standard') setLevel('1-3 years');
                           else if (d.id === 'senior') setLevel('Senior');
-                          setDifficultyMode(d.id);
                         }}
                       >
                         <div className="chip-title">{d.label}</div>
