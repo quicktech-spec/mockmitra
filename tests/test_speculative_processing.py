@@ -42,7 +42,7 @@ class MockTTSManager:
     async def _synth(self, text, voice, speed=1.0):
         return b"fake_wav"
 
-    async def stream_audio_for_text(self, text, voice=None, cancel_event=None, turn_id=None, question_id=None, start_sentence_idx=0):
+    async def stream_audio_for_text(self, text, voice=None, cancel_event=None, turn_id=None, question_id=None, start_sentence_idx=0, tracer=None):
         yield {
             "type": "audio",
             "turn_id": turn_id or 1,
